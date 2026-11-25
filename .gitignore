@@ -5,6 +5,19 @@ _build
 _run-data
 
 .idea
+.vscode
 
 _references
 
+.secrets
+
+DOCKER_GIT_INFO
+DOCKER_GIT_INFO.tmp
+
+# generated
+*_gen.go
+*_templ.go
+webassets/dist/*
+!webassets/dist/.gitkeep
+
+node_modules
