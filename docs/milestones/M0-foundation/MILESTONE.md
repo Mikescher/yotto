@@ -50,7 +50,7 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
       Main, Footer; Admin-Layout mit Navigationsleiste (mobil als Drawer)
 - [ ] Footer wie ebook-db-webview: Kontext-Slot links, DB-Zeit / Render-Zeit / Commit rechts (Timing-Middleware,
       DB-Zeit über sq-Listener aufsummiert, Platzhalter beim Rendern ersetzt)
-- [ ] Logo als SVG-Komponente + Favicon + `manifest.webmanifest` (YouTube-artiges Badge mit Download-Pfeil und Strich,
+- [ ] Logo als SVG-Komponente + Favicon (YouTube-artiges Badge mit Download-Pfeil und Strich,
       Schriftzug "YoTto" – T und t dürfen nicht verschmelzen, kein negatives Letter-Spacing)
 - [ ] CSS-Grundlage: Tokens (Light/Dark über `prefers-color-scheme` + `data-theme`), Typo, Buttons, Formulare, Tabellen,
       Chips, Boxen – Stil wie Prototyp (`docs/prototype/yotto-ui.html`)
@@ -62,5 +62,5 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
 
 - `make build && make run` startet lokal, Login mit geloggtem Passwort klappt, Theme-Umschaltung bleibt erhalten.
 - `make docker` baut ein Image, `docker run -v ./_run-data/app:/app` startet und legt DB + Admin an.
-- Push auf master baut und deployt (Deploy-Schritt darf bis M8 auf eine Test-Instanz zeigen).
+- Push auf master baut und deployt (Deploy-Schritt darf bis M9 auf eine Test-Instanz zeigen).
 - Seite rendert ohne JS vollständig (JS nur für Interaktion).

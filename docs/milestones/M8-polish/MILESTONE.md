@@ -18,13 +18,11 @@ Shell auf dem Server möglich.
 ### Mobil
 - [ ] Touch: Tippen auf Thumbnail startet die Frame-Vorschau, große Tap-Flächen, Player-Gesten (Doppeltipp ±10 s)
 - [ ] iOS: "Automatisch" wählt Transcode für nicht abspielbare Container/Codecs, `playsinline`
-- [ ] PWA: Manifest, Icons, Standalone-Modus (kein Offline-Modus)
 - [ ] Lighthouse-Check der Bibliothek auf Mobilgeräten
 
 ### Betrieb
 - [ ] Übersicht vervollständigen: alle Module in der Gesundheitsmatrix, Versionen (yotto, ffmpeg, yt-dlp, deno), Speicher
-- [ ] Nächtliches DB-Backup (`VACUUM INTO`) lokal + optional per WebDAV, Aufbewahrung N Tage
-- [ ] Log-Rotation für Job-Logs, Aufräumen alter Events (konfigurierbar)
+- [ ] Log-Rotation für Job-Logs (Events im Änderungslog bleiben dauerhaft in der DB)
 
 ## Akzeptanzkriterien
 

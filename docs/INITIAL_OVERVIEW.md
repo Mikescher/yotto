@@ -30,7 +30,7 @@ yt-dlp-Presets und Zugänge werden einmal angelegt und referenziert. Alles im We
 | M5 API-Sync | TVC-JSON byte-kompatibel, Historie seit 2015 importiert, "gelöscht"/"ausstehend", Reihenfolge aus YouTube |
 | M6 Downloads | yt-dlp auto-update, Presets, Tasks, Archive, WebDAV-Upload, SCN |
 | M7 Dedup & Thumb-Export | Re-Uploads per Vorfilter + LLM erkennen und nicht laden; Thumbnails in die Ablage schreiben |
-| M8 Feinschliff | mehrere Zugänge mit Playlist-Filter, Mobile/PWA, Backups |
+| M8 Feinschliff | mehrere Zugänge mit Playlist-Filter, Mobile-Feinschliff |
 | M9 Umstieg | Importe, Cache-Migration, Umschalten an einem Tag (vorher Dry-Run-Tests) |
 
 ## Seiten

@@ -86,7 +86,7 @@ Jede fachliche Änderung schreibt ein Event: neues Video in Playlist gefunden, V
 Preview/Thumbnail erzeugt, Thumbnail exportiert, TVC-Datei geschrieben, Video als gelöscht markiert, Titel geändert,
 Order committed, Einstellung geändert, Job fehlgeschlagen/wiederhergestellt. Verwaltung → Änderungslog filtert nach Art,
 Playlist und Zeitraum; die Watch-Seite zeigt die Events eines Videos im Tab "Verlauf".
-Massen-Events (z. B. 900 Previews nach einer Migration) werden pro Job zusammengefasst.
+Massen-Events (z. B. 900 Previews nach einer Migration) werden pro Job zusammengefasst. Events werden nie gelöscht.
 
 ## 3. Architektur
 
@@ -129,7 +129,7 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 ### Hintergrundjobs
 
 - Job-Typen: `library.scan`, `media.thumb`, `media.preview`, `media.transcode`, `ytdlp.update`, `download.task`,
-  `apisync.playlist`, `order.push`, `thumbexport.playlist`, `notify.send`, `maintenance.*` (Cache aufräumen, DB-Backup).
+  `apisync.playlist`, `order.push`, `thumbexport.playlist`, `notify.send`, `maintenance.*` (Cache aufräumen, Job-Logs rotieren). DB-Backups laufen extern.
 - Persistiert in `jobs`. Nach einem Neustart werden laufende Jobs als abgebrochen markiert, wartende neu eingereiht.
 - Worker-Pool je Typ mit konfigurierbarer Parallelität; Dedupe über `key` (z. B. `preview:<videoID>`).
 - Fortschritt + Logzeilen: Log als Datei `/app/logs/jobs/<id>.log`, Fortschritt gedrosselt in der DB.
@@ -278,7 +278,7 @@ die iOS nicht abspielt.
 | M5 | [Playlist-API-Sync](milestones/M5-apisync/MILESTONE.md) | tvc-youtube-playlists ersetzt, gelöscht/ausstehend in der UI, Reihenfolge aus YouTube |
 | M6 | [Downloads](milestones/M6-download/MILESTONE.md) | yt-backup ersetzt |
 | M7 | [Auto-Dedup & Thumbnail-Export](milestones/M7-dedup-thumbexport/MILESTONE.md) | Duplikate per LLM vermeiden, Thumbnails in die Ablage schreiben |
-| M8 | [Zugänge, Mobil & Betrieb](milestones/M8-polish/MILESTONE.md) | Mehrere Accounts, Mobile-Feinschliff, PWA, Backups |
+| M8 | [Zugänge, Mobil & Betrieb](milestones/M8-polish/MILESTONE.md) | Mehrere Accounts, Mobile-Feinschliff, Betrieb |
 | M9 | [Umstieg](milestones/M9-cutover/MILESTONE.md) | Importe, Cache-Migration, Umschalten an einem Tag |
 
 Nach M2 kann youtube-dl-viewer ersetzt werden, nach M6 alle Skripte. Der Umstieg passiert trotzdem gesammelt in M9.
