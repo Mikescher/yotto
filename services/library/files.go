@@ -29,7 +29,7 @@ var thumbExts = []string{"jpg", "jpeg", "webp", "png"}
 var rexPartial = regexp.MustCompile(`(?i)\.(f\d+|temp|part)\.[a-z0-9]+$`)
 
 // bump to force a re-parse of all videos when parsing rules change
-const scanSigVersion = "1"
+const scanSigVersion = "2"
 
 type fileEntry struct {
 	Name  string

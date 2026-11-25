@@ -21,14 +21,14 @@ templ AdminPlaylistsPage(d AdminPlaylistsData) {
 						<span>Alle scannen</span>
 					</button>
 				</form>
-				<a class="btn pri" href="/admin/playlists/new">
+				<a class="btn pri" href="/admin/playlists/new#detail">
 					@iconPlus()
 					<span>Playlist</span>
 				</a>
 			</div>
 		</div>
-		if d.Flash != "" {
-			<div class={ "note", templ.KV("bad", d.FlashBad) } role="status">{ d.Flash }</div>
+		if d.Flash != "" && d.Selected == nil {
+			<div class="note" role="status">{ d.Flash }</div>
 		}
 		if len(d.Rows) == 0 {
 			<div class="box">
@@ -41,7 +41,7 @@ templ AdminPlaylistsPage(d AdminPlaylistsData) {
 			@playlistTable(d.Rows)
 		}
 		if d.Selected != nil {
-			@playlistDetail(*d.Selected, d.Groups)
+			@playlistDetail(*d.Selected, d.Groups, d.Flash)
 		}
 	}
 }
@@ -61,13 +61,13 @@ templ playlistTable(rows []PlaylistRow) {
 			</thead>
 			<tbody>
 				for i, r := range rows {
-					<tr class={ templ.KV("sel", r.Selected), templ.KV("off", !r.Enabled) } data-ctrl="row-link" data-href={ "/admin/playlists/" + string(r.ID) }>
+					<tr class={ templ.KV("sel", r.Selected), templ.KV("off", !r.Enabled) } data-ctrl="row-link" data-href={ playlistHref(r.ID) }>
 						<td class="ord">
 							@moveButton(r.ID, "up", i == 0)
 							@moveButton(r.ID, "down", i == len(rows)-1)
 						</td>
 						<td>
-							<a href={ templ.URL("/admin/playlists/" + string(r.ID)) }>
+							<a href={ templ.URL(playlistHref(r.ID)) }>
 								if r.Group != "" {
 									<span class="faint">{ r.Group } /</span>
 								}
@@ -120,18 +120,23 @@ templ moveButton(id models.PlaylistID, dir string, disabled bool) {
 }
 
 templ scanStatusCell(lib *models.PlaylistLibrary, state string) {
-	{{ dot, text := scanStatus(lib, state) }}
+	{{ dot, text, detail := scanStatus(lib, state) }}
 	<span class="scan-st" title={ scanTooltip(lib) }>
 		if dot == "" {
 			<span class="spin"></span>
 		} else {
 			<span class={ "dot", dot }></span>
 		}
-		<span class="muted num">{ text }</span>
+		<span class="muted num">
+			{ text }
+			if detail != "" {
+				<span class="hide-m">· { detail }</span>
+			}
+		</span>
 	</span>
 }
 
-templ playlistDetail(f PlaylistForm, groups []string) {
+templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 	<div class="box pl-detail" id="detail">
 		<header>
 			<span>{ f.Title() }</span>
@@ -153,12 +158,16 @@ templ playlistDetail(f PlaylistForm, groups []string) {
 			<div class="bd">
 				<div class="note bad" role="alert">{ f.Error }</div>
 			</div>
+		} else if flash != "" {
+			<div class="bd">
+				<div class="note" role="status">{ flash }</div>
+			</div>
 		}
 		if !f.IsNew() {
-			<form id="pl-scan" method="post" action={ templ.URL(f.Action() + "/scan") }>
+			<form id="pl-scan" method="post" action={ templ.URL(f.path("scan")) }>
 				@CSRFField()
 			</form>
-			<form id="pl-delete" method="post" action={ templ.URL(f.Action() + "/delete") } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
+			<form id="pl-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
 				@CSRFField()
 			</form>
 		}
@@ -214,9 +223,9 @@ templ playlistDetail(f PlaylistForm, groups []string) {
 						<label for="f-filter">Dateifilter</label>
 						<input id="f-filter" name="lib_filter" type="text" value={ f.Library.FileFilter } class="mono narrow" autocomplete="off"/>
 						<div class="hint">Muster für Video-Dateinamen mit <span class="mono">*</span> und <span class="mono">?</span>, z. B. <span class="mono">*.mkv</span></div>
-						<label>Vorab erzeugen</label>
+						<label for="f-pregen-thumbs">Vorab erzeugen</label>
 						<div class="sw-row">
-							<label><input class="sw" type="checkbox" name="lib_pregen_thumbs" value="1" checked?={ f.Library.PregenThumbs }/> Thumbnails</label>
+							<label><input id="f-pregen-thumbs" class="sw" type="checkbox" name="lib_pregen_thumbs" value="1" checked?={ f.Library.PregenThumbs }/> Thumbnails</label>
 							<label><input class="sw" type="checkbox" name="lib_pregen_previews" value="1" checked?={ f.Library.PregenPreviews }/> Previews</label>
 							<label><input class="sw" type="checkbox" name="lib_pregen_transcodes" value="1" checked?={ f.Library.PregenTranscodes }/> Transcodes</label>
 						</div>
@@ -224,11 +233,11 @@ templ playlistDetail(f PlaylistForm, groups []string) {
 					</div>
 				</div>
 			</div>
-			for _, m := range laterModules {
+			for i, m := range laterModules {
 				<div class="mod soon">
 					<div class="mh">
-						<input class="sw" type="checkbox" disabled aria-label={ m.Name }/>
-						<b>{ m.Name }</b>
+						<input class="sw" type="checkbox" disabled id={ "f-mod-" + strconv.Itoa(i) }/>
+						<label for={ "f-mod-" + strconv.Itoa(i) }><b>{ m.Name }</b></label>
 						<span class="muted">{ m.Desc }</span>
 						<span class="chip">bald · { m.Milestone }</span>
 					</div>

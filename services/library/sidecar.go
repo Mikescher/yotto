@@ -109,9 +109,49 @@ func readInfoJSON(p string) (*infoJSON, string, error) {
 
 	var r infoJSON
 	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, hash, err
+		// hand-edited files contain trailing commas, which youtube-dl-viewer (Newtonsoft) accepted
+		var r2 infoJSON
+		if json.Unmarshal(stripTrailingCommas(data), &r2) != nil {
+			return nil, hash, err
+		}
+		return &r2, hash, nil
 	}
 	return &r, hash, nil
+}
+
+// stripTrailingCommas removes commas directly before ']' or '}' outside of strings.
+func stripTrailingCommas(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	inStr, esc := false, false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if inStr {
+			switch {
+			case esc:
+				esc = false
+			case c == '\\':
+				esc = true
+			case c == '"':
+				inStr = false
+			}
+			out = append(out, c)
+			continue
+		}
+		if c == '"' {
+			inStr = true
+		}
+		if c == ',' {
+			j := i + 1
+			for j < len(data) && (data[j] == ' ' || data[j] == '\t' || data[j] == '\r' || data[j] == '\n') {
+				j++
+			}
+			if j < len(data) && (data[j] == ']' || data[j] == '}') {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // infoTOML is the hand-written override format used in curated folders (Anime, Kids).

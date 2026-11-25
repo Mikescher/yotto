@@ -12,7 +12,6 @@ type AdminPlaylistsData struct {
 	Groups   []string
 	Selected *PlaylistForm
 	Flash    string
-	FlashBad bool
 }
 
 type PlaylistRow struct {
@@ -53,11 +52,20 @@ func (f PlaylistForm) Title() string {
 	return f.Name
 }
 
+func playlistHref(id models.PlaylistID) string {
+	return "/admin/playlists/" + string(id) + "#detail"
+}
+
+// Action is the form target; the fragment keeps the detail box in view after the post.
 func (f PlaylistForm) Action() string {
 	if f.IsNew() {
-		return "/admin/playlists"
+		return "/admin/playlists#detail"
 	}
-	return "/admin/playlists/" + string(f.ID)
+	return playlistHref(f.ID)
+}
+
+func (f PlaylistForm) path(sub string) string {
+	return "/admin/playlists/" + string(f.ID) + "/" + sub
 }
 
 type selectOption struct {
@@ -123,20 +131,21 @@ var laterModules = []moduleStub{
 	{"Thumbnail-Export", "Fehlende Thumbnails als Datei neben die Videos schreiben", "M7"},
 }
 
-func scanStatus(lib *models.PlaylistLibrary, state string) (dot string, text string) {
+// scanStatus returns the dot class ("" = spinner), the status text and an optional detail hidden on phones.
+func scanStatus(lib *models.PlaylistLibrary, state string) (dot string, text string, detail string) {
 	switch {
 	case lib == nil || !lib.Enabled:
-		return "off", "Bibliothek aus"
+		return "off", "Bibliothek aus", ""
 	case state == "running":
-		return "", "Scan läuft"
+		return "", "Scan läuft", ""
 	case state == "queued":
-		return "", "Scan geplant"
+		return "", "Scan geplant", ""
 	case lib.LastScanAt == nil:
-		return "off", "noch nicht gescannt"
+		return "off", "noch nicht gescannt", ""
 	case lib.LastScanError != nil:
-		return "bad", "Fehler · " + RelTime(*lib.LastScanAt)
+		return "bad", "Fehler", RelTime(*lib.LastScanAt)
 	default:
-		return "ok", RelTime(*lib.LastScanAt) + scanDuration(lib)
+		return "ok", RelTime(*lib.LastScanAt), scanDuration(lib)
 	}
 }
 
@@ -144,7 +153,7 @@ func scanDuration(lib *models.PlaylistLibrary) string {
 	if lib.LastScanMS == nil {
 		return ""
 	}
-	return " · " + shortDuration(time.Duration(*lib.LastScanMS)*time.Millisecond)
+	return shortDuration(time.Duration(*lib.LastScanMS) * time.Millisecond)
 }
 
 func shortDuration(d time.Duration) string {

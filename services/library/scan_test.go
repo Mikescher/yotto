@@ -243,11 +243,13 @@ func TestScanBrokenSidecarOnlyAffectsVideo(t *testing.T) {
 	f.write("badtoml.info.toml", `title = `)
 	f.write("good.mkv", "v")
 	f.write("good.info.json", sampleInfoJSON)
+	f.write("comma.mkv", "v")
+	f.write("comma.info.json", "{\"title\": \"Comma, \\\" ],\", \"tags\": [\"a\",\n ],\n}")
 	f.write("weird.mkv", "v")
 	f.write("weird.info.json", `{"title": "Weird", "duration": "12.5", "view_count": {"x": 1}, "tags": "nope", "width": null}`)
 
 	res := f.scan()
-	if res.Total != 4 || res.SidecarErrors != 2 {
+	if res.Total != 5 || res.SidecarErrors != 2 {
 		t.Fatalf("result: %+v", res)
 	}
 	vs := f.videos()
@@ -259,6 +261,9 @@ func TestScanBrokenSidecarOnlyAffectsVideo(t *testing.T) {
 	}
 	if g := vs["good.mkv"]; g.SidecarError != nil || g.Title != "Full Title" {
 		t.Errorf("good: err=%v title=%q", g.SidecarError, g.Title)
+	}
+	if c := vs["comma.mkv"]; c.SidecarError != nil || c.Title != `Comma, " ],` || deref(c.Tags) != `["a"]` {
+		t.Errorf("trailing commas: err=%v title=%q tags=%v", c.SidecarError, c.Title, c.Tags)
 	}
 	if w := vs["weird.mkv"]; w.SidecarError != nil || w.Title != "Weird" || deref(w.Duration) != 12.5 || w.ViewCount != nil || w.Tags != nil {
 		t.Errorf("weird: err=%v title=%q dur=%v views=%v tags=%v", w.SidecarError, w.Title, w.Duration, w.ViewCount, w.Tags)

@@ -27,3 +27,4 @@
 .scan-st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .pl-detail > header > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .pl-detail form { margin: 0; }
+.pl-detail { scroll-margin-top: calc(var(--top-h) + 8px); }

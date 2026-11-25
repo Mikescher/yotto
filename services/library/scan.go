@@ -22,6 +22,7 @@ import (
 
 type ScanResult struct {
 	PlaylistID    models.PlaylistID
+	PlaylistName  string
 	Total         int
 	New           int
 	Updated       int
@@ -47,7 +48,7 @@ type scanChange struct {
 // scanLibrary reads the folder and syncs the videos table. It never writes into the folder.
 func (s *Service) scanLibrary(ctx context.Context, pl models.Playlist, lib models.PlaylistLibrary, progress ProgressFunc) (*ScanResult, error) {
 	start := time.Now()
-	res := &ScanResult{PlaylistID: pl.ID}
+	res := &ScanResult{PlaylistID: pl.ID, PlaylistName: pl.FullName()}
 
 	root := lib.Path
 	if root == "" || !filepath.IsAbs(root) {

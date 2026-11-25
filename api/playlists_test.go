@@ -39,7 +39,7 @@ func TestAdminPlaylists(t *testing.T) {
 	csrf := rexCSRF.FindStringSubmatch(page.Body.String())[1]
 
 	rec := c.post("/admin/playlists", playlistForm(csrf, "", dir), nil)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Name fehlt") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Name fehlt") {
 		t.Fatalf("validation: %d", rec.Code)
 	}
 
@@ -47,7 +47,7 @@ func TestAdminPlaylists(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/playlists/PLY") {
 		t.Fatalf("create: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
-	loc := rec.Header().Get("Location")
+	loc, _, _ := strings.Cut(rec.Header().Get("Location"), "#")
 	id := models.PlaylistID(strings.TrimPrefix(strings.Split(loc, "?")[0], "/admin/playlists/"))
 
 	lib, err := app.DB.GetPlaylistLibrary(ctx, id)

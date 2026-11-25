@@ -182,7 +182,7 @@ func (s *Service) worker(ctx context.Context) {
 				continue
 			}
 			log.Info().
-				Str("playlist", string(pid)).
+				Str("playlist", res.PlaylistName).
 				Int("total", res.Total).
 				Int("new", res.New).
 				Int("updated", res.Updated).

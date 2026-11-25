@@ -82,6 +82,9 @@ func playlistsURL(id models.PlaylistID, msg string) string {
 	if msg != "" {
 		u += "?msg=" + url.QueryEscape(msg)
 	}
+	if id != "" {
+		u += "#detail"
+	}
 	return u
 }
 
@@ -237,7 +240,7 @@ func (h Handler) AdminPlaylistCreate(pctx ginext.PreContext) ginext.HTTPResponse
 		if exerr.IsType(err, yotto.ErrValidation) {
 			form := formFromInput("", in)
 			form.Error = exerr.FromError(err).Message
-			return h.renderPlaylists(ctx, http.StatusUnprocessableEntity, form, "")
+			return h.renderPlaylists(ctx, http.StatusOK, form, "")
 		}
 		return ginext.Error(err)
 	}
@@ -262,7 +265,7 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 		if exerr.IsType(err, yotto.ErrValidation) {
 			form := formFromInput(u.ID, in)
 			form.Error = exerr.FromError(err).Message
-			return h.renderPlaylists(ctx, http.StatusUnprocessableEntity, form, "")
+			return h.renderPlaylists(ctx, http.StatusOK, form, "")
 		}
 		return ginext.Error(err)
 	}
