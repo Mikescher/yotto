@@ -15,6 +15,7 @@ import (
 	"yotto/api/middleware"
 	"yotto/application"
 	"yotto/services/auth"
+	"yotto/views"
 	"yotto/webassets"
 )
 
@@ -178,5 +179,47 @@ func TestNotFound(t *testing.T) {
 	}
 	if rec := c.get("/nope"); rec.Code != http.StatusNotFound {
 		t.Fatalf("html 404: %d", rec.Code)
+	}
+}
+
+func login(t *testing.T, c *client, pw string) {
+	t.Helper()
+	csrf := rexCSRF.FindStringSubmatch(c.get("/login").Body.String())[1]
+	if rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("login: %d", rec.Code)
+	}
+}
+
+func TestLayoutAndAdminPages(t *testing.T) {
+	c, pw := setup(t)
+	login(t, c, pw)
+
+	lib := c.get("/").Body.String()
+	for _, want := range []string{`class="top"`, `class="logo"`, `YoT<span class="tt">to</span>`, `class="foot-bar"`, `data-theme-value="dark"`, `localStorage.getItem("yotto.theme")`, `action="/logout"`} {
+		if !strings.Contains(lib, want) {
+			t.Errorf("library page lacks %q", want)
+		}
+	}
+	if strings.Contains(lib, `class="rail"`) {
+		t.Error("library page must not render the admin rail")
+	}
+
+	for _, it := range views.AdminNav {
+		rec := c.get(it.Href)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d", it.Href, rec.Code)
+		}
+		if strings.Contains(body, "@@YOTTO_") {
+			t.Fatalf("%s: timing placeholders were not replaced", it.Href)
+		}
+		if !strings.Contains(body, `href="`+it.Href+`" aria-current="page"`) {
+			t.Errorf("%s: nav entry not marked current", it.Href)
+		}
+		for _, other := range views.AdminNav {
+			if !strings.Contains(body, `href="`+other.Href+`"`) {
+				t.Errorf("%s: nav lacks %s", it.Href, other.Href)
+			}
+		}
 	}
 }

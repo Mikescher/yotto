@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"strings"
 
 	"yotto"
 	"yotto/api/reqctx"
@@ -30,4 +31,29 @@ func pageTitle(title string) string {
 
 func shortCommit() string {
 	return yotto.ShortCommit()
+}
+
+func versionLabel() string {
+	if yotto.Version == "" {
+		return "dev"
+	}
+	return yotto.Version
+}
+
+func commitTooltip() string {
+	parts := []string{"yotto " + versionLabel()}
+	if yotto.BranchName != "" {
+		parts = append(parts, yotto.BranchName)
+	}
+	if yotto.CommitTime != "" {
+		parts = append(parts, yotto.CommitTime)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func roleLabel(a *models.Account) string {
+	if a.IsAdmin() {
+		return "Admin"
+	}
+	return "Zuschauer"
 }

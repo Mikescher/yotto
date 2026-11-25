@@ -58,3 +58,16 @@ func (h Handler) NotFound(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
 }
+
+// AdminPlaceholderPage renders a nav entry whose page arrives in a later milestone.
+func (h Handler) AdminPlaceholderPage(it views.AdminNavItem) ginext.WHandlerFunc {
+	return func(pctx ginext.PreContext) ginext.HTTPResponse {
+		ctx, _, errResp := pctx.Start()
+		if errResp != nil {
+			return *errResp
+		}
+		defer ctx.Cancel()
+
+		return views.Render(ctx, views.AdminPlaceholderPage(it))
+	}
+}

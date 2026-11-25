@@ -1,9 +1,29 @@
 package views
 
 templ LibraryPage() {
-	@Layout("Bibliothek") {
-		<p class="muted">Noch keine Playlists vorhanden.</p>
+	@Layout(Page{Title: "Bibliothek", TopMain: libraryTopMain(), Footer: libraryFooter()}) {
+		<div class="empty">
+			@LogoMark()
+			<b>Noch keine Playlists</b>
+			if acc := currentAccount(ctx); acc != nil && acc.IsAdmin() {
+				<p>Playlists mit Bibliotheksordner werden in der <a href="/admin/playlists">Verwaltung</a> angelegt.</p>
+			} else {
+				<p>Für diesen Zugang sind noch keine Playlists freigegeben.</p>
+			}
+		</div>
 	}
+}
+
+templ libraryTopMain() {
+	<button class="plsel" type="button" disabled>
+		<span class="t">Keine Playlist</span>
+		@iconChevron()
+	</button>
+}
+
+templ libraryFooter() {
+	<span><b>Bibliothek</b></span>
+	<span>0 Playlists</span>
 }
 
 type AdminOverviewData struct {
@@ -17,31 +37,64 @@ type AdminOverviewData struct {
 }
 
 templ AdminOverviewPage(d AdminOverviewData) {
-	@Layout("Übersicht") {
-		<h2>Übersicht</h2>
-		<table class="kv">
-			<tr><th>Version</th><td class="mono">{ d.Version }</td></tr>
-			<tr><th>Commit</th><td class="mono">{ d.Commit }</td></tr>
-			<tr><th>Commit-Zeit</th><td class="mono">{ d.CommitTime }</td></tr>
-			<tr><th>Branch</th><td class="mono">{ d.Branch }</td></tr>
-			<tr><th>Namespace</th><td class="mono">{ d.ConfNS }</td></tr>
-			<tr><th>DB-Schema</th><td class="mono">{ d.SchemaVersion }</td></tr>
-			<tr>
-				<th>Dry-Run</th>
-				<td>
-					if d.DryRun {
-						aktiv
-					} else {
-						aus
-					}
-				</td>
-			</tr>
-		</table>
+	@AdminLayout("Übersicht", "overview") {
+		<div class="lhead">
+			<h1>Übersicht</h1>
+			<div class="stats">
+				<span class="mono">yotto { d.Version } · { shortCommit() }</span>
+			</div>
+		</div>
+		<div class="cols2">
+			<div class="box">
+				<header>System</header>
+				<div class="bd">
+					<dl class="kv">
+						<dt>Version</dt>
+						<dd class="mono">{ d.Version }</dd>
+						<dt>Commit</dt>
+						<dd class="mono">{ d.Commit }</dd>
+						<dt>Commit-Zeit</dt>
+						<dd class="mono">{ d.CommitTime }</dd>
+						<dt>Branch</dt>
+						<dd class="mono">{ d.Branch }</dd>
+						<dt>Namespace</dt>
+						<dd class="mono">{ d.ConfNS }</dd>
+						<dt>DB-Schema</dt>
+						<dd class="num">{ d.SchemaVersion }</dd>
+						<dt>Dry-Run</dt>
+						<dd>
+							if d.DryRun {
+								<span class="chip warn">aktiv</span>
+							} else {
+								<span class="chip">aus</span>
+							}
+						</dd>
+					</dl>
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ AdminPlaceholderPage(it AdminNavItem) {
+	@AdminLayout(it.Label, it.Key) {
+		<div class="ph-page">
+			<div class="lhead">
+				<h1>{ it.Label }</h1>
+			</div>
+			<div class="empty">
+				<b>Noch nicht verfügbar</b>
+				<p>Diese Seite kommt mit Meilenstein { it.Milestone }.</p>
+			</div>
+		</div>
 	}
 }
 
 templ NotFoundPage() {
-	@Layout("Nicht gefunden") {
-		<p>Seite nicht gefunden.</p>
+	@Layout(Page{Title: "Nicht gefunden"}) {
+		<div class="empty">
+			<b>Seite nicht gefunden</b>
+			<p><a href="/">Zur Bibliothek</a></p>
+		</div>
 	}
 }

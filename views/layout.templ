@@ -1,44 +1,132 @@
 package views
 
-templ Layout(title string) {
+// themeInitJS runs before first paint so a stored theme never flashes; keep the key in sync with web/ts/core/theme.ts.
+const themeInitJS = `document.documentElement.classList.add("js");try{var t=JSON.parse(localStorage.getItem("yotto.theme")||"null");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`
+
+templ Document(title string) {
 	<!DOCTYPE html>
 	<html lang="de">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 			<meta name="csrf-token" content={ csrfToken(ctx) }/>
+			<meta name="color-scheme" content="light dark"/>
+			<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/>
+			<meta name="theme-color" content="#191c22" media="(prefers-color-scheme: dark)"/>
 			<title>{ pageTitle(title) }</title>
+			@templ.Raw("<script>" + themeInitJS + "</script>")
 			<link rel="icon" type="image/svg+xml" href={ asset("favicon.svg") }/>
 			<link rel="stylesheet" href={ asset("app.css") }/>
 			<script src={ asset("app.js") } defer></script>
 		</head>
 		<body>
-			<header class="top">
-				<a class="logo" href="/">yotto</a>
-				<span class="spacer"></span>
-				if acc := currentAccount(ctx); acc != nil {
-					if acc.IsAdmin() {
-						<a href="/admin">Verwaltung</a>
-					}
-					<form method="post" action="/logout">
-						@CSRFField()
-						<button class="btn" type="submit">Abmelden</button>
-					</form>
-				}
-			</header>
-			<main>
-				{ children... }
-			</main>
-			<footer class="site">
-				<span class="footer-context"></span>
-				<span class="footer-timing mono" title={ "DB-Abfragen: " + PlaceholderDBCount + ", gesamt: " + PlaceholderTotalTime }>
-					DB { PlaceholderDBTime } · Render { PlaceholderRenderTime } · { shortCommit() }
-				</span>
-			</footer>
+			{ children... }
 		</body>
 	</html>
 }
 
-templ CSRFField() {
-	<input type="hidden" name="_csrf" value={ csrfToken(ctx) }/>
+templ Layout(p Page) {
+	@Document(p.Title) {
+		@topBar(p)
+		if p.Admin != "" {
+			<div class="shell adm">
+				@adminRail(p.Admin)
+				<div class="scrim" data-drawer-close></div>
+				<main class="main" id="main">
+					{ children... }
+				</main>
+			</div>
+		} else {
+			<div class="shell">
+				<main class="main" id="main">
+					{ children... }
+				</main>
+			</div>
+		}
+		@footer(p.Footer)
+	}
+}
+
+templ topBar(p Page) {
+	<header class="top">
+		if p.Admin != "" {
+			<button class="icon-btn only-m js-only" type="button" aria-label="Menü" aria-expanded="false" aria-controls="rail" data-ctrl="drawer">
+				@iconMenu()
+			</button>
+		}
+		@Logo("/")
+		if p.TopMain != nil {
+			<div class="top-slot top-main">
+				@p.TopMain
+			</div>
+		}
+		<span class="spacer"></span>
+		<span class="brk"></span>
+		if p.TopTools != nil {
+			<div class="top-slot top-tools">
+				@p.TopTools
+			</div>
+			<span class="sep hide-m"></span>
+		}
+		if acc := currentAccount(ctx); acc != nil {
+			if acc.IsAdmin() {
+				@jobsPill()
+			}
+			@themeMenu()
+			if acc.IsAdmin() {
+				<a class={ "icon-btn", templ.KV("active", p.Admin != "") } href="/admin" aria-label="Verwaltung" title="Verwaltung">
+					@iconGear()
+				</a>
+			}
+			@accountMenu()
+		} else {
+			@themeMenu()
+		}
+	</header>
+}
+
+templ adminRail(active string) {
+	<nav class="rail" id="rail" aria-label="Verwaltung">
+		<div class="rail-in">
+			<h6>Verwaltung</h6>
+			for _, it := range AdminNav {
+				<a href={ templ.URL(it.Href) } { currentAttr(it.Key == active)... }>
+					<span>{ it.Label }</span>
+					if it.Milestone != "" {
+						<span class="soon">{ it.Milestone }</span>
+					}
+				</a>
+			}
+			<h6>&nbsp;</h6>
+			<a href="/">
+				@iconBack()
+				<span>Bibliothek</span>
+			</a>
+		</div>
+	</nav>
+}
+
+templ footer(context templ.Component) {
+	<footer class="foot-bar">
+		<span class="l">
+			if context != nil {
+				@context
+			}
+		</span>
+		<span class="r">
+			<span title={ "DB-Abfragen: " + PlaceholderDBCount }>DB { PlaceholderDBTime }</span>
+			<span title={ "Gesamt: " + PlaceholderTotalTime }>Render { PlaceholderRenderTime }</span>
+			<span title={ commitTooltip() }>{ shortCommit() }</span>
+		</span>
+	</footer>
+}
+
+templ AdminLayout(title string, active string) {
+	@Layout(Page{Title: title, Admin: active, Footer: adminFooter()}) {
+		{ children... }
+	}
+}
+
+templ adminFooter() {
+	<span>yotto { versionLabel() }</span>
 }

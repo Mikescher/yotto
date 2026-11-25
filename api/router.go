@@ -10,6 +10,7 @@ import (
 	"yotto/api/handler"
 	"yotto/api/middleware"
 	"yotto/application"
+	"yotto/views"
 	"yotto/webassets"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -79,6 +80,11 @@ func (r *Router) init() {
 
 		admin := html.Use(mw.RequireAdmin())
 		admin.GET("/admin").Handle(h.AdminOverviewPage)
+		for _, it := range views.AdminNav {
+			if it.Milestone != "" {
+				admin.GET(it.Href).Handle(h.AdminPlaceholderPage(it))
+			}
+		}
 	}
 
 	// ==== /api : JSON ====

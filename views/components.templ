@@ -1,0 +1,83 @@
+package views
+
+// LogoMark is the badge: a rounded video frame with a download arrow onto a baseline.
+templ LogoMark() {
+	<svg viewBox="0 0 30 21" aria-hidden="true">
+		<rect width="30" height="21" rx="5.5" fill="var(--brand)"></rect>
+		<path d="M15 4.2v8.3M11.2 9.2 15 13l3.8-3.8" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"></path>
+		<path d="M10.2 16.4h9.6" stroke="#fff" stroke-width="2.3" stroke-linecap="round"></path>
+	</svg>
+}
+
+// Logo renders badge and wordmark; .tt keeps a gap between "T" and "t".
+templ Logo(href string) {
+	<a class="logo" href={ templ.URL(href) } aria-label="YoTto">
+		@LogoMark()
+		<span class="word" aria-hidden="true">YoT<span class="tt">to</span></span>
+	</a>
+}
+
+// Dropdown is a <details> menu: it opens without JS, the dropdown controller adds
+// outside-click/Escape handling, viewport placement and the bottom sheet on phones.
+// class "start" aligns the menu to the left edge of the trigger.
+templ Dropdown(label string, class string, trigger templ.Component) {
+	<details class={ "dd", class } data-ctrl="dropdown">
+		<summary class="icon-btn" aria-label={ label } title={ label } aria-haspopup="menu">
+			@trigger
+		</summary>
+		<div class="pop" role="menu" aria-label={ label }>
+			{ children... }
+		</div>
+	</details>
+}
+
+templ themeMenu() {
+	@Dropdown("Darstellung", "js-only", iconMoon()) {
+		<h6>Darstellung</h6>
+		<div data-ctrl="theme-menu">
+			@themeItem("system", "System", iconMonitor())
+			@themeItem("light", "Hell", iconSun())
+			@themeItem("dark", "Dunkel", iconMoon())
+		</div>
+	}
+}
+
+templ themeItem(value string, label string, icon templ.Component) {
+	<button class="it" type="button" role="menuitemradio" aria-checked="false" data-theme-value={ value }>
+		<span class="ck">
+			@iconCheck()
+		</span>
+		@icon
+		<span>{ label }</span>
+	</button>
+}
+
+templ accountMenu() {
+	if acc := currentAccount(ctx); acc != nil {
+		@Dropdown("Konto", "", iconUser()) {
+			<div class="info">
+				<b>{ acc.Name }</b>
+				<span class="faint">· { roleLabel(acc) }</span>
+			</div>
+			<hr/>
+			<form method="post" action="/logout">
+				@CSRFField()
+				<button class="it" type="submit" role="menuitem">
+					@iconLogout()
+					<span>Abmelden</span>
+				</button>
+			</form>
+		}
+	}
+}
+
+templ jobsPill() {
+	<a class="jobs-pill idle hide-m" href="/admin/jobs" title="Jobs">
+		<span class="dot"></span>
+		<span class="num">Keine Jobs</span>
+	</a>
+}
+
+templ CSRFField() {
+	<input type="hidden" name="_csrf" value={ csrfToken(ctx) }/>
+}
