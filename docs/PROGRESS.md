@@ -22,3 +22,8 @@ Paketplan:
 - Geprüft im Browser (Light/Dark/390px), build/test/lint/tscheck grün. M0 auf "fertig".
 - Offen: CI-Deploy nicht prüfbar; `window.yotto`-Debug-Handle (Review entscheidet). 6 DECISIONS-Einträge.
 
+### M0 Review · 3a827cd
+- Behoben: Sliding-Session-Cookie, CSRF via Sec-Fetch-Site (Proxy-fest), Open-Redirect-Lücken, Migrations-Lock, busy_timeout zuerst, 404 mit Middleware, window.yotto entfernt.
+- Bewusst nicht geändert (DECISIONS): Passwort-Lookup nicht timing-safe, Fehlversuchszähler pro IP wird bei Erfolg zurückgesetzt.
+- M0 fertig.
+
