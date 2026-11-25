@@ -1,6 +1,6 @@
 # M2 – Jobs & Medien
 
-**Status:** offen · **Abhängigkeiten:** M1
+**Status:** in Arbeit · **Abhängigkeiten:** M1
 
 ## Ziel
 
@@ -10,16 +10,16 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 ## Aufgaben
 
 ### Job-System (`services/jobs`)
-- [ ] Migration: `jobs`, `schedules`, `cache_entries`, `events`
-- [ ] Queue mit Worker-Pools je Typ (Parallelität aus `settings`), Dedupe über `key`, Prioritäten
+- [x] Migration: `jobs`, `schedules`, `cache_entries`, `events`
+- [x] Queue mit Worker-Pools je Typ (Parallelität aus `settings`), Dedupe über `key`, Prioritäten
       (Request-ausgelöst vor Cron)
-- [ ] Zustände: wartend, läuft, ok, fehler, abgebrochen; nach Neustart aufräumen
-- [ ] Log je Job als Datei, Fortschritt gedrosselt in DB, Abbrechen über Context (cmdext mit Prozessgruppen-Kill)
-- [ ] Scheduler mit Cron-Ausdrücken (z. B. robfig/cron-Parser); Scan aus M1 auf Job umstellen
-- [ ] SSE-Endpoint `/api/events` (Job-Änderungen), Jobs-Pill in der Top-Bar
-- [ ] Verwaltung → Jobs: Filter nach Typ/Zeitraum, Tabelle (Fragment, live), Log-Viewer mit Live-Tail,
+- [x] Zustände: wartend, läuft, ok, fehler, abgebrochen; nach Neustart aufräumen
+- [x] Log je Job als Datei, Fortschritt gedrosselt in DB, Abbrechen über Context (cmdext mit Prozessgruppen-Kill)
+- [x] Scheduler mit Cron-Ausdrücken (z. B. robfig/cron-Parser); Scan aus M1 auf Job umstellen
+- [x] SSE-Endpoint `/api/events` (Job-Änderungen), Jobs-Pill in der Top-Bar
+- [x] Verwaltung → Jobs: Filter nach Typ/Zeitraum, Tabelle (Fragment, live), Log-Viewer mit Live-Tail,
       Abbrechen/Wiederholen, alte Jobs nach N Tagen löschen
-- [ ] Globaler Dry-Run-Schalter in den Einstellungen (wirkt ab M3 auf Order/Upload/SCN)
+- [x] Globaler Dry-Run-Schalter in den Einstellungen (wirkt ab M3 auf Order/Upload/SCN)
 
 ### Änderungslog & Übersicht
 - [ ] `services/events`: Event schreiben (Typ, Playlist, Video, Text, Details), Massen-Events pro Job zusammenfassen

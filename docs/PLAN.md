@@ -58,7 +58,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 
 | Tabelle | Inhalt |
 |---|---|
-| `settings` | Key/Value (Seitentitel, Parallelität, Transcode-Profil, Dry-Run, HMAC-Secret, …) |
+| `settings` | Key/Value (Seitentitel, Parallelität je Worker-Pool `job_parallelism.<pool>`, Job-Aufbewahrung, Transcode-Profil, Dry-Run, HMAC-Secret, …) |
 | `accounts` | name, password (**Klartext**, gewollt), role (admin/viewer), all_playlists, created/last_login |
 | `account_playlists` | Einschränkung pro Account |
 | `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
@@ -71,10 +71,10 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position, title, channel, duration, published_at, first_seen, last_seen, removed_at, unavailable_since |
 | `yt_item_titles` | Titelhistorie (video_id, title, seen_from, seen_to) |
 | `order_entries` | playlist, position, key (`youtube <id>` / `filename <x>`), added_at, comment |
-| `cache_entries` | video, kind (thumb/preview/transcode), variant, path, size, created, source_size/mtime, error |
+| `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
 | `dedup_decisions` | playlist, kandidat (yt id, titel, dauer), match-video, score, begründung, entscheidung, overridden |
-| `jobs` | type, key (Dedupe), state, progress, title, playlist/video, created/started/finished, error, log_path, trigger |
-| `schedules` | modulbezogene Cron-Ausdrücke, last_run, last_success, next_run |
+| `jobs` | num (laufende Nummer), type, key (Dedupe), state, priority, trigger, title, params (JSON), playlist/video/account, parent/retry_of/schedule_key, progress + progress_text, result, error, created/started/finished; Log-Pfad = `/app/logs/jobs/<id>.log` (aus der ID) |
+| `schedules` | key (PK, z. B. `library.scan_all`, `download:<playlist>`), job_type + params, playlist (FK, kaskadiert), cron, enabled, next_run, last_run, last_success, last_job |
 | `events` | **Änderungslog**: Typ, Playlist, Video, Text, Details (JSON), Zeitpunkt |
 
 Video-Zuordnung zwischen Datei und API-Eintrag läuft über die YouTube-ID aus `info.json`. Dadurch zeigt die UI
@@ -134,7 +134,14 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 - Worker-Pool je Typ mit konfigurierbarer Parallelität; Dedupe über `key` (z. B. `preview:<videoID>`).
 - Fortschritt + Logzeilen: Log als Datei `/app/logs/jobs/<id>.log`, Fortschritt gedrosselt in der DB.
   Live-Updates an die UI über **Server-Sent Events** (`/api/events`).
-- Scheduler: Cron-Ausdrücke pro Modul. Download-Tasks laufen wie bisher nach "ältester letzter Erfolg zuerst".
+- Scheduler: Cron-Ausdrücke pro Modul (robfig/cron, 5 Felder oder `@daily`/`@every 6h`); ein verpasster Lauf wird nach dem
+  Start einmal nachgeholt. Ein Zeitplan reiht genau einen Job ein; Fan-out-Jobs (z. B. `library.scan_all`) reihen ihre
+  Einzeljobs selbst ein. Download-Tasks laufen wie bisher nach "ältester letzter Erfolg zuerst".
+- Job-API (`services/jobs`): `RegisterPool` + `jobs.Register(svc, Definition[P]{Type, Label, Pool, Describe, Run})` liefert
+  ein typisiertes `*Type[P]` mit `Enqueue(ctx, params, Options)`; `Describe` leitet Key/Titel/Playlist ab, `Run` bekommt
+  `*jobs.Run` (Logf/Warnf/Errorf, Progress, SetResult, DryRun, `Command`/`Exec` für Prozesse über cmdext).
+  Zeitpläne deklariert `DeclareSchedule`. Prioritäten: manuell 20 > automatisch 10 > Start/Zeitplan 0.
+- Fehlgeschlagene Jobs schreiben "Job fehlgeschlagen" ins Änderungslog, je Key nur bei geändertem Fehlertext.
 - SCN nur beim **Wechsel** ok→fehler und fehler→ok, nicht bei jedem Lauf. "Überfällig" (kein Erfolg seit N Intervallen)
   wird wie ein Fehler behandelt.
 - **Dry-Run** (global und je Modul): Jobs laufen und protokollieren, laden aber nichts hoch, committen nicht und senden nichts.
