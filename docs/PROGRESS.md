@@ -17,3 +17,8 @@ Paketplan:
 - Geprüft: build/test/lint grün, make run + curl-Login, Docker-Build mit vendorter goext-Kopie.
 - Offen: CI braucht Secret `GOEXT_DEPS_KEY`; Deploy erwartet `/var/docker/__run/yotto.sh`. 11 DECISIONS-Einträge.
 
+### M0b – Frontend-Basis · 542da6b
+- Layout (Top-Bar, Admin-Rail/Drawer, Footer mit Timings), Logo/Favicon, CSS-Tokens Light/Dark, TS-Kern (Registry, Props, Fetch/CSRF, Prefs, Theme, Dropdown/Bottom-Sheet, Toasts, swap).
+- Geprüft im Browser (Light/Dark/390px), build/test/lint/tscheck grün. M0 auf "fertig".
+- Offen: CI-Deploy nicht prüfbar; `window.yotto`-Debug-Handle (Review entscheidet). 6 DECISIONS-Einträge.
+
