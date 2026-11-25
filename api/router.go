@@ -112,6 +112,10 @@ func (r *Router) init() {
 		admin.GET("/admin/jobs/:id/log.txt").Handle(h.AdminJobLogRaw)
 		admin.POST("/admin/jobs/:id/cancel").Handle(h.AdminJobCancel)
 		admin.POST("/admin/jobs/:id/retry").Handle(h.AdminJobRetry)
+		admin.GET("/admin/cache").Handle(h.AdminCachePage)
+		admin.POST("/admin/cache/generate").Handle(h.AdminCacheGenerate)
+		admin.POST("/admin/cache/reconcile").Handle(h.AdminCacheReconcile)
+		admin.POST("/admin/cache/orphans").Handle(h.AdminCacheOrphans)
 		admin.GET("/admin/settings").Handle(h.AdminSettingsPage)
 		admin.POST("/admin/settings").Handle(h.AdminSettingsSave)
 		for _, it := range views.AdminNav {

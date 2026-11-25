@@ -212,3 +212,8 @@ func absPath(p string) string {
 	}
 	return p
 }
+
+// CacheDisk is the free space of the cache volume (one statfs, no walk).
+func (s *Service) CacheDisk() Disk {
+	return diskInfo("Cache", s.conf.CacheDir, false)
+}

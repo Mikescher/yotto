@@ -269,6 +269,24 @@ templ watchInfo(d WatchPageData) {
 			<dd class="err-text">{ *v.SidecarError }</dd>
 		}
 		if !d.Missing() {
+			<dt>Thumbnail</dt>
+			<dd>
+				@cacheStatusLine(d.ThumbStatus())
+			</dd>
+			<dt>Preview</dt>
+			<dd>
+				@cacheStatusLine(d.PreviewStatus())
+				if d.MediaJob {
+					<span class="faint">· Erzeugung läuft oder ist geplant</span>
+				} else if d.IsAdmin {
+					<form class="inline" method="post" action={ templ.URL("/admin/videos/" + string(v.ID) + "/media") }>
+						@CSRFField()
+						<input type="hidden" name="force" value="1"/>
+						<input type="hidden" name="tab" value="info"/>
+						<button class="btn sm" type="submit" title="Thumbnails und Preview neu erzeugen">Neu erzeugen</button>
+					</form>
+				}
+			</dd>
 			<dt>Transcode</dt>
 			<dd>
 				if e := d.TranscodeEntry(); e != nil && e.Path != nil {
@@ -348,4 +366,19 @@ templ UpNext(u UpNextData) {
 			</a>
 		}
 	</aside>
+}
+
+templ cacheStatusLine(st CacheStatus) {
+	switch st.State {
+		case CacheStateOK:
+			<span>{ st.Text }</span>
+			<span class="faint">· { FormatTime(st.Created) }</span>
+		case CacheStateStale:
+			<span class="chip warn">veraltet</span>
+			<span class="faint">{ st.Text }</span>
+		case CacheStateError:
+			<span class="err-text">{ st.Text }</span>
+		default:
+			<span class="faint">{ st.Text }</span>
+	}
 }

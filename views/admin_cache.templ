@@ -1,0 +1,163 @@
+package views
+
+import "strconv"
+
+templ AdminCachePage(d AdminCacheData) {
+	@AdminLayout("Cache", "cache") {
+		<div class="cache-page" data-ctrl="live-region" data-props={ templ.JSONString(d.liveProps()) }>
+			@CacheMain(d)
+		</div>
+	}
+}
+
+// CacheMain is the live part of the cache page (fragment "main").
+templ CacheMain(d AdminCacheData) {
+	{{ t := d.Figures.Total }}
+	<div class="cache-main" data-live>
+		<div class="lhead">
+			<h1>Cache</h1>
+			<div class="stats">
+				<span class="mono">{ d.Disk.Path }</span>
+				<span>{ cacheDiskText(d.Disk) }</span>
+			</div>
+			<div class="act">
+				<form method="post" action="/admin/cache/reconcile">
+					@CSRFField()
+					<button class="btn" type="submit" disabled?={ d.Reconciling }>
+						if d.Reconciling {
+							<span class="spin"></span>
+						}
+						Index abgleichen
+					</button>
+				</form>
+				<form method="post" action="/admin/cache/orphans" data-ctrl="confirm" data-confirm="Dateien verschwundener Videos und nicht mehr genutzte Transcodes löschen?">
+					@CSRFField()
+					<button class="btn" type="submit" disabled?={ d.CleaningOrphans || t.Orphans() == 0 }>
+						if d.CleaningOrphans {
+							<span class="spin"></span>
+						}
+						{ orphanButton(t) }
+					</button>
+				</form>
+				<form method="post" action="/admin/cache/generate">
+					@CSRFField()
+					<button class="btn pri" type="submit">Alle fehlenden erzeugen</button>
+				</form>
+			</div>
+		</div>
+		<div class="kpis">
+			<div class="kpi">
+				<div class="k">Thumbnails</div>
+				<div class="v">{ thumbCoverage(t).Text() }</div>
+				<div class="s">{ missingSub(thumbCoverage(t), t.Thumb) }</div>
+			</div>
+			<div class="kpi">
+				<div class="k">Previews</div>
+				<div class="v">{ previewCoverage(t).Text() }</div>
+				<div class="s">{ missingSub(previewCoverage(t), t.Preview) }</div>
+			</div>
+			<div class="kpi">
+				<div class="k">Transcodes</div>
+				<div class="v">{ FormatBytes(t.Transcode.Size) }</div>
+				<div class="s">{ transcodeSub(d) }</div>
+			</div>
+			<div class="kpi">
+				<div class="k">Verwaist</div>
+				<div class="v">{ FormatBytes(t.OrphanSize()) }</div>
+				<div class="s">{ orphanSub(t) }</div>
+			</div>
+			<a class={ "kpi", templ.KV("bad", t.Errors() > 0) } href="/admin/jobs?range=7d">
+				<div class="k">
+					if t.Errors() > 0 {
+						<span class="dot bad"></span>
+					}
+					Fehler
+				</div>
+				<div class="v">{ FormatInt(t.Errors()) }</div>
+				<div class="s">gespeicherte Fehlversuche</div>
+			</a>
+		</div>
+		<div class="note">
+			Zahlen aus dem Cache-Index der Datenbank, Stand { d.Figures.At.Local().Format("15:04:05") }: { FormatBytes(t.Size()) } in { FormatInt(t.Thumb.Files + t.Preview.Files + t.Transcode.Files) } Dateien.
+			„Index abgleichen“ prüft den Ordner im Hintergrund: Dateien ohne Eintrag werden gelöscht, Einträge ohne Datei neu erzeugt.
+			if j := d.LastReconcile; j != nil {
+				<br/>
+				Letzter Abgleich { FormatTime(jobTime(*j)) }:
+				if j.Error != nil {
+					<span class="err-text">{ *j.Error }</span>
+				} else if j.Result != nil {
+					{ *j.Result }
+				}
+			} else {
+				<br/>
+				Noch kein Abgleich gelaufen.
+			}
+		</div>
+		<div class="tbl-wrap">
+			<table class="tbl cache-tbl">
+				<thead>
+					<tr>
+						<th>Playlist</th>
+						<th class="r">Videos</th>
+						<th>Thumbnails</th>
+						<th>Previews</th>
+						<th class="r hide-m">Transcodes</th>
+						<th class="r">Größe</th>
+						<th class="r hide-m">Fehler</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range d.Rows {
+						<tr class={ templ.KV("off", !r.Library.Enabled) }>
+							<td>
+								<a href={ templ.URL(playlistAdminURL(r.Playlist.ID)) }>{ r.Playlist.FullName() }</a>
+								if !r.Library.Enabled {
+									<span class="faint">· aus</span>
+								}
+							</td>
+							<td class="r num" title={ missingTitle(r.Fig) }>
+								{ FormatInt(r.Fig.Videos) }
+								if r.Fig.Missing > 0 {
+									<span class="faint">+{ strconv.FormatInt(r.Fig.Missing, 10) }</span>
+								}
+							</td>
+							<td>
+								@coverageBar(thumbCoverage(r.Fig))
+							</td>
+							<td>
+								@coverageBar(previewCoverage(r.Fig))
+							</td>
+							<td class="r num hide-m">{ transcodeCell(r.Fig.Transcode) }</td>
+							<td class="r num">{ FormatBytes(r.Fig.Size()) }</td>
+							<td class={ "r", "num", "hide-m", templ.KV("err-text", r.Fig.Errors() > 0) }>{ FormatInt(r.Fig.Errors()) }</td>
+							<td class="r">
+								if r.Active != "" {
+									<span class="cache-run"><span class="spin"></span> { activeLabel(r.Active) }</span>
+								} else if r.Library.Enabled {
+									<form method="post" action="/admin/cache/generate">
+										@CSRFField()
+										<input type="hidden" name="playlist" value={ string(r.Playlist.ID) }/>
+										<button class="btn sm" type="submit">Fehlende erzeugen</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+					if len(d.Rows) == 0 {
+						<tr>
+							<td colspan="8" class="muted">Keine Playlists mit Bibliothek.</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+templ coverageBar(c coverage) {
+	<div class="cov">
+		<div class="bar2"><i class={ c.Class() } style={ c.Width() }></i></div>
+		<span class="num muted">{ c.Text() }</span>
+	</div>
+}

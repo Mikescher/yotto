@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"yotto/models"
 	"yotto/services/auth"
+	"yotto/services/media"
 
 	"github.com/a-h/templ"
 )
@@ -542,4 +544,69 @@ func transcodeLabel(e models.CacheEntry) string {
 		return "VP9/WebM"
 	}
 	return "eigenes Profil, " + strings.ToUpper(models.ParseTranscodeMeta(e.Meta).Format)
+}
+
+type CacheState string
+
+const (
+	CacheStateOK    CacheState = "ok"
+	CacheStateStale CacheState = "stale"
+	CacheStateError CacheState = "error"
+	CacheStateNone  CacheState = "none"
+)
+
+// CacheStatus is one line of the cache state in the metadata tab.
+type CacheStatus struct {
+	State   CacheState
+	Text    string
+	Created time.Time
+}
+
+func (d WatchPageData) mediaSource() media.Source {
+	v := d.Video
+	return media.Source{ID: v.ID, Size: v.Size, MTime: v.MTime, ThumbPath: v.ThumbPath}
+}
+
+func (d WatchPageData) ThumbStatus() CacheStatus {
+	s, m := d.cacheEntry(models.CacheKindThumb, models.ThumbSmall), d.cacheEntry(models.CacheKindThumb, models.ThumbMedium)
+	src := d.mediaSource()
+	switch {
+	case s == nil:
+		return CacheStatus{State: CacheStateNone, Text: "noch nicht erzeugt"}
+	case media.ThumbFailed(src, d.CacheEntries) && s.Error != nil:
+		return CacheStatus{State: CacheStateError, Text: *s.Error}
+	case media.ThumbStale(src, d.CacheEntries):
+		return CacheStatus{State: CacheStateStale, Text: "Video oder Sidecar geändert, wird neu erzeugt"}
+	}
+	text := "s " + FormatBytes(s.Size)
+	if m != nil && m.Path != nil {
+		text += " · m " + FormatBytes(m.Size)
+	}
+	var meta models.ThumbMeta
+	if s.Meta != nil && json.Unmarshal([]byte(*s.Meta), &meta) == nil {
+		if meta.Source != "" {
+			text += " · aus Sidecar"
+		} else {
+			text += " · Frame bei " + strconv.FormatFloat(meta.At, 'f', 1, 64) + " s"
+		}
+	}
+	return CacheStatus{State: CacheStateOK, Text: text, Created: s.CreatedAt}
+}
+
+func (d WatchPageData) PreviewStatus() CacheStatus {
+	e := d.cacheEntry(models.CacheKindPreview, "")
+	src := d.mediaSource()
+	switch {
+	case e == nil:
+		return CacheStatus{State: CacheStateNone, Text: "noch nicht erzeugt"}
+	case media.PreviewFailed(src, d.CacheEntries) && e.Error != nil:
+		return CacheStatus{State: CacheStateError, Text: *e.Error}
+	case media.PreviewStale(src, d.CacheEntries) || e.Path == nil:
+		return CacheStatus{State: CacheStateStale, Text: "Video geändert, wird neu erzeugt"}
+	}
+	text := FormatBytes(e.Size)
+	if pm := models.ParsePreviewMeta(e.Meta); pm != nil {
+		text = strconv.Itoa(pm.Frames) + " Frames · " + text
+	}
+	return CacheStatus{State: CacheStateOK, Text: text, Created: e.CreatedAt}
 }

@@ -123,3 +123,21 @@ a.hc:hover .ct { color: var(--fg); }
   .hm td.hm-pl { max-width: 150px; }
   .disk { flex-wrap: wrap; }
 }
+
+/* cache */
+.cache-page .lhead form { margin: 0; }
+.cache-page .btn .spin { width: 8px; height: 8px; border-width: 2px; }
+.bar2 i.ok { background: var(--ok); }
+.cov { display: flex; gap: 6px; align-items: center; min-width: 140px; }
+.cov .bar2 { max-width: 120px; }
+.cov .num { white-space: nowrap; font-size: 12px; }
+.cache-tbl td, .cache-tbl th { white-space: nowrap; }
+.cache-tbl td:first-child { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.cache-tbl tr.off td:first-child a { color: var(--fg-3); }
+.cache-tbl form { margin: 0; }
+.cache-run { display: inline-flex; gap: 6px; align-items: center; color: var(--fg-2); font-size: 12px; }
+@media (max-width: 760px) {
+  .cache-tbl td:first-child { max-width: 140px; }
+  .cov { min-width: 0; }
+  .cov .bar2 { display: none; }
+}

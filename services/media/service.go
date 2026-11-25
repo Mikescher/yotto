@@ -19,6 +19,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/jobs"
+	"yotto/services/live"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -30,6 +31,8 @@ type Config struct {
 	TmpDir  string
 	FFmpeg  string
 	FFprobe string
+	// Live receives LiveCacheFigures; may be nil.
+	Live *live.Broker
 }
 
 type Service struct {
@@ -49,6 +52,9 @@ type Service struct {
 	videoJob     *jobs.Type[VideoParams]
 	allJob       *jobs.Type[AllParams]
 	transcodeJob *jobs.Type[TranscodeParams]
+	figures      figuresSnapshot
+	reconcileJob *jobs.Type[cacheMaintParams]
+	orphansJob   *jobs.Type[cacheMaintParams]
 }
 
 func New(d *db.Database, j *jobs.Service, conf Config) *Service {
@@ -68,6 +74,7 @@ func New(d *db.Database, j *jobs.Service, conf Config) *Service {
 	s.live.changed = make(chan struct{})
 	s.registerJobs(j)
 	s.registerTranscodeJobs(j)
+	s.registerCacheJobs(j)
 	return s
 }
 

@@ -78,7 +78,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		DryRun: app.DryRun,
 	})
 	app.Library = library.New(database, ev, app.Jobs)
-	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir()})
+	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir(), Live: app.Live})
 	app.Library.AfterChanges = app.Media.AfterScan
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
@@ -182,6 +182,7 @@ func (a *Application) StartBackground(ctx context.Context) error {
 		return err
 	}
 	a.Overview.WarmUp(a.stopping)
+	a.Media.RefreshCacheFigures()
 	return a.Library.EnqueueStartupScan(ctx)
 }
 
