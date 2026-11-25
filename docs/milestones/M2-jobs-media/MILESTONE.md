@@ -1,6 +1,6 @@
 # M2 – Jobs & Medien
 
-**Status:** in Arbeit · **Abhängigkeiten:** M1
+**Status:** fertig · **Abhängigkeiten:** M1
 
 ## Ziel
 
@@ -46,20 +46,26 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
       (`media.generate_all` → `media.playlist` → `media.transcode`, Schalter „Vorab erzeugen“ je Playlist)
 
 ### Cache-Verwaltung
-- [ ] Verwaltung → Cache: Kennzahlen + Tabelle pro Playlist **nur aus der DB** (Abdeckung, Größe, Fehler);
+- [x] Verwaltung → Cache: Kennzahlen + Tabelle pro Playlist **nur aus der DB** (Abdeckung, Größe, Fehler);
       Aktionen "Fehlende erzeugen", "Verwaiste löschen", "Index abgleichen"
-- [ ] Watch-Seite (Tab "Datei & Metadaten"): Cache-Status je Art, "neu erzeugen"
+      (Snapshot mit Hintergrund-Neuberechnung, Wartungsjobs `maintenance.cache_reconcile` / `maintenance.cache_orphans`)
+- [x] Watch-Seite (Tab "Datei & Metadaten"): Cache-Status je Art, "neu erzeugen"
 
 ### Legacy-Cache-Migration
-- [ ] `cmd/scripts/migrate-cache --legacy-runconf … --legacy-cache … --db … [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
-- [ ] Hash-Berechnung mit echten Dateien aus `/media/youtube-dl-viewer-cache` gegenprüfen (Stichprobe)
-- [ ] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache, Variante `legacy` (verschieben, gleiche Platte)
-- [ ] Bericht: zugeordnet / ohne Video / fehlerhaft
+- [x] `cmd/scripts/migrate-cache --legacy-runconf … --legacy-cache … --db … [--cache …] [--path-map ALT=NEU] [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
+- [ ] Hash-Berechnung mit echten Dateien aus `/media/youtube-dl-viewer-cache` gegenprüfen (Stichprobe) – **nicht prüfbar** ohne den
+      Produktiv-Cache, verschoben nach M9; abgesichert durch Tests mit Hashes aus `sha256sum` (Pfad-Join, Umlaute NFC/NFD, ungültiges UTF-8)
+- [x] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache, Variante `legacy` (verschieben, gleiche Platte; bei EXDEV kopieren)
+- [x] Bericht: zugeordnet / ohne Video / fehlerhaft
 
 ## Akzeptanzkriterien
 
-- Hover-Preview braucht genau einen Bild-Request pro Video.
-- Übersicht und Cache-Seite laden in < 200 ms, unabhängig von der Cache-Größe.
-- Ein mkv mit H.264 startet im Transcode-Modus in < 3 s und lässt sich an beliebige Stellen spulen.
-- Die Migration auf einer Kopie des Produktiv-Caches ordnet ≥ 95 % der Dateien zu.
-- Jobs überleben einen Neustart nachvollziehbar (Historie bleibt, Laufende werden als abgebrochen markiert).
+- [x] Hover-Preview braucht genau einen Bild-Request pro Video. (Browser: Hover über 3,5 s → ein Request `/media/preview/<id>?v=…`)
+- [x] Übersicht und Cache-Seite laden in < 200 ms, unabhängig von der Cache-Größe. (Lokal: Übersicht 18–27 ms, Cache-Seite 6–11 ms;
+      Test mit 20.000 Videos / 62.000 Einträgen: Cache-Seite 1,5 ms aus dem Snapshot, erste Berechnung ≈ 230 ms, Übersicht 77–160 ms)
+- [x] Ein mkv mit H.264 startet im Transcode-Modus in < 3 s und lässt sich an beliebige Stellen spulen. (Echte 1080p-H.264-mkv:
+      erste 200 KB fMP4 nach 0,65 s, Sprung auf 250 s spielt nach 0,75 s)
+- [ ] Die Migration auf einer Kopie des Produktiv-Caches ordnet ≥ 95 % der Dateien zu. – **nicht prüfbar** (kein Produktiv-Cache lokal),
+      prüfen in M9; synthetischer Cache aus 8 echten Videos: 18 von 19 Dateien zugeordnet (die 19. ist absichtlich ohne Video), Lauf idempotent
+- [x] Jobs überleben einen Neustart nachvollziehbar (Historie bleibt, Laufende werden als abgebrochen markiert). (Server mit laufendem
+      Job per SIGKILL beendet → nach dem Start „abgebrochen: Server neu gestartet“, Historie vollständig; Test `TestRestartRecovery`)

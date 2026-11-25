@@ -184,8 +184,12 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 `/cache/{thumb,preview,transcode}/<2 Zeichen>/<videoID>[-<variant>].<ext>` (die zwei Zeichen nach dem Präfix `VID`), ausgeliefert über
 `/media/thumb/<id>/<s|m>` und `/media/preview/<id>` mit `?v=<Version>` (immutable). Die DB (`cache_entries`) ist der Index:
-Die Cache-Seite liest nur die DB und lädt dadurch sofort. Ein Wartungsjob gleicht Index und Dateisystem ab
-(verwaiste Dateien, fehlende Einträge). Invalidierung, wenn sich size/mtime der Quelle ändern.
+Die Cache-Seite liest nur die DB (Aggregat über `videos` × `cache_entries`, als Snapshot im Medien-Service gehalten und im
+Hintergrund neu berechnet; Live-Nachricht `cache` bei Änderungen) und lädt dadurch sofort. Wartungsjobs: `maintenance.cache_reconcile`
+gleicht Index und Dateisystem ab (nur unter `thumb/`, `preview/`, `transcode/`: Dateien ohne Eintrag löschen, Einträge ohne Datei
+entfernen, Größen korrigieren; wöchentlich und manuell), `maintenance.cache_orphans` löscht Dateien verschwundener Videos und
+nicht mehr genutzte Transcodes (nur manuell). Invalidierung, wenn sich size/mtime der Quelle ändern. Das Wurzelverzeichnis des
+Volumes gehört dem alten Viewer (`prev_*.dat` …) und wird von yotto nie angefasst.
 
 ### Legacy-Migration (`cmd/scripts/migrate-cache`)
 
@@ -197,7 +201,10 @@ Der alte Cache-Name ist `prefix + UPPER(hex(sha256(container_pfad)))`. Das Werkz
    `stream_*.webm` → Transcode-Cache-Eintrag (VP9/WebM, auf Desktop direkt nutzbar),
 4. schreibt `cache_entries`; `--dry-run` zeigt nur die Statistik.
 
-Da der neue Cache unter `/cache` auf derselben Platte wie der alte liegt, werden Transcodes verschoben statt kopiert.
+Da der neue Cache unter `/cache` auf derselben Platte wie der alte liegt, werden Transcodes verschoben statt kopiert (bei EXDEV
+kopiert, das Original bleibt). Alter Pfad = runconf-`path` unverändert + `/` + `rel_path` (.NET `Path.Join`), Hash über die UTF-8-Bytes
+wie .NET sie liefert (ungültiges UTF-8 → U+FFFD je maximal subpart, keine Normalisierung). `thumb_*.dat` nur für Videos mit
+Sidecar-Bild; Previews ohne bekannte Dauer werden übersprungen. Optionen `--cache`, `--path-map ALT=NEU`; idempotent.
 
 ### Auto-Dedup (Download-Modul, optional)
 

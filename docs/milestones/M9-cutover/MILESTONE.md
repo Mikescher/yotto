@@ -11,7 +11,8 @@ einer Kopie der Daten bzw. im Dry-Run geprüft, damit der Umstiegstag nur noch A
 
 - [ ] Test-Instanz mit Kopie des alten Caches und ro-Mounts der Bibliotheken
 - [ ] `import-runconf` → `import-order` → `import-tvc` (alle TVC-Ordner) → `import-ytbackup` auf der Test-Instanz
-- [ ] `migrate-cache --dry-run`, Bericht prüfen, dann echter Lauf auf der Kopie
+- [ ] `migrate-cache --dry-run`, Bericht prüfen, dann echter Lauf auf der Kopie (aus M2 übernommen: Hash-Stichprobe gegen echte
+      Dateien und Zuordnungsquote ≥ 95 %; bei schlechter Quote zuerst runconf-Pfade und `--path-map` prüfen)
 - [ ] API-Sync und Downloads einmal im **Dry-Run** gegen die echten Playlists laufen lassen und mit den Ergebnissen
       der alten Skripte vergleichen (gleiche "neu"-/"gelöscht"-Erkennung, gleiche TVC-Datei)
 - [ ] Order-Export im Dry-Run: kein Diff gegenüber dem Repo

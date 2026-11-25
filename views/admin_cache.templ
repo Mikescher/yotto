@@ -138,7 +138,7 @@ templ CacheMain(d AdminCacheData) {
 									<form method="post" action="/admin/cache/generate">
 										@CSRFField()
 										<input type="hidden" name="playlist" value={ string(r.Playlist.ID) }/>
-										<button class="btn sm" type="submit">Fehlende erzeugen</button>
+										<button class="btn sm" type="submit" title="Fehlende und fehlgeschlagene Thumbnails, Previews (und Transcodes, wenn vorab aktiv) erzeugen">Erzeugen</button>
 									</form>
 								}
 							</td>
