@@ -58,3 +58,9 @@ Paketplan:
 - Geprüft: Tests, Browser Light/Dark/390px, Probleme mit präparierter DB-Kopie.
 - Offen: os.Stat auf Bibliotheksordner bei jedem Laden (Hänger bei Netzlaufwerk möglich); Batching nur bei Jobs über viele Videos. 7 DECISIONS-Einträge.
 
+### M2c1 – ffprobe, Thumbnails, Previews · 299206f
+- `video_probes` (Migration 0005), WebP-Thumbs s/m, Preview-Sprites (Keyframe-Seeking), Hover-Preview, Timeline-Ansicht + Watch-Tab, Medien-Routen mit Langzeit-Caching, Spalte "Medien" in der Matrix.
+- Jobs: `media.playlist` (probe → thumbs → previews, gebündelte Events, Schedule `media.generate_all`), `media.video` on demand.
+- Echt geprüft: 1,4–2,2 s/Video. Browser Light/Dark/390px.
+- Offen: Schedule `media.generate_all` in der lokalen DB deaktiviert (sonst ~1.900 Videos) – muss in den Einstellungen wieder an. 8 DECISIONS-Einträge.
+
