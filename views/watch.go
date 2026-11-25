@@ -24,7 +24,7 @@ type WatchTab struct {
 
 var WatchTabs = []WatchTab{
 	{"desc", "Beschreibung", ""},
-	{"timeline", "Timeline", "M2"},
+	{"timeline", "Timeline", ""},
 	{"info", "Datei & Metadaten", ""},
 	{"history", "Verlauf", "M5"},
 }
@@ -49,6 +49,90 @@ type WatchPageData struct {
 	// StartAt is the ?t= offset in seconds.
 	StartAt int
 	UpNext  UpNextData
+
+	Probe        *models.VideoProbe
+	CacheEntries []models.CacheEntry
+	// MediaJob: a generation job for this video is queued or running.
+	MediaJob bool
+	IsAdmin  bool
+}
+
+func (d WatchPageData) cacheEntry(kind models.CacheKind, variant string) *models.CacheEntry {
+	for i := range d.CacheEntries {
+		if e := &d.CacheEntries[i]; e.Kind == kind && e.Variant == variant {
+			return e
+		}
+	}
+	return nil
+}
+
+// Preview is the sprite URL and layout, or "" / nil when there is none.
+func (d WatchPageData) Preview() (string, *models.PreviewMeta) {
+	e := d.cacheEntry(models.CacheKindPreview, "")
+	if e == nil || e.Path == nil {
+		return "", nil
+	}
+	m := models.ParsePreviewMeta(e.Meta)
+	if m == nil {
+		return "", nil
+	}
+	return previewURL(d.Video.ID, e.CreatedAt), m
+}
+
+// PreviewError is the stored failure of the preview, if the last attempt failed.
+func (d WatchPageData) PreviewError() string {
+	if e := d.cacheEntry(models.CacheKindPreview, ""); e != nil && e.Path == nil && e.Error != nil {
+		return *e.Error
+	}
+	return ""
+}
+
+// Effective fills what info.json does not say (codecs, resolution, duration) from ffprobe.
+func (d WatchPageData) Effective() models.Video {
+	v := d.Video
+	p := d.Probe
+	if p == nil || p.Error != nil {
+		return v
+	}
+	if v.VCodec == nil && v.ACodec == nil {
+		v.VCodec, v.ACodec = p.VCodec, p.ACodec
+	}
+	if v.Width == nil || v.Height == nil {
+		v.Width, v.Height = p.Width, p.Height
+	}
+	if v.FPS == nil {
+		v.FPS = p.FPS
+	}
+	if v.Duration == nil {
+		v.Duration = p.Duration
+	}
+	return v
+}
+
+// probeLabel summarises the ffprobe result for the metadata tab.
+func probeLabel(p *models.VideoProbe) string {
+	parts := []string{}
+	if p.Container != nil {
+		parts = append(parts, *p.Container)
+	}
+	for _, c := range []*string{p.VCodec, p.ACodec} {
+		if n := codecName(c); n != "" {
+			parts = append(parts, n)
+		}
+	}
+	if p.Width != nil && p.Height != nil {
+		parts = append(parts, strconv.FormatInt(*p.Width, 10)+"×"+strconv.FormatInt(*p.Height, 10))
+	}
+	if p.FPS != nil {
+		parts = append(parts, strconv.FormatFloat(*p.FPS, 'f', -1, 64)+" fps")
+	}
+	if p.Duration != nil {
+		parts = append(parts, FormatVideoDuration(*p.Duration))
+	}
+	if p.Bitrate != nil {
+		parts = append(parts, strconv.FormatInt(*p.Bitrate/1000, 10)+" kbit/s")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // UpNextData is the "Weiter in …" list: the videos after the current one in the playlist's sort order.
@@ -74,11 +158,15 @@ func (d WatchPageData) FileURL() string {
 	return u
 }
 
+// PosterURL is the medium thumbnail, else the sidecar image.
 func (d WatchPageData) PosterURL() string {
+	if e := d.cacheEntry(models.CacheKindThumb, models.ThumbMedium); e != nil && e.Path != nil {
+		return cacheThumbURL(d.Video.ID, models.ThumbMedium, e.CreatedAt)
+	}
 	if d.Video.ThumbPath == nil {
 		return ""
 	}
-	return thumbURL(models.VideoListItem{ID: d.Video.ID, ScanSig: d.Video.ScanSig})
+	return sidecarThumbURL(d.Video.ID, d.Video.ScanSig)
 }
 
 func goURL(id models.VideoID, mode models.PlayMode) string {
@@ -100,8 +188,8 @@ func (d WatchPageData) props() templ.Attributes {
 	p := playerProps{
 		Key:         string(d.Playlist.ID),
 		DefaultMode: d.DefaultMode,
-		Types:       PlaybackTypes(d.Video),
-		Format:      formatLabel(d.Video),
+		Types:       PlaybackTypes(d.Effective()),
+		Format:      formatLabel(d.Effective()),
 		Back:        playlistURL(d.Playlist.ID),
 		Sort:        string(d.UpNext.Sort),
 		Seed:        d.UpNext.Seed,

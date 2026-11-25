@@ -72,6 +72,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `yt_item_titles` | Titelhistorie (video_id, title, seen_from, seen_to) |
 | `order_entries` | playlist, position, key (`youtube <id>` / `filename <x>`), added_at, comment |
 | `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
+| `video_probes` | ffprobe je Video: source_size/mtime, Dauer, Container, Video-/Audio-Codec, Auflösung, fps, Bitrate, Fehler |
 | `dedup_decisions` | playlist, kandidat (yt id, titel, dauer), match-video, score, begründung, entscheidung, overridden |
 | `jobs` | num (laufende Nummer), type, key (Dedupe), state, priority, trigger, title, params (JSON), playlist/video/account, parent/retry_of/schedule_key, progress + progress_text, result, error, created/started/finished; Log-Pfad = `/app/logs/jobs/<id>.log` (aus der ID) |
 | `schedules` | key (PK, z. B. `library.scan_all`, `download:<playlist>`), job_type + params, playlist (FK, kaskadiert), cron, enabled, next_run, last_run, last_success, last_job |
@@ -155,11 +156,15 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 ### Medien
 
-- **Thumbnails**: Quelle = yt-dlp-Thumbnail-Datei, sonst ffmpeg-Frame bei ~10 % der Laufzeit. ffmpeg erzeugt zwei Größen
-  (`s` ~320px, `m` ~640px) als WebP im Cache. Bibliotheksordner bleiben unangetastet (Export nur über das Thumbnail-Export-Modul).
-- **Previews**: 8–32 Frames (alte Abstandsformel) als **ein Sprite-Bild** (JPEG im Raster) + Frame-Anzahl/Raster in
-  `cache_entries`. Hover spielt die Frames per Timer ab (~400 ms je Frame, wie bisher), Timeline zeigt sie als Streifen.
+- **ffprobe** (Job, vor Thumbnails): Dauer, Container, Codecs, Auflösung → `video_probes`; füllt Lücken von info.json (Bibliothek,
+  Watch-Seite, `canPlayType`) und liefert die echte Dauer für Previews und Seeking.
+- **Thumbnails**: Quelle = yt-dlp-Thumbnail-Datei, sonst ffmpeg-Frame bei ~10 % der Laufzeit. Ein ffmpeg-Aufruf erzeugt zwei Größen
+  (`s` ≤ 320px, `m` ≤ 640px) als WebP im Cache; die Karten nutzen `srcset`. Bibliotheksordner bleiben unangetastet (Export nur über das Thumbnail-Export-Modul).
+- **Previews**: 8–32 Frames (alte Abstandsformel, je Keyframe an/vor der Zeit) als **ein Sprite-Bild** (JPEG, Zellen 320 × 180, max. 8 Spalten)
+  + Frames/Raster/Zeiten in `cache_entries.meta`. Hover spielt die Frames per Timer ab (~400 ms je Frame, wie bisher), Timeline zeigt sie als Streifen.
   Ein Request pro Video statt N.
+- **Jobs**: `media.playlist` je Playlist (Probe → Thumbnails → Previews, Events gesammelt), Zeitplan `media.generate_all`, nach Scans mit
+  Änderungen und manuell; `media.video` für ein einzelnes Video auf Anfrage. Fehlversuche werden gespeichert und erst nach Dateiänderung wiederholt.
 - **Transcode**: Profile konfigurierbar (Einstellungen). Standard **H.264/AAC als fragmentiertes MP4** (`libx264 -preset veryfast`,
   max. 720p), Alternativen VP9/Opus WebM und eigene ffmpeg-Argumente. Kein Hardware-Encoding (Server hat keins).
   Live: ffmpeg schreibt nach stdout, direkt in den HTTP-Response. Seeking: der Player kennt die Dauer (ffprobe) und startet den
@@ -175,7 +180,8 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 ### Cache-Layout (neu)
 
-`/cache/{thumb,preview,transcode}/<2 Zeichen>/<videoID>-<variant>.<ext>`. Die DB (`cache_entries`) ist der Index:
+`/cache/{thumb,preview,transcode}/<2 Zeichen>/<videoID>[-<variant>].<ext>` (die zwei Zeichen nach dem Präfix `VID`), ausgeliefert über
+`/media/thumb/<id>/<s|m>` und `/media/preview/<id>` mit `?v=<Version>` (immutable). Die DB (`cache_entries`) ist der Index:
 Die Cache-Seite liest nur die DB und lädt dadurch sofort. Ein Wartungsjob gleicht Index und Dateisystem ab
 (verwaiste Dateien, fehlende Einträge). Invalidierung, wenn sich size/mtime der Quelle ändern.
 

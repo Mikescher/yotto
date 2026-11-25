@@ -2,10 +2,11 @@ import { $$, isPhone } from "../core/dom";
 import { fold } from "../core/fold";
 import { getJSON } from "../core/http";
 import { prefs } from "../core/prefs";
+import { buildStrip, readSprite } from "../core/preview";
 import { Controller } from "../core/registry";
 import { toastError } from "../core/toast";
 
-const VIEWS = ["grid", "grid-small", "grid-large", "detailed", "compact"];
+const VIEWS = ["grid", "grid-small", "grid-large", "detailed", "compact", "timeline"];
 const SORTS = ["date-desc", "date-asc", "title", "duration", "uploader", "filename", "random"];
 const WIDTHS = ["narrow", "normal", "wide", "full"];
 // transcode joins once the server can transcode
@@ -97,6 +98,7 @@ export class Library extends Controller {
   private descLoading = false;
   private watchQuery = "";
   private infoButtons = false;
+  private stripObserver: IntersectionObserver | null = null;
 
   connect(): void {
     this.p = this.props<Props>({ key: "", defaults: { view: "grid", sort: "date-desc", seed: "", width: "normal", mode: "auto" }, total: 0, global: false });
@@ -122,6 +124,7 @@ export class Library extends Controller {
 
   disconnect(): void {
     window.clearTimeout(this.searchTimer);
+    this.stripObserver?.disconnect();
   }
 
   // ---------- state ----------
@@ -323,6 +326,7 @@ export class Library extends Controller {
     if (modeReset) modeReset.hidden = s.mode === this.p.defaults.mode;
 
     if (s.view === "detailed") void this.loadDescriptions();
+    this.syncStrips(s.view === "timeline");
     if (EXTERNAL.includes(s.mode)) this.addInfoButtons();
     this.applySort();
     this.updateWatchLinks();
@@ -379,6 +383,34 @@ export class Library extends Controller {
     const url = `/go/${encodeURIComponent(id)}/${mode}`;
     if (mode === "youtube") window.open(url, "_blank", "noopener");
     else location.href = url;
+  }
+
+  /**
+   * Timeline strips (up to 32 frame links per video) are built from the card's sprite data once a card comes near
+   * the viewport; rendering them for a whole playlist on the server would multiply the page size.
+   */
+  private syncStrips(on: boolean): void {
+    if (!on) {
+      this.stripObserver?.disconnect();
+      this.stripObserver = null;
+      return;
+    }
+    if (this.stripObserver || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          const card = en.target as HTMLElement;
+          obs.unobserve(card);
+          const sprite = readSprite(card);
+          const it = this.items.find((x) => x.el === card);
+          if (sprite && it && !card.querySelector(".strip")) card.append(buildStrip(sprite, `/watch/${encodeURIComponent(it.id)}`));
+        }
+      },
+      { rootMargin: "800px 0px" },
+    );
+    this.stripObserver = obs;
+    for (const it of this.items) if (it.el.dataset.pv && !it.el.querySelector(".strip")) obs.observe(it.el);
   }
 
   /** The server renders description snippets only when it renders the detailed view itself. */

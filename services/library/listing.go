@@ -25,9 +25,8 @@ func IsNew(v models.VideoListItem, now time.Time) bool {
 	return now.Sub(t) < NewWindow
 }
 
-// ListView is a view the library can render; timeline falls back to grid until previews exist.
 func ListView(v models.LibraryView) models.LibraryView {
-	if v == models.LibraryViewTimeline || !v.Valid() {
+	if !v.Valid() {
 		return models.LibraryViewGrid
 	}
 	return v

@@ -63,14 +63,34 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
+	probe, err := h.app.DB.GetVideoProbe(ctx, v.ID)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	entries, err := h.app.DB.ListCacheEntries(ctx, v.ID)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	isAdmin := reqctx.Account(ctx).IsAdmin()
+	mediaJob := false
+	if isAdmin {
+		if mediaJob, err = h.app.Media.VideoJobActive(ctx, v.ID); err != nil {
+			return ginext.Error(err)
+		}
+	}
+
 	d := views.WatchPageData{
-		Video:       *v,
-		Playlist:    *pl,
-		Picker:      views.BuildPicker(pls, states, pl.ID),
-		DefaultMode: library.ListPlayMode(pl.Library.DefaultPlayMode),
-		Tab:         views.ValidWatchTab(g.Query("tab")),
-		StartAt:     parseStartAt(g.Query("t")),
-		UpNext:      upNext,
+		Probe:        probe,
+		CacheEntries: entries,
+		MediaJob:     mediaJob,
+		IsAdmin:      isAdmin,
+		Video:        *v,
+		Playlist:     *pl,
+		Picker:       views.BuildPicker(pls, states, pl.ID),
+		DefaultMode:  library.ListPlayMode(pl.Library.DefaultPlayMode),
+		Tab:          views.ValidWatchTab(g.Query("tab")),
+		StartAt:      parseStartAt(g.Query("t")),
+		UpNext:       upNext,
 	}
 	return views.Render(ctx, views.WatchPage(d))
 }

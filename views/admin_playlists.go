@@ -77,11 +77,7 @@ type selectOption struct {
 func viewOptions() []selectOption {
 	res := []selectOption{}
 	for _, v := range models.LibraryViewValues() {
-		l := v.Description()
-		if v == models.LibraryViewTimeline {
-			l += " (ab M2)"
-		}
-		res = append(res, selectOption{string(v), l})
+		res = append(res, selectOption{string(v), v.Description()})
 	}
 	return res
 }

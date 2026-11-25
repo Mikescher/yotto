@@ -81,7 +81,7 @@ func TestLibraryPages(t *testing.T) {
 
 	body := c.get("/p/" + string(pid)).Body.String()
 	for _, want := range []string{
-		`data-view="compact"`, `data-ctrl="library"`, `class="plsel"`, `data-lib-set="view" data-value="grid"`,
+		`data-view="compact"`, `data-ctrl="library hover-preview"`, `class="plsel"`, `data-lib-set="view" data-value="grid"`,
 		`href="/watch/` + string(v.ID) + `"`, `data-d="20200101"`, `data-du="125"`, `/media/thumb/` + string(v.ID) + `?v=`,
 		`class="th nothumb"`, `>2 Videos<`, `<span class="id">abc123</span>`, `action="/search"`,
 	} {

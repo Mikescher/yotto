@@ -169,3 +169,46 @@
   .lib[data-view="compact"] :is(.c-up, .c-dt, .c-sz, .meta .up, .meta .dt, .meta .sz) { display: none; }
   .lib[data-view="compact"] .ttl { white-space: normal; }
 }
+
+/* ---------- preview sprites: --sprite, --cols, --rows on the element or a parent; each cell sets background-position ---------- */
+.th .pv, .strip .f, .tl .f {
+  background: #000 var(--sprite) 0 0 / calc(var(--cols) * 100%) calc(var(--rows) * 100%) no-repeat;
+}
+.th .pv { position: absolute; inset: 0; opacity: 0; }
+.th .pv.on { opacity: 1; }
+.th:has(.pv) :is(.dur, .flag) { z-index: 1; }
+.pv .scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .25); }
+.pv .scrub i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .35s linear; }
+
+.strip .f, .tl .f { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; border-radius: 2px; overflow: hidden; }
+.strip .f:hover, .tl .f:hover { outline: 2px solid var(--accent); outline-offset: -2px; text-decoration: none; }
+.strip .f span, .tl .f span {
+  position: absolute; right: 2px; bottom: 2px; padding: 0 3px; border-radius: 2px;
+  background: rgba(0, 0, 0, .75); color: #fff; font: 10px/13px var(--f-mono);
+}
+
+/* ---------- timeline: header line + frame strip per video ---------- */
+.lib[data-view="timeline"] .vlist { display: flex; flex-direction: column; gap: 10px; }
+.lib[data-view="timeline"] .vc {
+  display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); grid-template-areas: "ttl meta" "strip strip";
+  gap: 3px 10px; align-items: baseline; contain-intrinsic-size: auto 90px;
+}
+.lib[data-view="timeline"] .ttl { grid-area: ttl; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib[data-view="timeline"] .vc:hover .ttl { color: var(--accent); }
+.lib[data-view="timeline"] .meta { grid-area: meta; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; color: var(--fg-3); }
+.lib[data-view="timeline"] .vc :is(.vw, .rs, .id, .sz, .desc) { display: none; }
+.lib[data-view="timeline"] .th { display: none; }
+.lib[data-view="timeline"] .vc:not([data-pv]) .th { display: block; grid-area: strip; width: 112px; }
+.strip { display: none; }
+.lib[data-view="timeline"] .strip {
+  grid-area: strip; position: relative; z-index: 2; display: flex; gap: 3px; min-width: 0;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 2px;
+}
+.lib[data-view="timeline"] .strip .f { width: 112px; }
+
+@media (max-width: 760px) {
+  .lib[data-view="timeline"] .vc { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ttl" "meta" "strip"; gap: 1px; }
+  .lib[data-view="timeline"] .ttl { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .lib[data-view="timeline"] .strip { margin-top: 3px; }
+  .lib[data-view="timeline"] .strip .f, .lib[data-view="timeline"] .vc:not([data-pv]) .th { width: 96px; }
+}

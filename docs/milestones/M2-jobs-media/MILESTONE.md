@@ -31,11 +31,11 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
       Probleme, letzte Änderungen; Gesundheitsmatrix Playlists × Module wächst mit den Modulen in M3–M7
 
 ### Medien (`services/media`)
-- [ ] ffprobe: Dauer, Codecs, Auflösung → `videos` (für "Automatisch"-Modus und Seeking)
-- [ ] Thumbnails: s/m als WebP per ffmpeg aus Sidecar-Bild oder Frame bei ~10 %
-- [ ] Previews: 8–32 Frames (alte Formel) → ein JPEG-Sprite + Metadaten (Frames, Raster, Zeitstempel)
-- [ ] Hover-Preview: Frames per Timer abspielen (~400 ms je Frame, kurze Pause am Ende, Fortschrittsbalken), wie bisher
-- [ ] Ansicht "Timeline" in der Bibliothek (Frame-Streifen je Video, Klick springt an die Stelle) und Tab "Timeline" auf der Watch-Seite
+- [x] ffprobe: Dauer, Codecs, Auflösung → `videos` (für "Automatisch"-Modus und Seeking)
+- [x] Thumbnails: s/m als WebP per ffmpeg aus Sidecar-Bild oder Frame bei ~10 %
+- [x] Previews: 8–32 Frames (alte Formel) → ein JPEG-Sprite + Metadaten (Frames, Raster, Zeitstempel)
+- [x] Hover-Preview: Frames per Timer abspielen (~400 ms je Frame, kurze Pause am Ende, Fortschrittsbalken), wie bisher
+- [x] Ansicht "Timeline" in der Bibliothek (Frame-Streifen je Video, Klick springt an die Stelle) und Tab "Timeline" auf der Watch-Seite
 - [ ] Transcode-Profile in den Einstellungen: H.264/AAC fMP4 (Standard, `veryfast`, CRF 23, max. 720p), VP9/Opus WebM,
       eigene ffmpeg-Argumente; Preset/CRF/Auflösung einstellbar
 - [ ] Live-Transcode nach stdout → HTTP, Neustart mit `?t=` beim Seeken, Player-Steuerung mit echter Gesamtdauer;
@@ -43,6 +43,7 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 - [ ] Transcode-Cache: pro Playlist "vorab transcodieren", Größenlimit + LRU
 - [ ] Modus "Automatisch": Datei direkt, wenn der Browser den Codec kann (`canPlayType` + Codec-Info aus ffprobe), sonst Transcode
 - [ ] Cron: fehlende Thumbnails → Previews → Transcodes, pro Playlist abschaltbar
+      (Thumbnails/Previews: `media.generate_all` + `media.playlist`; Transcodes fehlen noch)
 
 ### Cache-Verwaltung
 - [ ] Verwaltung → Cache: Kennzahlen + Tabelle pro Playlist **nur aus der DB** (Abdeckung, Größe, Fehler);

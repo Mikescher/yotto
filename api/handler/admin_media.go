@@ -1,0 +1,37 @@
+package handler
+
+import (
+	"net/http"
+
+	"yotto"
+	"yotto/models"
+	"yotto/services/jobs"
+	"yotto/views"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
+)
+
+type videoMediaForm struct {
+	Force bool `form:"force"`
+}
+
+// AdminVideoMedia queues probe, thumbnails and preview of one video (missing ones, all with force=1)
+// and returns to the timeline tab of its watch page.
+func (h Handler) AdminVideoMedia(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u idURI
+	var f videoMediaForm
+	ctx, _, errResp := pctx.URI(&u).Form(&f).Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.Media.EnqueueVideo(ctx, models.VideoID(u.ID), f.Force, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, "/watch/"+u.ID+"?tab=timeline#tabs")
+}

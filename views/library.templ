@@ -7,7 +7,7 @@ import (
 
 // libInitJS applies stored view/width preferences before the cards are parsed, so the list never renders in the
 // wrong layout first. It must agree with readState() in web/ts/controllers/library.ts.
-const libInitJS = `(function(r){try{var p=JSON.parse(localStorage.getItem("yotto.lib."+r.dataset.key)||"{}")||{},u=new URLSearchParams(location.search),v=u.get("view")||p.view,w=u.get("width")||p.width;if(/^(grid|grid-small|grid-large|detailed|compact)$/.test(v))r.dataset.view=v;if(/^(narrow|normal|wide|full)$/.test(w))r.dataset.width=w}catch(e){}})(document.currentScript.parentElement)`
+const libInitJS = `(function(r){try{var p=JSON.parse(localStorage.getItem("yotto.lib."+r.dataset.key)||"{}")||{},u=new URLSearchParams(location.search),v=u.get("view")||p.view,w=u.get("width")||p.width;if(/^(grid|grid-small|grid-large|detailed|compact|timeline)$/.test(v))r.dataset.view=v;if(/^(narrow|normal|wide|full)$/.test(w))r.dataset.width=w}catch(e){}})(document.currentScript.parentElement)`
 
 templ LibraryPage(d LibraryPageData) {
 	@Layout(Page{Title: d.Title(), TopMain: libraryTopMain(d), TopTools: libraryTopTools(d), Footer: libraryFooter(d)}) {
@@ -219,7 +219,7 @@ templ filterPopover() {
 }
 
 templ libraryList(d LibraryPageData) {
-	<div class="lib" id="lib" data-key={ d.Key } data-view={ string(d.State.View) } data-width={ string(d.State.Width) } data-mode={ string(d.State.Mode) } data-desc?={ d.WithDesc } data-ctrl="library" { d.props()... }>
+	<div class="lib" id="lib" data-key={ d.Key } data-view={ string(d.State.View) } data-width={ string(d.State.Width) } data-mode={ string(d.State.Mode) } data-desc?={ d.WithDesc } data-ctrl="library hover-preview" { d.props()... }>
 		@templ.Raw("<script>" + libInitJS + "</script>")
 		if d.IsSearch() {
 			<div class="lhead">
@@ -271,10 +271,11 @@ templ libraryList(d LibraryPageData) {
 }
 
 templ videoCard(d LibraryPageData, v models.VideoListItem) {
-	<div class="vc" { videoCardAttrs(v, d.Now)... }>
-		<div class={ "th", templ.KV("nothumb", v.ThumbPath == nil) }>
-			if v.ThumbPath != nil {
-				<img src={ thumbURL(v) } loading="lazy" decoding="async" alt=""/>
+	{{ pm := models.ParsePreviewMeta(v.PreviewMeta) }}
+	<div class="vc" { videoCardAttrs(v, pm, d.Now)... }>
+		<div class={ "th", templ.KV("nothumb", !hasThumb(v)) }>
+			if hasThumb(v) {
+				<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>
 			}
 			if library.IsNew(v, d.Now) {
 				<span class="flag"><span class="chip ok">neu</span></span>

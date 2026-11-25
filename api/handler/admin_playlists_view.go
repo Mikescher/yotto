@@ -24,6 +24,7 @@ var playlistFlash = map[string]string{
 	"unchanged": "Keine Änderungen.",
 	"deleted":   "Playlist gelöscht.",
 	"scan":      "Scan gestartet.",
+	"media":     "Erzeugen von Thumbnails und Previews gestartet.",
 	"scanall":   "Scan aller Bibliotheken gestartet.",
 }
 
@@ -352,4 +353,23 @@ func (h Handler) AdminPlaylistsScanAll(pctx ginext.PreContext) ginext.HTTPRespon
 		return ginext.Error(err)
 	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL("", "scanall"))
+}
+
+// AdminPlaylistMedia queues thumbnails and previews for all videos of the playlist, regardless of the pregeneration
+// switches, and retries stored failures.
+func (h Handler) AdminPlaylistMedia(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.Media.EnqueuePlaylist(ctx, u.ID, true, true, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "media"))
 }

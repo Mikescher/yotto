@@ -128,7 +128,7 @@ func (d LibraryPageData) LinkWith(key string, value string) string {
 	return d.Base + "?" + q.Encode()
 }
 
-var libraryViews = []models.LibraryView{models.LibraryViewGrid, models.LibraryViewGridSmall, models.LibraryViewGridLarge, models.LibraryViewDetailed, models.LibraryViewCompact}
+var libraryViews = []models.LibraryView{models.LibraryViewGrid, models.LibraryViewGridSmall, models.LibraryViewGridLarge, models.LibraryViewDetailed, models.LibraryViewCompact, models.LibraryViewTimeline}
 
 var librarySorts = []models.LibrarySort{models.LibrarySortDateDesc, models.LibrarySortDateAsc, models.LibrarySortTitle, models.LibrarySortDuration, models.LibrarySortUploader, models.LibrarySortFilename, models.LibrarySortRandom}
 
@@ -202,14 +202,6 @@ func watchURL(id models.VideoID) string {
 	return "/watch/" + string(id)
 }
 
-func thumbURL(v models.VideoListItem) string {
-	sig := v.ScanSig
-	if len(sig) > 8 {
-		sig = sig[:8]
-	}
-	return "/media/thumb/" + string(v.ID) + "?v=" + url.QueryEscape(sig)
-}
-
 // FormatDuration renders seconds as m:ss or h:mm:ss.
 func FormatVideoDuration(sec float64) string {
 	s := int(sec + 0.5)
@@ -234,8 +226,9 @@ func FormatUploadDate(d string) string {
 	return d
 }
 
-func videoCardAttrs(v models.VideoListItem, now time.Time) templ.Attributes {
-	a := templ.Attributes{"data-f": v.RelPath}
+func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time) templ.Attributes {
+	a := previewAttrs(v, m)
+	a["data-f"] = v.RelPath
 	if v.UploadDate != nil && *v.UploadDate != "" {
 		a["data-d"] = *v.UploadDate
 	}

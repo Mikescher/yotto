@@ -58,3 +58,11 @@
   .whead { flex-wrap: wrap; }
   .upnext .it { grid-template-columns: 140px minmax(0, 1fr); }
 }
+
+.tl { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 4px; }
+.tl-none { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.tl-none p { margin: 0; }
+
+@media (max-width: 760px) {
+  .tl { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+}

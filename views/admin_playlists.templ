@@ -149,6 +149,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 						@iconRefresh()
 						<span>Jetzt scannen</span>
 					</button>
+					<button class="btn" type="submit" form="pl-media" title="Fehlende Thumbnails und Previews jetzt erzeugen" disabled?={ !f.Library.Enabled }>
+						<span>Medien erzeugen</span>
+					</button>
 					<button class="btn danger" type="submit" form="pl-delete">Löschen</button>
 				}
 				<button class="btn pri" type="submit" form="pl-form">Speichern</button>
@@ -165,6 +168,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 		}
 		if !f.IsNew() {
 			<form id="pl-scan" method="post" action={ templ.URL(f.path("scan")) }>
+				@CSRFField()
+			</form>
+			<form id="pl-media" method="post" action={ templ.URL(f.path("media")) }>
 				@CSRFField()
 			</form>
 			<form id="pl-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
@@ -229,7 +235,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 							<label><input class="sw" type="checkbox" name="lib_pregen_previews" value="1" checked?={ f.Library.PregenPreviews }/> Previews</label>
 							<label><input class="sw" type="checkbox" name="lib_pregen_transcodes" value="1" checked?={ f.Library.PregenTranscodes }/> Transcodes</label>
 						</div>
-						<div class="hint">Wirkt ab M2 (Job-System).</div>
+						<div class="hint">
+							Erzeugt fehlende Medien nach jedem Scan mit neuen Videos und per Zeitplan; „Medien erzeugen“ oben erzeugt alles sofort, auch ausgeschaltete Arten und frühere Fehlversuche. Transcodes ab M2c.
+						</div>
 					</div>
 				</div>
 			</div>

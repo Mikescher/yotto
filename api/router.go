@@ -101,6 +101,8 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/delete").Handle(h.AdminPlaylistDelete)
 		admin.POST("/admin/playlists/:id/move").Handle(h.AdminPlaylistMove)
 		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
+		admin.POST("/admin/playlists/:id/media").Handle(h.AdminPlaylistMedia)
+		admin.POST("/admin/videos/:id/media").Handle(h.AdminVideoMedia)
 		admin.GET("/admin/log").Handle(h.AdminLogPage)
 		admin.GET("/admin/jobs").Handle(h.AdminJobsPage)
 		admin.POST("/admin/jobs/start").Handle(h.AdminJobStart)
@@ -143,9 +145,11 @@ func (r *Router) initAPI(api *ginext.GinRoutesWrapper) {
 	api.GET("/playlists/:id/descriptions").Handle(r.handler.PlaylistDescriptions)
 }
 
-// initMedia registers the media routes (session or signed URL); previews and transcodes follow in M2.
+// initMedia registers the media routes (session or signed URL); transcodes follow.
 func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 	media.GET("/thumb/:id").Handle(r.handler.MediaThumb)
+	media.GET("/thumb/:id/:variant").Handle(r.handler.MediaThumbVariant)
+	media.GET("/preview/:id").Handle(r.handler.MediaPreview)
 	media.GET("/file/:id").Handle(r.handler.MediaFile)
 	media.HEAD("/file/:id").Handle(r.handler.MediaFile)
 	media.GET("/download/:id").Handle(r.handler.MediaDownload)

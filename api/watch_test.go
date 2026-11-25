@@ -28,7 +28,7 @@ func TestWatchPage(t *testing.T) {
 		`data-ctrl="player"`, `<video controls playsinline preload="none" src="/media/file/` + string(v.ID) + `#t=65"`,
 		`poster="/media/thumb/` + string(v.ID) + `?v=`, `<h1 class="wtitle">Über Alles</h1>`,
 		`href="/go/` + string(v.ID) + `/download"`, `href="https://www.youtube.com/watch?v=abc123"`,
-		`data-tab="desc"`, `aria-disabled="true" title="kommt mit M2">Timeline`, `title="kommt mit M5">Verlauf`,
+		`data-tab="desc"`, `data-tab="timeline"`, `Für dieses Video gibt es noch keine Preview.`, `title="kommt mit M5">Verlauf`,
 		`Weiter in Favorites`, `href="/watch/` + string(other.ID) + `"`, `First line`,
 		`video/x-matroska`, `Matroska`,
 	} {

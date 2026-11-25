@@ -31,11 +31,11 @@ templ WatchPage(d WatchPageData) {
 							if d.Video.ViewCount != nil {
 								<span class="num">{ viewsText(*d.Video.ViewCount) }</span>
 							}
-							if d.Video.Duration != nil {
-								<span class="num">{ FormatVideoDuration(*d.Video.Duration) }</span>
+							if ev := d.Effective(); ev.Duration != nil {
+								<span class="num">{ FormatVideoDuration(*ev.Duration) }</span>
 							}
-							if d.Video.Height != nil && *d.Video.Height > 0 {
-								<span class="num">{ strconv.FormatInt(*d.Video.Height, 10) }p</span>
+							if ev := d.Effective(); ev.Height != nil && *ev.Height > 0 {
+								<span class="num">{ strconv.FormatInt(*ev.Height, 10) }p</span>
 							}
 							<span class="faint" data-player-mode-label>{ d.DefaultMode.Description() }</span>
 						</div>
@@ -81,7 +81,7 @@ templ watchPlayer(d WatchPageData) {
 			<div class="pnote" data-player-note hidden>
 				<b data-player-note-title>Format wird vermutlich nicht unterstützt</b>
 				<p>
-					<span data-player-note-text>Dieser Browser kann { formatLabel(d.Video) } wahrscheinlich nicht abspielen.</span>
+					<span data-player-note-text>Dieser Browser kann { formatLabel(d.Effective()) } wahrscheinlich nicht abspielen.</span>
 					Transcode kommt mit M2.
 				</p>
 				<div class="acts">
@@ -156,9 +156,38 @@ templ watchTabs(d WatchPageData) {
 			<p class="faint">Keine Beschreibung vorhanden.</p>
 		}
 	</div>
+	<div class="panel" id="tab-timeline" role="tabpanel" hidden?={ d.Tab != "timeline" }>
+		@watchTimeline(d)
+	</div>
 	<div class="panel" id="tab-info" role="tabpanel" hidden?={ d.Tab != "info" }>
 		@watchInfo(d)
 	</div>
+}
+
+templ watchTimeline(d WatchPageData) {
+	if sprite, pm := d.Preview(); pm != nil {
+		<div class="tl" style={ SpriteStyle(sprite, pm) }>
+			for _, f := range Frames(pm) {
+				<a class="f" href={ templ.URL("?t=" + strconv.Itoa(f.Sec)) } data-seek={ strconv.Itoa(f.Sec) } style={ f.Style } title={ "Springe zu " + frameLabel(f.Sec) }><span>{ frameLabel(f.Sec) }</span></a>
+			}
+		</div>
+	} else {
+		<div class="tl-none">
+			if d.MediaJob {
+				<p class="faint">Die Preview wird gerade erzeugt; die Seite neu laden, wenn der Job fertig ist.</p>
+			} else if e := d.PreviewError(); e != "" {
+				<p>Die Preview konnte nicht erzeugt werden: <span class="err-text">{ e }</span></p>
+			} else {
+				<p class="faint">Für dieses Video gibt es noch keine Preview.</p>
+			}
+			if d.IsAdmin && !d.MediaJob && !d.Missing() {
+				<form method="post" action={ templ.URL("/admin/videos/" + string(d.Video.ID) + "/media") }>
+					@CSRFField()
+					<button class="btn" type="submit">Jetzt erzeugen</button>
+				</form>
+			}
+		</div>
+	}
 }
 
 templ watchInfo(d WatchPageData) {
@@ -183,6 +212,14 @@ templ watchInfo(d WatchPageData) {
 		if v.VCodec != nil || v.ACodec != nil {
 			<dt>Codecs</dt>
 			<dd class="mono">{ strOr(v.VCodec, "–") } / { strOr(v.ACodec, "–") }</dd>
+		}
+		if p := d.Probe; p != nil {
+			<dt>ffprobe</dt>
+			if p.Error != nil {
+				<dd class="err-text">{ *p.Error }</dd>
+			} else {
+				<dd class="mono">{ probeLabel(p) }</dd>
+			}
 		}
 		if v.Duration != nil {
 			<dt>Dauer</dt>
@@ -261,9 +298,9 @@ templ UpNext(u UpNextData) {
 		}
 		for _, v := range u.Items {
 			<a class="it" href={ templ.URL(u.watchLink(v.ID)) }>
-				<span class={ "th", templ.KV("nothumb", v.ThumbPath == nil) }>
-					if v.ThumbPath != nil {
-						<img src={ thumbURL(v) } loading="lazy" decoding="async" alt=""/>
+				<span class={ "th", templ.KV("nothumb", !hasThumb(v)) }>
+					if hasThumb(v) {
+						<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>
 					}
 					if v.Duration != nil {
 						<span class="dur">{ FormatVideoDuration(*v.Duration) }</span>
