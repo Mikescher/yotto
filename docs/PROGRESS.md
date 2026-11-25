@@ -69,3 +69,8 @@ Paketplan:
 - Echt geprüft: erstes Bild 0,59 s, Seeking 0,63–0,78 s (AV1/VP9), kein ffmpeg nach Abbruch.
 - Offen: **iOS-Safari spielt Live-Transcode vermutlich nicht** (braucht Ranges) → in M8 relevant (Akzeptanz "jedes Video am iPhone"). H.264-mkv-Messung fehlt. 8 DECISIONS-Einträge.
 
+### M2d – Cache-Seite & migrate-cache · d648433
+- Cache-Seite aus DB mit gespeichertem Snapshot (62k Einträge: 1,5 ms), Aktionen Fehlende/Verwaiste/Abgleich (wöchentlich), Watch-Tab Cache-Status, `cmd/scripts/migrate-cache` (prev/thumb/stream, .NET-exakter Hash, idempotent, Dry-Run).
+- Akzeptanz: Hover 1 Request ✓, < 200 ms ✓ (Übersicht bei 62k knapp 77–160 ms), H.264-mkv 0,65 s ✓, Neustart ✓, Migration ≥ 95 % **nicht prüfbar** (M9).
+- M9-Risiken: runconf-Pfade müssen exakt stimmen; ersetzte Dateien nicht erkennbar; Umlaute nur per Test. M2 fertig.
+
