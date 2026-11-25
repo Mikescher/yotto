@@ -27,3 +27,9 @@ Paketplan:
 - Bewusst nicht geändert (DECISIONS): Passwort-Lookup nicht timing-safe, Fehlversuchszähler pro IP wird bei Erfolg zurückgesetzt.
 - M0 fertig.
 
+### M1a – Playlists, Scanner, runconf-Import · d60f887
+- Migration 0002, Admin-Playlists (Gruppen, Reihenfolge, Library-Einstellungen), inkrementeller Scanner (Start/periodisch/manuell), `cmd/scripts/import-runconf -map`.
+- Echt geprüft: runconf → 24 Playlists (nicht 23, "MC Manhunt" neu; Kriterium angepasst), 2.057 Videos/362 GB in 2,5 s, inkrementell ~0,2 s.
+- Lokale Test-DB: `_run-data/app/yotto.db` (gitignored, Standard für make run). 11 DECISIONS-Einträge.
+- Übergangsregeln: order-* → Datum ↓ bis M3, transcode → auto und timeline → grid bis M2.
+
