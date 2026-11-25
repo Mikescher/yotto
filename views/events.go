@@ -102,6 +102,8 @@ var eventChips = map[models.EventType][2]string{
 	models.EventThumbCreated:         {"Thumbnail", ""},
 	models.EventPreviewCreated:       {"Preview", ""},
 	models.EventTranscodeCached:      {"Transcode", ""},
+	models.EventCacheCleaned:         {"Cache", ""},
+	models.EventCacheMigrated:        {"Cache", "acc"},
 	models.EventSettingChanged:       {"Einstellung", ""},
 	models.EventPlaylistCreated:      {"Playlist", "acc"},
 	models.EventPlaylistUpdated:      {"Playlist", "acc"},

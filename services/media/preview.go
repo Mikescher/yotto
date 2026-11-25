@@ -159,7 +159,7 @@ func (s *Service) renderPreview(ctx context.Context, lg Log, src Source, duratio
 	if err != nil {
 		return nil, 0, err
 	}
-	size, err := writeJPEG(sdir, filepath.Base(rel), sprite)
+	size, err := WriteJPEG(sdir, filepath.Base(rel), sprite)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -237,8 +237,8 @@ func ComposeSprite(frames []image.Image, cols int, rows int) *image.RGBA {
 	return sprite
 }
 
-// writeJPEG writes atomically (temp file + rename in the same directory) and returns the size.
-func writeJPEG(dir string, name string, img image.Image) (int64, error) {
+// WriteJPEG writes atomically (temp file + rename in the same directory) and returns the size.
+func WriteJPEG(dir string, name string, img image.Image) (int64, error) {
 	tmp, err := os.CreateTemp(dir, name+".*.tmp")
 	if err != nil {
 		return 0, exerr.Wrap(err, "failed to create sprite file").WithType(yotto.ErrFilesystem).Str("dir", dir).Build()

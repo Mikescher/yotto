@@ -25,6 +25,8 @@ const (
 	EventThumbCreated         EventType = "media.thumb_created"    // Thumbnail erzeugt
 	EventPreviewCreated       EventType = "media.preview_created"  // Preview erzeugt
 	EventTranscodeCached      EventType = "media.transcode_cached" // Transcode gecacht
+	EventCacheCleaned         EventType = "cache.cleaned"          // Cache aufgeräumt
+	EventCacheMigrated        EventType = "cache.migrated"         // Cache übernommen
 	EventLibraryScanFailed    EventType = "library.scan_failed"    // Scan fehlgeschlagen
 	EventJobFailed            EventType = "job.failed"             // Job fehlgeschlagen
 )
