@@ -1,0 +1,239 @@
+package views
+
+import (
+	"strconv"
+	"time"
+
+	"yotto/models"
+)
+
+templ AdminJobsPage(d AdminJobsData) {
+	@AdminLayout("Jobs", "jobs") {
+		<div class="jobs-page" data-ctrl="jobs-page" data-props={ templ.JSONString(d.props()) }>
+			<div class="lhead">
+				<h1>Jobs</h1>
+				<div class="act">
+					<form class="jobs-filter" method="get" action="/admin/jobs" data-ctrl="auto-submit">
+						<select class="sel" name="type" aria-label="Typ">
+							<option value="">Alle Typen</option>
+							for _, t := range d.Types {
+								<option value={ t.Value } selected?={ t.Value == d.Filter.Type }>{ t.Label }</option>
+							}
+						</select>
+						<select class="sel" name="range" aria-label="Zeitraum">
+							for _, r := range JobRanges {
+								<option value={ r.Value } selected?={ r.Value == d.Filter.Range }>{ r.Label }</option>
+							}
+						</select>
+						<noscript><button class="btn" type="submit">Filtern</button></noscript>
+					</form>
+					if len(d.ManualTypes) > 0 {
+						@Dropdown("Job starten", "", iconPlus()) {
+							<h6>Job starten</h6>
+							for _, t := range d.ManualTypes {
+								<form method="post" action="/admin/jobs/start">
+									@CSRFField()
+									<input type="hidden" name="type" value={ t.Value }/>
+									<input type="hidden" name="next" value={ d.Filter.ListURL("") }/>
+									<button class="it" type="submit" role="menuitem">{ t.Label }</button>
+								</form>
+							}
+						}
+					}
+				</div>
+			</div>
+			if d.Flash != "" {
+				<div class={ "note", templ.KV("bad", d.FlashBad) } role="status">{ d.Flash }</div>
+			}
+			@JobsList(d)
+			if d.Selected != nil {
+				<div class="box job-detail" id="detail">
+					@JobHead(*d.Selected, d.Filter)
+					@jobLog(*d.Selected)
+				</div>
+			}
+		</div>
+	}
+}
+
+// JobsList is the live part of the jobs page (fragment "table").
+templ JobsList(d AdminJobsData) {
+	<div class="jobs-list" data-jobs-list>
+		<div class="jobs-stats num">
+			<span><b>{ FormatInt(d.Counts.Running) }</b> laufen</span>
+			<span><b>{ FormatInt(d.Counts.Queued) }</b> wartend</span>
+			<span class={ templ.KV("err-text", d.Counts.Failed24 > 0) }><b>{ FormatInt(d.Counts.Failed24) }</b> Fehler (24 h)</span>
+			if d.More {
+				<span class="faint">neueste { strconv.Itoa(JobListLimit) } Jobs</span>
+			}
+		</div>
+		if len(d.Rows) == 0 {
+			<div class="box">
+				<div class="empty">
+					<b>Keine Jobs</b>
+					<p>Im gewählten Zeitraum lief kein Job dieses Typs.</p>
+				</div>
+			</div>
+		} else {
+			<div class="tbl-wrap">
+				<table class="tbl click jobs-tbl">
+					<thead>
+						<tr>
+							<th class="r">#</th>
+							<th class="hide-m">Typ</th>
+							<th>Ziel</th>
+							<th>Status</th>
+							<th>Fortschritt</th>
+							<th class="r hide-m">Dauer</th>
+							<th class="r hide-m">Erstellt</th>
+							<th><span class="sr-only">Aktionen</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, r := range d.Rows {
+							@jobRow(r, d)
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+templ jobRow(r JobRow, d AdminJobsData) {
+	<tr class={ templ.KV("sel", r.Selected) } data-ctrl="row-link" data-href={ d.Filter.ListURL(r.ID) } data-job={ string(r.ID) } data-state={ string(r.State) }>
+		<td class="r num faint">
+			<a href={ templ.URL(d.Filter.ListURL(r.ID)) }>{ jobNum(r.Num) }</a>
+		</td>
+		<td class="hide-m nowrap">{ r.TypeLabel }</td>
+		<td class="jt">
+			<span class="only-m-inline faint">{ r.TypeLabel } · </span>
+			<span title={ r.Title }>{ r.Title }</span>
+		</td>
+		<td><span class={ jobStateChip(r.State) }>{ r.State.Description() }</span></td>
+		<td class="jp">
+			@jobProgress(r.Job)
+		</td>
+		<td class="r num hide-m muted">{ jobDuration(r.Job, d.Now) }</td>
+		<td class="r num hide-m muted" title={ FormatTime(r.CreatedAt) }>{ RelTime(r.CreatedAt) }</td>
+		<td class="r">
+			@jobActions(r.Job, d.Filter)
+		</td>
+	</tr>
+}
+
+templ jobProgress(j models.Job) {
+	switch j.State {
+		case models.JobStateRunning:
+			<span class="jprog" data-prog>
+				if j.Progress != nil {
+					<progress max="1" value={ progressValue(j.Progress) }></progress>
+				} else {
+					<progress max="1"></progress>
+				}
+				<span class="pt num">{ strOr(j.ProgressText, progressPercent(j.Progress)) }</span>
+			</span>
+		case models.JobStateQueued:
+			<span class="faint">–</span>
+		case models.JobStateOK:
+			<span class="muted jres" title={ strOr(j.Result, "") }>{ strOr(j.Result, "ok") }</span>
+		case models.JobStateCancelled:
+			<span class="warn-text jres" title={ strOr(j.Error, "") }>{ strOr(j.Error, "") }</span>
+		default:
+			<span class="err-text jres" title={ strOr(j.Error, "") }>{ strOr(j.Error, "") }</span>
+	}
+}
+
+templ jobActions(j models.Job, f JobsFilter) {
+	if j.Active() {
+		<form method="post" action={ templ.URL("/admin/jobs/" + string(j.ID) + "/cancel") }>
+			@CSRFField()
+			<input type="hidden" name="next" value={ f.ListURL(j.ID) }/>
+			<button class="btn" type="submit">Abbrechen</button>
+		</form>
+	} else if j.State != models.JobStateOK {
+		<form method="post" action={ templ.URL("/admin/jobs/" + string(j.ID) + "/retry") }>
+			@CSRFField()
+			<input type="hidden" name="next" value={ f.ListURL("") }/>
+			<button class="btn" type="submit">Wiederholen</button>
+		</form>
+	}
+}
+
+// JobHead is header and facts of the selected job (fragment "detail").
+templ JobHead(j JobDetail, f JobsFilter) {
+	<div class="job-head" data-job-head data-state={ string(j.State) }>
+		<header>
+			<span class="jh-t">{ jobNum(j.Num) } { j.TypeLabel } · { j.Title }</span>
+			<span class={ jobStateChip(j.State) }>{ j.State.Description() }</span>
+			<div class="act">
+				<button class="btn js-only" type="button" data-log-copy>Log kopieren</button>
+				<a class="btn" href={ templ.URL("/admin/jobs/" + string(j.ID) + "/log.txt") } target="_blank">Rohlog</a>
+				@jobActions(j.Job, f)
+			</div>
+		</header>
+		<div class="bd">
+			<dl class="kv jobs-kv">
+				<dt>Auslöser</dt>
+				<dd>
+					{ j.Trigger.Description() }
+					if j.ScheduleKey != nil {
+						<span class="faint mono">· { *j.ScheduleKey }</span>
+					}
+				</dd>
+				<dt>Erstellt</dt>
+				<dd class="num">{ FormatTime(j.CreatedAt) }</dd>
+				if j.StartedAt != nil {
+					<dt>Gestartet</dt>
+					<dd class="num">{ FormatTime(*j.StartedAt) } · { jobDuration(j.Job, time.Now()) }</dd>
+				}
+				if j.State == models.JobStateRunning {
+					<dt>Fortschritt</dt>
+					<dd class="jp">
+						@jobProgress(j.Job)
+					</dd>
+				}
+				if j.Result != nil {
+					<dt>Ergebnis</dt>
+					<dd>{ *j.Result }</dd>
+				}
+				if j.Error != nil {
+					<dt>{ errorLabel(j.State) }</dt>
+					<dd class={ templ.KV("err-text", j.State == models.JobStateFailed) }>{ *j.Error }</dd>
+				}
+				if j.RetryOf != nil {
+					<dt>Wiederholung von</dt>
+					<dd><a href={ templ.URL(f.ListURL(*j.RetryOf)) }>Job</a></dd>
+				}
+				if j.ParentID != nil {
+					<dt>Eingereiht von</dt>
+					<dd><a href={ templ.URL(f.ListURL(*j.ParentID)) }>Job</a></dd>
+				}
+				if j.PlaylistID != nil {
+					<dt>Playlist</dt>
+					<dd><a href={ templ.URL("/admin/playlists/" + string(*j.PlaylistID) + "#detail") }>{ j.Title }</a></dd>
+				}
+				<dt>ID</dt>
+				<dd class="mono faint">{ string(j.ID) }</dd>
+			</dl>
+		</div>
+	</div>
+}
+
+templ jobLog(j JobDetail) {
+	<div class="log" data-ctrl="job-log" data-props={ templ.JSONString(j.logProps()) } tabindex="0" aria-label="Job-Log">
+		if j.LogSkipped {
+			<div class="d">… ältere Zeilen im Rohlog</div>
+		}
+		for _, l := range j.Log {
+			if l.Time != "" {
+				<div class={ logLevelClass(l.Level) }><span class="d" title={ l.Time }>{ logTime(l.Time) }</span>{ " " + l.Text }</div>
+			} else {
+				<div>{ l.Text }</div>
+			}
+		}
+		if len(j.Log) == 0 {
+			<div class="d" data-log-empty>(noch keine Ausgabe)</div>
+		}
+	</div>
+}

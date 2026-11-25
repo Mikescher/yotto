@@ -73,6 +73,9 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		DryRun: app.DryRun,
 	})
 	app.Library = library.New(database, ev, app.Jobs)
+	if conf.IsLocalNamespace() {
+		app.Jobs.RegisterDevJobs()
+	}
 	app.registerSettings()
 
 	if err := app.initSettings(ctx); err != nil {
@@ -95,7 +98,10 @@ func (a *Application) initSettings(ctx context.Context) error {
 	}
 	a.MediaURLs = auth.NewMediaSigner(a.hmacSecret)
 
-	return a.Settings.Init(ctx)
+	if err := a.Settings.Init(ctx); err != nil {
+		return err
+	}
+	return a.Jobs.PersistSchedules(ctx)
 }
 
 const (

@@ -1,5 +1,7 @@
 package views
 
+import "yotto/api/reqctx"
+
 // LogoMark is the badge: a rounded video frame with a download arrow onto a baseline.
 templ LogoMark() {
 	<svg viewBox="0 0 30 21" aria-hidden="true">
@@ -72,9 +74,11 @@ templ accountMenu() {
 }
 
 templ jobsPill() {
-	<a class="jobs-pill idle hide-m" href="/admin/jobs" title="Jobs">
+	{{ c := reqctx.GetJobCounts(ctx) }}
+	<a class={ "jobs-pill", "hide-m", pillState(c) } href="/admin/jobs" title="Jobs" data-ctrl="jobs-pill">
+		<span class="spin"></span>
 		<span class="dot"></span>
-		<span class="num">Keine Jobs</span>
+		<span class="num" data-pill-text>{ pillText(c) }</span>
 	</a>
 }
 

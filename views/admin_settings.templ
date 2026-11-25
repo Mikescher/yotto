@@ -1,0 +1,119 @@
+package views
+
+import "strconv"
+
+templ AdminSettingsPage(d AdminSettingsData) {
+	@AdminLayout("Einstellungen", "settings") {
+		<form method="post" action="/admin/settings" class="settings">
+			@CSRFField()
+			<div class="lhead">
+				<h1>Einstellungen</h1>
+				<div class="act">
+					<button class="btn pri" type="submit">Speichern</button>
+				</div>
+			</div>
+			if d.Error != "" {
+				<div class="note bad" role="alert">{ d.Error }</div>
+			} else if d.Flash != "" {
+				<div class="note" role="status">{ d.Flash }</div>
+			}
+			for _, sec := range d.Sections {
+				<div class="box">
+					<header>{ sec.Name }</header>
+					<div class="bd">
+						<div class="form">
+							for _, f := range sec.Fields {
+								@settingField(f, d)
+							}
+						</div>
+					</div>
+				</div>
+			}
+			if len(d.Schedules) > 0 {
+				<div class="box">
+					<header>Zeitpläne</header>
+					<div class="bd flush">
+						<div class="tbl-wrap">
+							<table class="tbl sched-tbl">
+								<thead>
+									<tr>
+										<th>Job</th>
+										<th>Cron</th>
+										<th class="c">Aktiv</th>
+										<th class="hide-m">Nächster Lauf</th>
+										<th class="hide-m">Letzter Lauf</th>
+										<th class="hide-m">Letzter Erfolg</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, s := range d.Schedules {
+										<tr>
+											<td>
+												<label for={ s.id() }>{ s.TypeLabel }</label>
+												<div class="faint mono sched-key">{ s.Key }</div>
+											</td>
+											<td>
+												<input id={ s.id() } class="input mono sched-cron" type="text" name={ s.cronName() } value={ s.CronInput } autocomplete="off" spellcheck="false"/>
+											</td>
+											<td class="c">
+												<input class="sw" type="checkbox" name={ s.enabledName() } value="1" checked?={ s.EnabledInput } aria-label={ s.TypeLabel + " aktiv" }/>
+											</td>
+											<td class="hide-m num muted">
+												if s.Enabled && s.NextRunAt != nil {
+													{ FormatTime(*s.NextRunAt) }
+												} else {
+													–
+												}
+											</td>
+											<td class="hide-m num muted">
+												if s.LastRunAt != nil {
+													<span title={ FormatTime(*s.LastRunAt) }>{ RelTime(*s.LastRunAt) }</span>
+												} else {
+													–
+												}
+											</td>
+											<td class="hide-m num muted">
+												if s.LastSuccessAt != nil {
+													<span title={ FormatTime(*s.LastSuccessAt) }>{ RelTime(*s.LastSuccessAt) }</span>
+												} else {
+													–
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						<p class="hint sched-hint">Cron: Minute Stunde Tag Monat Wochentag, z. B. <span class="mono">0 */6 * * *</span>, oder <span class="mono">{ "@daily" }</span>, <span class="mono">{ "@every 6h" }</span>. Verpasste Läufe (Server aus) werden einmal nachgeholt.</p>
+					</div>
+				</div>
+			}
+		</form>
+	}
+}
+
+templ settingField(f SettingField, d AdminSettingsData) {
+	<label for={ f.ID() }>{ f.Label }</label>
+	if isBool(f) {
+		<div class="sw-row">
+			<input id={ f.ID() } class="sw" type="checkbox" name={ f.InputName() } value="1" checked?={ f.Value == "true" }/>
+			if isDryRun(f) && d.ForceDryRun {
+				<span class="chip warn" title="Config.ForceDryRun">erzwungen in { d.Namespace }</span>
+			}
+		</div>
+	} else if isInt(f) {
+		<div class="sw-row">
+			<input id={ f.ID() } class="input num-in" type="number" name={ f.InputName() } value={ f.Value } min={ strconv.Itoa(f.Min) } max={ maxAttr(f.Max) } required/>
+			if f.Unit != "" {
+				<span class="muted">{ f.Unit }</span>
+			}
+		</div>
+	} else {
+		<input id={ f.ID() } type="text" name={ f.InputName() } value={ f.Value }/>
+	}
+	if isDryRun(f) && d.ForceDryRun {
+		<div class="hint warn-text">Diese Umgebung erzwingt Dry-Run unabhängig vom Schalter; wirksam wird er nur in production.</div>
+	} else if f.Hint != "" {
+		<div class="hint">{ f.Hint }</div>
+	}
+}

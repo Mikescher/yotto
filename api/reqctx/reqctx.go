@@ -16,11 +16,27 @@ const (
 	keyAccount key = iota
 	keyCSRF
 	keySessionToken
+	keyJobCounts
 )
+
+// JobCounts feeds the jobs pill in the top bar (admins only).
+type JobCounts struct {
+	Running int64
+	Queued  int64
+}
 
 func SetAccount(g *gin.Context, a *models.Account) { g.Set(keyAccount, a) }
 func SetCSRF(g *gin.Context, token string)         { g.Set(keyCSRF, token) }
 func SetSessionToken(g *gin.Context, token string) { g.Set(keySessionToken, token) }
+
+func SetJobCounts(g *gin.Context, c JobCounts) { g.Set(keyJobCounts, c) }
+
+func GetJobCounts(ctx context.Context) JobCounts {
+	if v, ok := value(ctx, keyJobCounts).(JobCounts); ok {
+		return v
+	}
+	return JobCounts{}
+}
 
 func Account(ctx context.Context) *models.Account {
 	if v, ok := value(ctx, keyAccount).(*models.Account); ok {

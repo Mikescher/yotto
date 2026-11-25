@@ -101,6 +101,15 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/delete").Handle(h.AdminPlaylistDelete)
 		admin.POST("/admin/playlists/:id/move").Handle(h.AdminPlaylistMove)
 		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
+		admin.GET("/admin/jobs").Handle(h.AdminJobsPage)
+		admin.POST("/admin/jobs/start").Handle(h.AdminJobStart)
+		admin.GET("/admin/jobs/:id").Handle(h.AdminJobPage)
+		admin.GET("/admin/jobs/:id/log").Handle(h.AdminJobLog)
+		admin.GET("/admin/jobs/:id/log.txt").Handle(h.AdminJobLogRaw)
+		admin.POST("/admin/jobs/:id/cancel").Handle(h.AdminJobCancel)
+		admin.POST("/admin/jobs/:id/retry").Handle(h.AdminJobRetry)
+		admin.GET("/admin/settings").Handle(h.AdminSettingsPage)
+		admin.POST("/admin/settings").Handle(h.AdminSettingsSave)
 		for _, it := range views.AdminNav {
 			if it.Milestone != "" {
 				admin.GET(it.Href).Handle(h.AdminPlaceholderPage(it))
@@ -111,6 +120,9 @@ func (r *Router) init() {
 	// ==== /api : JSON ====
 	{
 		root.Use(mw.Gzip()).GET("/api/health").Handle(h.Health)
+
+		// SSE: no gzip, a stream must reach the client message by message
+		root.Use(mw.Session(), mw.RequireAdmin()).GET("/api/events").Handle(h.Events)
 
 		api := withSession.Use(mw.RequireLogin()).Group("/api")
 		r.initAPI(api)

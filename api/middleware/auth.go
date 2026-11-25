@@ -38,6 +38,10 @@ func (mw *Middleware) resolveSession(g *gin.Context) {
 
 	reqctx.SetAccount(g, acc)
 	reqctx.SetSessionToken(g, token)
+	if acc.IsAdmin() {
+		sum := mw.app.Jobs.Summary()
+		reqctx.SetJobCounts(g, reqctx.JobCounts{Running: sum.Running, Queued: sum.Queued})
+	}
 
 	// the cookie's Max-Age has to slide together with the session's expires_at
 	if refreshed {

@@ -39,7 +39,8 @@ func (s *Service) DeclareSchedule(key string, jobType string, params any, defaul
 	s.schedules = append(s.schedules, models.Schedule{Key: key, JobType: jobType, Params: string(raw), Cron: defaultCron, Enabled: true, PlaylistID: playlistID})
 }
 
-func (s *Service) persistSchedules(ctx context.Context) error {
+// PersistSchedules creates the declared schedules that do not exist yet; Start calls it too.
+func (s *Service) PersistSchedules(ctx context.Context) error {
 	s.mu.Lock()
 	list := append([]models.Schedule(nil), s.schedules...)
 	s.mu.Unlock()

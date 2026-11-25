@@ -14,12 +14,12 @@ var AdminNav = []AdminNavItem{
 	{Key: "overview", Label: "Übersicht", Href: "/admin"},
 	{Key: "log", Label: "Änderungslog", Href: "/admin/log", Milestone: "M2"},
 	{Key: "playlists", Label: "Playlists", Href: "/admin/playlists"},
-	{Key: "jobs", Label: "Jobs", Href: "/admin/jobs", Milestone: "M2"},
+	{Key: "jobs", Label: "Jobs", Href: "/admin/jobs"},
 	{Key: "cache", Label: "Cache", Href: "/admin/cache", Milestone: "M2"},
 	{Key: "ytdlp", Label: "yt-dlp", Href: "/admin/ytdlp", Milestone: "M6"},
 	{Key: "connections", Label: "Verbindungen", Href: "/admin/connections", Milestone: "M4"},
 	{Key: "access", Label: "Zugang", Href: "/admin/access", Milestone: "M8"},
-	{Key: "settings", Label: "Einstellungen", Href: "/admin/settings", Milestone: "M2"},
+	{Key: "settings", Label: "Einstellungen", Href: "/admin/settings"},
 }
 
 func AdminNavByKey(key string) (AdminNavItem, bool) {

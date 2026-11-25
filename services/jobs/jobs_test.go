@@ -345,7 +345,7 @@ func TestScheduler(t *testing.T) {
 	close(h.release)
 	h.svc.DeclareSchedule("test.hourly", "test.run", testParams{Name: "cron", Key: "cron"}, "0 * * * *", nil)
 	ctx := context.Background()
-	if err := h.svc.persistSchedules(ctx); err != nil {
+	if err := h.svc.PersistSchedules(ctx); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,6 +1,10 @@
+import { AutoSubmit } from "./controllers/auto-submit";
 import { Confirm } from "./controllers/confirm";
 import { Drawer } from "./controllers/drawer";
 import { Dropdown } from "./controllers/dropdown";
+import { JobLog } from "./controllers/job-log";
+import { JobsPage } from "./controllers/jobs-page";
+import { JobsPill } from "./controllers/jobs-pill";
 import { Library } from "./controllers/library";
 import { Player } from "./controllers/player";
 import { PlaylistPicker } from "./controllers/playlist-picker";
@@ -19,6 +23,10 @@ register("row-link", RowLink);
 register("library", Library);
 register("playlist-picker", PlaylistPicker);
 register("player", Player);
+register("auto-submit", AutoSubmit);
+register("jobs-pill", JobsPill);
+register("jobs-page", JobsPage);
+register("job-log", JobLog);
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
 else start();

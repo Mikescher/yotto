@@ -81,3 +81,12 @@ func (b *Broker) SubscriberCount() int {
 	defer b.mu.Unlock()
 	return len(b.subs)
 }
+
+// Encode builds a message without publishing it (e.g. the initial state of a new stream).
+func Encode(kind string, data any) (Message, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{Kind: kind, Data: raw}, nil
+}

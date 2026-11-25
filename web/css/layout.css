@@ -32,6 +32,10 @@
   border: 1px solid var(--line); border-radius: 13px; color: var(--fg-2); background: var(--bg); font-size: 12px;
 }
 .jobs-pill:hover { text-decoration: none; border-color: var(--fg-3); color: var(--fg); }
+.jobs-pill .spin { width: 9px; height: 9px; border-width: 1.5px; }
+.jobs-pill.run .dot, .jobs-pill:not(.run) .spin { display: none; }
+.jobs-pill.run { color: var(--fg); }
+.jobs-pill.wait .dot { background: var(--warn); }
 .jobs-pill.idle .dot { background: var(--fg-3); }
 
 /* ---------- shell ---------- */

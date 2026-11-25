@@ -359,7 +359,7 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := s.loadParallelism(ctx); err != nil {
 		return err
 	}
-	if err := s.persistSchedules(ctx); err != nil {
+	if err := s.PersistSchedules(ctx); err != nil {
 		return err
 	}
 	s.refreshSummary(ctx)
@@ -636,9 +636,9 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 	s.publishJob(j)
 	s.touchSummary()
 
-	lg := log.Info()
+	lg := log.Info() //nolint:zerologlint
 	if state == models.JobStateFailed {
-		lg = log.Warn().Str("error", *errText)
+		lg = log.Warn().Str("error", *errText) //nolint:zerologlint
 	}
 	lg.Str("job", string(j.ID)).Str("type", j.Type).Str("title", j.Title).Str("state", string(state)).Dur("duration", now.Sub(*j.StartedAt)).Msg("Job finished")
 
