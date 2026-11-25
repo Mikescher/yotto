@@ -13,6 +13,8 @@ var (
 
 	ErrRouteNotFound  = exerr.NewType("ROUTE_NOT_FOUND", new(404))
 	ErrEntityNotFound = exerr.NewType("ENTITY_NOT_FOUND", new(404))
+	// message is shown to the user as is
+	ErrValidation = exerr.NewType("VALIDATION", new(400))
 
 	ErrUnauthorized  = exerr.NewType("UNAUTHORIZED", new(401))
 	ErrForbidden     = exerr.NewType("FORBIDDEN", new(403))
