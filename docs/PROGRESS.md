@@ -38,3 +38,8 @@ Paketplan:
 - Geprüft im Browser (Light/Dark/390px), Server- und Client-Sortierung identisch über 945 Favorites; Favorites 30–37 ms, 128 KB gzip.
 - Offen für M1c: externe Modi, ⓘ, signierte URLs, Watch-Seite. 8 DECISIONS-Einträge (u. a. LIKE statt FTS5, "Neu" = 30 Tage).
 
+### M1c – Watch-Seite & Wiedergabe · 75005e3
+- /watch/<id> mit Player, Tabs, "Weiter in", ?t=; /media/file + /media/download mit Ranges, signierte URLs (24 h, erzeugt per /go/<id>/<mode>); externe Modi + ⓘ; Automatisch per canPlayType; Tastatur.
+- Geprüft in Chrome: mp4/mkv(VP9, AV1)/webm, Range ab 4,93 GB → 206, signierte URL ohne Cookie, Manipulation → 403. M1 fertig.
+- Nicht prüfbar: Safari/iOS. Offen: Server-Shutdown wartet auf offene Streams. 9 DECISIONS-Einträge.
+
