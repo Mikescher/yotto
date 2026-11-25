@@ -1,6 +1,6 @@
 # M0 – Fundament
 
-**Status:** in Arbeit · **Abhängigkeiten:** keine
+**Status:** fertig · **Abhängigkeiten:** keine
 
 ## Ziel
 
@@ -46,17 +46,17 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
 - [x] `/api/health` (Version, Commit, DB ok)
 
 ### Frontend-Basis
-- [ ] `views/layout.templ`: Top-Bar (Logo, Platz für Playlist-Dropdown/Suche/Werkzeuge, Jobs-Pill, Theme, Verwaltung),
+- [x] `views/layout.templ`: Top-Bar (Logo, Platz für Playlist-Dropdown/Suche/Werkzeuge, Jobs-Pill, Theme, Verwaltung),
       Main, Footer; Admin-Layout mit Navigationsleiste (mobil als Drawer)
-- [ ] Footer wie ebook-db-webview: Kontext-Slot links, DB-Zeit / Render-Zeit / Commit rechts (Timing-Middleware,
+- [x] Footer wie ebook-db-webview: Kontext-Slot links, DB-Zeit / Render-Zeit / Commit rechts (Timing-Middleware,
       DB-Zeit über sq-Listener aufsummiert, Platzhalter beim Rendern ersetzt)
-- [ ] Logo als SVG-Komponente + Favicon (YouTube-artiges Badge mit Download-Pfeil und Strich,
+- [x] Logo als SVG-Komponente + Favicon (YouTube-artiges Badge mit Download-Pfeil und Strich,
       Schriftzug "YoTto" – T und t dürfen nicht verschmelzen, kein negatives Letter-Spacing)
-- [ ] CSS-Grundlage: Tokens (Light/Dark über `prefers-color-scheme` + `data-theme`), Typo, Buttons, Formulare, Tabellen,
+- [x] CSS-Grundlage: Tokens (Light/Dark über `prefers-color-scheme` + `data-theme`), Typo, Buttons, Formulare, Tabellen,
       Chips, Boxen – Stil wie Prototyp (`docs/prototype/yotto-ui.html`)
-- [ ] TS-Kern: Controller-Registry (`data-ctrl`), Props-Reader (`data-props`, JSON-Script), DOM-/Fetch-Helfer, Prefs,
+- [x] TS-Kern: Controller-Registry (`data-ctrl`), Props-Reader (`data-props`, JSON-Script), DOM-/Fetch-Helfer, Prefs,
       Theme-Umschalter, Popover-/Dropdown-Komponente (Icon-Button + Menü, mobil als Bottom-Sheet), Toasts
-- [ ] Leere Seiten: Bibliothek (Platzhalter), Verwaltung → Übersicht (Version/Commit)
+- [x] Leere Seiten: Bibliothek (Platzhalter), Verwaltung → Übersicht (Version/Commit)
 
 ## Akzeptanzkriterien
 
@@ -64,3 +64,13 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
 - `make docker` baut ein Image, `docker run -v ./_run-data/app:/app` startet und legt DB + Admin an.
 - Push auf master baut und deployt (Deploy-Schritt darf bis M9 auf eine Test-Instanz zeigen).
 - Seite rendert ohne JS vollständig (JS nur für Interaktion).
+
+### Prüfstand (2026-11-25)
+
+- Lokal: verifiziert. `make build`, Server mit `CONF_NS=local-host`, Login mit dem Admin-Passwort, Theme „Dunkel“ bleibt
+  nach Reload und Seitenwechsel erhalten (Chrome, Desktop und 390 px, Light/Dark, keine Konsolenfehler).
+- Docker: verifiziert mit vendorter goext-Kopie statt BuildKit-Secret (kein Deploy-Key lokal); Container legt
+  `yotto.db` und Admin an, `/api/health` ok, gehashte Assets werden ausgeliefert. `make docker` selbst braucht `.secrets/deps-key`.
+- Push/Deploy: nicht prüfbar (kein Push erlaubt, CI-Secret `GOEXT_DEPS_KEY` und Zielhost fehlen).
+- Ohne JS: verifiziert über das HTML (alle Inhalte, Navigation, Abmelde-Formular server-gerendert) und mit
+  entfernter `js`-Klasse (Admin-Navigation mobil als Linkliste); nur Theme-Menü und Drawer brauchen JS.
