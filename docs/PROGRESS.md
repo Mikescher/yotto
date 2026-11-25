@@ -53,3 +53,8 @@ Paketplan:
 - Geprüft: Tests (Queue/Scheduler/Kill/Recovery), Browser Light/Dark/390px.
 - API: `jobs.Register(j, jobs.Definition[P]{…})`, `t.Enqueue`, `j.DeclareSchedule`. Offen: Jobs-Tabelle mobil scrollt seitlich; dev-only Job `dev.process`. 11 DECISIONS-Einträge.
 
+### M2b – Änderungslog & Übersicht · 9bda631
+- Event-Service mit Sammel-Events pro Job (`r.Events()`), Tabelle `event_videos`, `VideoEvents` für M5; Änderungslog mit Filtern/Pagination/Live; Übersicht mit Kennzahlen, Problemen, Gesundheitsmatrix (`Overview.RegisterModule`), Systeminfos.
+- Geprüft: Tests, Browser Light/Dark/390px, Probleme mit präparierter DB-Kopie.
+- Offen: os.Stat auf Bibliotheksordner bei jedem Laden (Hänger bei Netzlaufwerk möglich); Batching nur bei Jobs über viele Videos. 7 DECISIONS-Einträge.
+
