@@ -29,7 +29,7 @@
   Typ-Konverter (bool, time ↔ unix-millis, rfctime, `JsonObj`/`AutoJson[T]` ↔ TEXT, Enums), Pre/Post-Listener.
   **Keine Migrationen** → eigener Runner (`PRAGMA user_version` + eingebettete `.sql`).
 - **cmdext**: `cmdext.Runner("yt-dlp").Args(…).Timeout(…).ListenStdout(fn).ListenStderr(fn).Run()`.
-  Für yotto erweitert (ab der nächsten goext-Version nach v0.0.647):
+  Für yotto erweitert (ab goext v0.0.648):
   - `.Context(ctx)` – Abbruch killt den Prozess, Fehler matcht `ErrCanceled` und `ctx.Err()`, `CommandResult.CommandCanceled`
   - `.Dir(path)` – Working-Dir
   - `.InheritEnv()` – `os.Environ()` + Overrides (ohne: `.Env()` ersetzt weiterhin das ganze Environment)

@@ -72,7 +72,6 @@ a { color: var(--accent); text-decoration: none; }
   border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); cursor: pointer; font-weight: 600;
 }
 .plsel:hover, .plsel[aria-expanded="true"] { border-color: var(--fg-3); }
-.plsel .grp { color: var(--fg-3); font-weight: 500; }
 .plsel .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .plsel svg { width: 14px; height: 14px; flex: none; color: var(--fg-2); }
 .search { flex: 0 1 300px; min-width: 120px; position: relative; }
@@ -173,11 +172,11 @@ a { color: var(--accent); text-decoration: none; }
 .thumb .scrub i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .35s linear; }
 .card.playing .scrub { opacity: 1; }
 .info-btn {
-  position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer;
-  background: rgba(0,0,0,.72); color: #fff; display: grid; place-items: center; padding: 0;
+  position: absolute; right: 4px; top: 4px; width: 26px; height: 22px; border-radius: 3px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.22); background: rgba(0,0,0,.72); color: #fff; display: grid; place-items: center; padding: 0;
 }
-.info-btn:hover { background: #000; }
-.info-btn svg { width: 14px; height: 14px; }
+.info-btn:hover { background: rgba(0,0,0,.92); border-color: rgba(255,255,255,.6); }
+.info-btn svg { width: 15px; height: 15px; }
 .ext-ico { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
 .card:hover .ext-ico { opacity: 1; }
 .card .ttl { margin-top: 4px; font-weight: 600; font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -221,11 +220,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .player .bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 61%; background: rgba(255,255,255,.35); border-radius: 2px; }
 .player .play { width: 52px; height: 52px; border-radius: 50%; background: rgba(0,0,0,.6); position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); display: grid; place-items: center; }
 .whead { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; }
-.whead > div { min-width: 0; flex: 1; }
+.whead > .wtxt { min-width: 0; flex: 1 1 auto; }
 .wtitle { font-size: 17px; font-weight: 700; margin: 0 0 2px; text-wrap: balance; letter-spacing: -.2px; }
 .wmeta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--fg-2); font-size: 12px; }
-.wact { display: flex; gap: 2px; flex: none; }
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 10px; overflow-x: auto; }
+.wact { display: flex; gap: 2px; flex: none; margin-left: auto; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 10px; overflow-x: auto; overflow-y: hidden; }
 .tabs button { border: 0; background: none; padding: 6px 10px; cursor: pointer; color: var(--fg-2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs button.on { color: var(--fg); border-bottom-color: var(--brand); font-weight: 600; }
 .panel { padding: 10px 0; }
@@ -325,7 +324,7 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
   .mod > .mb { padding-left: 10px; }
   .main { padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
   .player { border-radius: 0; margin-left: -8px; margin-right: -8px; max-width: none; }
-  .info-btn { width: 28px; height: 28px; }
+  .info-btn { width: 32px; height: 26px; }
   .ev { grid-template-columns: 70px minmax(0, 1fr); }
   .ev .ty { grid-column: 2; }
   .ev .tx { grid-column: 1 / -1; }
@@ -443,7 +442,7 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
     width: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M6.5 8.5 3 12l3.5 3.5M17.5 8.5 21 12l-3.5 3.5M3 4v0M21 4v0"/><path d="M3 3v2M21 3v2M3 19v2M21 19v2"/></svg>',
     filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M3.5 5h17l-6.5 7.8V19l-4 1.8v-8z"/></svg>',
     mode: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>',
-    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 11v6M12 7.2v.1"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.8" r="1.8"/><path d="M9.5 9.6h3.8v8h1.9v2.1H9.5v-2.1h1.6v-5.9H9.5z"/></svg>',
     ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
     dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>',
     x: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -466,6 +465,7 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
   const $ = s => document.querySelector(s);
   const main = $("#main"), rail = $("#rail"), pop = $("#pop"), foot = $("#foot");
   const curPl = () => PL.find(x => x.id === S.pl) || PL[0];
+  const fullName = p => (p.grp ? p.grp + "/" : "") + p.name;
   const curDisp = () => S.disp || curPl().disp;
   const curMode = () => S.mode || curPl().mode;
 
@@ -474,7 +474,7 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
   /* ---------- top bar ---------- */
   function renderTop(isLib) {
     const p = curPl();
-    $("#plsel").innerHTML = isLib ? `${p.grp ? `<span class="grp">${esc(p.grp)} /</span>` : ""}<span class="t">${esc(p.name)}</span>${I.chev}` : `<span class="t">Verwaltung</span>`;
+    $("#plsel").innerHTML = isLib ? `<span class="t">${esc(fullName(p))}</span>${I.chev}` : `<span class="t">Verwaltung</span>`;
     $("#plsel").disabled = !isLib; $("#plsel").style.visibility = isLib ? "" : "hidden";
     $("#searchWrap").style.visibility = isLib ? "" : "hidden";
     $("#searchBtn").style.display = isLib ? "" : "none";
@@ -513,11 +513,8 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
   function popContent(kind) {
     if (kind === "playlist") {
       let out = `<div class="pfind"><input type="search" placeholder="Playlist suchen" data-plfind data-autofocus></div><div class="scroll" id="plList">`;
-      let grp = null;
       for (const p of PL) {
-        if (p.grp && p.grp !== grp) { grp = p.grp; out += `<h6 data-grp>${esc(grp)}</h6>`; }
-        if (!p.grp) grp = null;
-        out += `<button class="it ${p.grp ? "sub" : ""}" data-pick="pl:${p.id}" data-name="${esc((p.grp || "") + " " + p.name).toLowerCase()}">${ck(p.id === S.pl)}<span class="dot ${p.st}"></span><span class="t">${esc(p.name)}</span><span class="n">${p.n}</span></button>`;
+        out += `<button class="it" data-pick="pl:${p.id}" data-name="${esc(fullName(p).toLowerCase())}">${ck(p.id === S.pl)}<span class="dot ${p.st}"></span><span class="t">${esc(fullName(p))}</span><span class="n">${p.n}</span></button>`;
       }
       return out + "</div>";
     }
@@ -568,7 +565,6 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
     if (e.target.matches("[data-plfind]")) {
       const q = e.target.value.toLowerCase();
       pop.querySelectorAll("[data-pick^='pl:']").forEach(b => { b.hidden = !!q && !b.dataset.name.includes(q); });
-      pop.querySelectorAll("[data-grp]").forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.matches("h6")) { if (!n.hidden) any = true; n = n.nextElementSibling; } g.hidden = !any; });
       return;
     }
     const ff = e.target.dataset.ff; if (ff) { S.f[ff] = e.target.value.trim(); refreshLib(); }
@@ -691,7 +687,7 @@ select.sel { height: 26px; border: 1px solid var(--line); border-radius: var(--r
         <button class="back" data-back><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m15 18-6-6 6-6"/></svg>${esc(p.name)}</button>
         <div class="player"><div class="img" style="${art(v, 9)}"></div><div class="play">${I.play.replace('width="16" height="16"', 'width="22" height="22"')}</div>
           <div class="ctl"><span>${fmtDur(Math.round(v.dur * .34))}</span><div class="bar"><b></b><i></i></div><span>${fmtDur(v.dur)}</span></div></div>
-        <div class="whead"><div>
+        <div class="whead"><div class="wtxt">
           <div class="wtitle">${esc(v.title)} ${flags(v)}</div>
           <div class="wmeta num"><span>${esc(v.up)}</span><span>${v.date}</span><span>${v.views} Aufrufe</span><span>${fmtDur(v.dur)}</span><span class="faint">${mname}</span></div></div>
           <div class="wact">

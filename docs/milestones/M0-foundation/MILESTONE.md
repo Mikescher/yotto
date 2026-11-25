@@ -10,12 +10,12 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
 ## Aufgaben
 
 ### Projekt & Build
-- [ ] `go.mod` (Modul `yotto`, goext v0.0.647, templ, gin, sqlx, glebarez/go-sqlite, zerolog, esbuild)
+- [ ] `go.mod` (Modul `yotto`, goext v0.0.648, templ, gin, sqlx, glebarez/go-sqlite, zerolog, esbuild)
 - [ ] Struktur wie in PLAN §3, `cmd/yotto/main.go` mit Subcommands (`serve`, später weitere)
 - [ ] `config.go` / `configNamespaces.go` (`CONF_NS`: local-host, local-docker, production) mit confext-Overrides;
       Env nur für Infrastruktur: Port, `DATA_DIR` (/app), `CACHE_DIR` (/cache), `LOG_LEVEL`
 - [ ] `cmd/scripts/` als Ort für Einmal-Werkzeuge anlegen (eigene `main`-Pakete, teilen `db/` und `services/legacy`)
-- [ ] goext auf die Version mit erweitertem `cmdext` heben (Context, Dir, InheritEnv, Prozessgruppen-Kill, ungepuffert)
+- [x] goext auf die Version mit erweitertem `cmdext` heben (v0.0.648: Context, Dir, InheritEnv, Prozessgruppen-Kill, ungepuffert)
 - [ ] `init.go` (exerr, zerolog), `dgi.go` + `_data/dgi.sh`, `errorTypes.go`
 - [ ] Makefile nach Vorlage ebook-db-webview: `build`, `run`, `generate` (enums, ids, templ, assets), `fmt`, `lint`,
       `test`, `docker`, `push`, `test-output`
