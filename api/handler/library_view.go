@@ -48,16 +48,6 @@ func canBrowse(acc *models.Account, playlistEnabled bool, libraryEnabled bool) b
 	return acc != nil && playlistEnabled && libraryEnabled && (acc.IsAdmin() || acc.AllPlaylists)
 }
 
-func (h Handler) scanStates(pls []models.PlaylistOverview) map[models.PlaylistID]string {
-	res := make(map[models.PlaylistID]string, len(pls))
-	for _, p := range pls {
-		if st := h.app.Library.State(p.ID); st != library.ScanStateIdle {
-			res[p.ID] = string(st)
-		}
-	}
-	return res
-}
-
 // libraryState applies the shareable query parameters (view, sort, seed, width) on top of the defaults.
 func libraryState(g *gin.Context, def views.LibraryState) views.LibraryState {
 	s := def
@@ -139,7 +129,10 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	state := libraryState(g, def)
 	library.SortVideos(vids, state.Sort, state.Seed)
 
-	states := h.scanStates(pls)
+	states, err := h.app.Library.ScanStates(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	d := views.LibraryPageData{
 		Picker:    views.BuildPicker(pls, states, cur.ID),
 		Key:       string(cur.ID),
@@ -184,8 +177,12 @@ func (h Handler) SearchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	state := libraryState(g, def)
 	library.SortVideos(vids, state.Sort, state.Seed)
 
+	states, err := h.app.Library.ScanStates(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	d := views.LibraryPageData{
-		Picker:        views.BuildPicker(pls, h.scanStates(pls), ""),
+		Picker:        views.BuildPicker(pls, states, ""),
 		Key:           "search",
 		Base:          "/search",
 		Defaults:      def,

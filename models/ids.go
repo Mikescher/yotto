@@ -22,3 +22,5 @@ type EventID string //@csid:type [EVT]
 type PlaylistID string //@csid:type [PLY]
 
 type VideoID string //@csid:type [VID]
+
+type JobID string //@csid:type [JOB]

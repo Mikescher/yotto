@@ -10,7 +10,11 @@ import (
 )
 
 func (d *Database) queryInt(ctx context.Context, sqlstr string, pp sq.PP) (int64, error) {
-	rows, err := d.sq.Query(ctx, sqlstr, pp)
+	return queryIntQ(ctx, d.sq, sqlstr, pp)
+}
+
+func queryIntQ(ctx context.Context, q sq.Queryable, sqlstr string, pp sq.PP) (int64, error) {
+	rows, err := q.Query(ctx, sqlstr, pp)
 	if err != nil {
 		return 0, exerr.Wrap(err, "query failed").WithType(yotto.ErrDatabase).Build()
 	}

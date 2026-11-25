@@ -10,6 +10,7 @@ import (
 	"yotto"
 	"yotto/api/reqctx"
 	"yotto/models"
+	"yotto/services/jobs"
 	"yotto/services/playlists"
 	"yotto/views"
 
@@ -95,13 +96,18 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 		return ginext.Error(err)
 	}
 
+	states, err := h.app.Library.ScanStates(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
+
 	d := views.AdminPlaylistsData{Selected: sel}
 	if txt, ok := playlistFlash[msg]; ok {
 		d.Flash = txt
 	}
 	groups := map[string]bool{}
 	for _, o := range overviews {
-		row := views.PlaylistRow{PlaylistOverview: o, ScanState: string(h.app.Library.State(o.ID))}
+		row := views.PlaylistRow{PlaylistOverview: o, ScanState: states[o.ID]}
 		if sel != nil && sel.ID == o.ID {
 			row.Selected = true
 			sel.VideoCount, sel.MissingCount, sel.TotalSize = o.VideoCount, o.MissingCount, o.TotalSize
@@ -118,7 +124,7 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 
 	if sel != nil {
 		sel.PathState = pathState(sel.Library.Path)
-		sel.ScanState = string(h.app.Library.State(sel.ID))
+		sel.ScanState = states[sel.ID]
 		if !sel.IsNew() {
 			n, err := h.app.DB.CountVideoSidecarErrors(ctx, sel.ID)
 			if err != nil {
@@ -245,7 +251,9 @@ func (h Handler) AdminPlaylistCreate(pctx ginext.PreContext) ginext.HTTPResponse
 		return ginext.Error(err)
 	}
 	if in.Library.Enabled {
-		h.app.Library.Trigger(p.ID)
+		if _, err := h.app.Library.EnqueueScan(ctx, p.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+			return ginext.Error(err)
+		}
 	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(p.ID, "created"))
 }
@@ -273,7 +281,9 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 		return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "unchanged"))
 	}
 	if in.Library.Enabled {
-		h.app.Library.Trigger(u.ID)
+		if _, err := h.app.Library.EnqueueScan(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+			return ginext.Error(err)
+		}
 	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "saved"))
 }
@@ -322,7 +332,12 @@ func (h Handler) AdminPlaylistScan(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	defer ctx.Cancel()
 
-	h.app.Library.Trigger(u.ID)
+	if _, err := h.app.Library.EnqueueScan(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "scan"))
 }
 
@@ -333,6 +348,8 @@ func (h Handler) AdminPlaylistsScanAll(pctx ginext.PreContext) ginext.HTTPRespon
 	}
 	defer ctx.Cancel()
 
-	h.app.Library.ScanAll(ctx)
+	if _, err := h.app.Library.EnqueueAllScans(ctx, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		return ginext.Error(err)
+	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL("", "scanall"))
 }

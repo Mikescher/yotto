@@ -29,3 +29,7 @@ func (c Config) IsLocalNamespace() bool {
 func (c Config) DBPath() string {
 	return filepath.Join(c.DataDir, "yotto.db")
 }
+
+func (c Config) JobLogDir() string {
+	return filepath.Join(c.DataDir, "logs", "jobs")
+}

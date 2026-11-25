@@ -3,7 +3,6 @@ package library
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -12,44 +11,30 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+	"yotto/services/jobs"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 	"github.com/rs/zerolog/log"
 )
 
-const defaultScanIntervalMinutes = 360
-
-type ScanState string
-
-const (
-	ScanStateIdle    ScanState = ""
-	ScanStateQueued  ScanState = "queued"
-	ScanStateRunning ScanState = "running"
-)
-
-// Service owns all library scans. Scan is the synchronous unit of work (the later job type `library.scan`);
-// Trigger/Start run it in a single background worker until the job system takes over.
+// Service owns all library scans. Scan is the synchronous unit of work; in the background it runs as job type
+// `library.scan` (see jobs.go).
 type Service struct {
 	db     *db.Database
 	events *events.Service
 
-	// serialises scans of the same playlist between the worker and direct Scan calls
+	// serialises scans of the same playlist between jobs and direct Scan calls
 	locks sync.Map
 
-	mu     sync.Mutex
-	state  map[models.PlaylistID]ScanState
-	queue  chan models.PlaylistID
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	jobs       *jobs.Service
+	scanJob    *jobs.Type[ScanParams]
+	scanAllJob *jobs.Type[ScanAllParams]
 }
 
-func New(d *db.Database, ev *events.Service) *Service {
-	return &Service{
-		db:     d,
-		events: ev,
-		state:  map[models.PlaylistID]ScanState{},
-		queue:  make(chan models.PlaylistID, 1024),
-	}
+func New(d *db.Database, ev *events.Service, j *jobs.Service) *Service {
+	s := &Service{db: d, events: ev, jobs: j}
+	s.registerJobs(j)
+	return s
 }
 
 // Scan scans one playlist now and records the outcome on its library module.
@@ -100,135 +85,6 @@ func (s *Service) Scan(ctx context.Context, pid models.PlaylistID, progress Prog
 		}
 	}
 	return res, scanErr
-}
-
-// ScanAll scans every playlist with an active library module, one after another.
-func (s *Service) ScanAll(ctx context.Context) {
-	libs, err := s.db.ListPlaylistLibraries(ctx)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to list libraries")
-		return
-	}
-	for _, l := range libs {
-		if l.Enabled {
-			s.Trigger(l.PlaylistID)
-		}
-	}
-}
-
-// Trigger queues a background scan; a playlist that is already queued is not queued twice.
-func (s *Service) Trigger(pid models.PlaylistID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.state[pid] == ScanStateQueued {
-		return
-	}
-	select {
-	case s.queue <- pid:
-		s.state[pid] = ScanStateQueued
-	default:
-		log.Warn().Str("playlist", string(pid)).Msg("Scan queue full, dropping trigger")
-	}
-}
-
-func (s *Service) State(pid models.PlaylistID) ScanState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.state[pid]
-}
-
-func (s *Service) setState(pid models.PlaylistID, st ScanState) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if st == ScanStateIdle {
-		delete(s.state, pid)
-	} else {
-		s.state[pid] = st
-	}
-}
-
-// finishRunning clears the running state, unless the playlist was queued again while it was scanned.
-func (s *Service) finishRunning(pid models.PlaylistID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.state[pid] == ScanStateRunning {
-		delete(s.state, pid)
-	}
-}
-
-// Start runs the background worker: a full scan right away, then every scan interval (setting).
-func (s *Service) Start(ctx context.Context) {
-	ctx, s.cancel = context.WithCancel(ctx)
-
-	s.wg.Add(2)
-	go func() {
-		defer s.wg.Done()
-		s.worker(ctx)
-	}()
-	go func() {
-		defer s.wg.Done()
-		s.scheduler(ctx)
-	}()
-}
-
-func (s *Service) Stop() {
-	if s.cancel != nil {
-		s.cancel()
-	}
-	s.wg.Wait()
-}
-
-func (s *Service) worker(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case pid := <-s.queue:
-			s.setState(pid, ScanStateRunning)
-			res, err := s.Scan(ctx, pid, nil)
-			s.finishRunning(pid)
-			if err != nil {
-				if ctx.Err() == nil {
-					log.Warn().Err(err).Str("playlist", string(pid)).Msg("Library scan failed")
-				}
-				continue
-			}
-			log.Info().
-				Str("playlist", res.PlaylistName).
-				Int("total", res.Total).
-				Int("new", res.New).
-				Int("updated", res.Updated).
-				Int("missing", res.Missing).
-				Int("returned", res.Returned).
-				Int("sidecarErrors", res.SidecarErrors).
-				Dur("duration", res.Duration).
-				Msg("Library scan finished")
-		}
-	}
-}
-
-func (s *Service) scheduler(ctx context.Context) {
-	s.ScanAll(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(s.scanInterval(ctx)):
-			s.ScanAll(ctx)
-		}
-	}
-}
-
-func (s *Service) scanInterval(ctx context.Context) time.Duration {
-	v, ok, err := s.db.GetSetting(ctx, models.SettingLibraryScanInterval)
-	if err != nil || !ok {
-		return defaultScanIntervalMinutes * time.Minute
-	}
-	m, err := strconv.Atoi(v)
-	if err != nil || m <= 0 {
-		return defaultScanIntervalMinutes * time.Minute
-	}
-	return time.Duration(m) * time.Minute
 }
 
 // errorChainText joins the messages of all wrapped errors ("library folder not accessible: stat …: no such file").

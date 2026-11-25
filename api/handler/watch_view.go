@@ -59,10 +59,14 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		return views.Render(ctx, views.UpNext(upNext))
 	}
 
+	states, err := h.app.Library.ScanStates(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	d := views.WatchPageData{
 		Video:       *v,
 		Playlist:    *pl,
-		Picker:      views.BuildPicker(pls, h.scanStates(pls), pl.ID),
+		Picker:      views.BuildPicker(pls, states, pl.ID),
 		DefaultMode: library.ListPlayMode(pl.Library.DefaultPlayMode),
 		Tab:         views.ValidWatchTab(g.Query("tab")),
 		StartAt:     parseStartAt(g.Query("t")),

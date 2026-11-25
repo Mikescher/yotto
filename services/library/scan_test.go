@@ -14,6 +14,8 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+	"yotto/services/jobs"
+	"yotto/services/live"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -22,6 +24,7 @@ type fixture struct {
 	t    *testing.T
 	db   *db.Database
 	svc  *Service
+	jobs *jobs.Service
 	root string
 	pl   models.Playlist
 	lib  models.PlaylistLibrary
@@ -44,7 +47,9 @@ func newFixture(t *testing.T) *fixture {
 	if err := d.CreatePlaylist(ctx, pl, &lib); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, db: d, svc: New(d, events.New(d)), root: root, pl: pl, lib: lib}
+	ev := events.New(d)
+	js := jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
+	return &fixture{t: t, db: d, svc: New(d, ev, js), jobs: js, root: root, pl: pl, lib: lib}
 }
 
 func (f *fixture) write(rel string, content string) {
@@ -500,17 +505,48 @@ func TestScanOfDeletedPlaylist(t *testing.T) {
 	}
 }
 
-func TestTriggerWhileRunningStaysQueued(t *testing.T) {
+func TestScanJob(t *testing.T) {
 	f := newFixture(t)
-	f.svc.setState(f.pl.ID, ScanStateRunning)
-	f.svc.Trigger(f.pl.ID)
-	f.svc.finishRunning(f.pl.ID)
-	if st := f.svc.State(f.pl.ID); st != ScanStateQueued {
-		t.Fatalf("state after re-trigger: %q", st)
+	f.write("one.mkv", "v")
+	ctx := context.Background()
+
+	j1, err := f.svc.EnqueueScan(ctx, f.pl.ID, jobs.Options{Trigger: models.JobTriggerSchedule})
+	if err != nil {
+		t.Fatal(err)
 	}
-	f.svc.setState(f.pl.ID, ScanStateRunning)
-	f.svc.finishRunning(f.pl.ID)
-	if st := f.svc.State(f.pl.ID); st != ScanStateIdle {
-		t.Fatalf("state after scan: %q", st)
+	j2, err := f.svc.EnqueueScan(ctx, f.pl.ID, jobs.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j1.ID != j2.ID || j2.Priority != jobs.PriorityManual {
+		t.Fatalf("second enqueue must return the queued job with raised priority: %+v %+v", j1, j2)
+	}
+	if st, err := f.svc.ScanStates(ctx); err != nil || st[f.pl.ID] != "queued" {
+		t.Fatalf("scan state: %v %v", st, err)
+	}
+
+	if err := f.jobs.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.jobs.Stop)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		j, err := f.db.GetJob(ctx, j1.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !j.Active() {
+			if j.State != models.JobStateOK || j.Result == nil || *j.Result != "1 Videos, 1 neu" {
+				t.Fatalf("finished job: %s %v %v", j.State, j.Result, j.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scan job did not finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if vids, _ := f.db.ListVideos(ctx, f.pl.ID); len(vids) != 1 {
+		t.Fatalf("videos after scan job: %d", len(vids))
 	}
 }

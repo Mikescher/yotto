@@ -80,8 +80,8 @@ func TestAdminPlaylists(t *testing.T) {
 	if rec := c.post("/admin/playlists/"+string(id)+"/scan", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("scan: %d", rec.Code)
 	}
-	if st := app.Library.State(id); st != "queued" {
-		t.Fatalf("scan state: %q", st)
+	if st, err := app.Library.ScanStates(ctx); err != nil || st[id] != "queued" {
+		t.Fatalf("scan state: %v %v", st, err)
 	}
 
 	list := c.get("/admin/playlists").Body.String()

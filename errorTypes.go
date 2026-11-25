@@ -26,4 +26,5 @@ var (
 	ErrMigration  = exerr.NewType("MIGRATION", new(500))
 	ErrFilesystem = exerr.NewType("FILESYSTEM", new(500))
 	ErrRender     = exerr.NewType("RENDER", new(500))
+	ErrProcess    = exerr.NewType("PROCESS", new(500))
 )

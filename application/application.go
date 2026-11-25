@@ -5,14 +5,18 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"os"
+	"strconv"
 
 	"yotto"
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/auth"
 	"yotto/services/events"
+	"yotto/services/jobs"
 	"yotto/services/library"
+	"yotto/services/live"
 	"yotto/services/playlists"
+	"yotto/services/settings"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -22,6 +26,9 @@ type Application struct {
 
 	DB        *db.Database
 	Events    *events.Service
+	Live      *live.Broker
+	Jobs      *jobs.Service
+	Settings  *settings.Service
 	Auth      *auth.Service
 	Playlists *playlists.Service
 	Library   *library.Service
@@ -56,10 +63,17 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		Conf:        conf,
 		DB:          database,
 		Events:      ev,
+		Live:        live.New(),
+		Settings:    settings.New(database, ev),
 		Auth:        auth.New(database, ev),
 		Playlists:   playlists.New(database, ev),
-		Library:     library.New(database, ev),
 	}
+	app.Jobs = jobs.New(database, ev, app.Live, jobs.Config{
+		LogDir: conf.JobLogDir(),
+		DryRun: app.DryRun,
+	})
+	app.Library = library.New(database, ev, app.Jobs)
+	app.registerSettings()
 
 	if err := app.initSettings(ctx); err != nil {
 		beginStop()
@@ -81,15 +95,51 @@ func (a *Application) initSettings(ctx context.Context) error {
 	}
 	a.MediaURLs = auth.NewMediaSigner(a.hmacSecret)
 
-	if _, err := a.DB.InitSetting(ctx, models.SettingDryRun, "false"); err != nil {
-		return err
-	}
+	return a.Settings.Init(ctx)
+}
 
-	if _, err := a.DB.InitSetting(ctx, models.SettingLibraryScanInterval, "360"); err != nil {
-		return err
-	}
+const (
+	SectionGeneral     = "Allgemein"
+	SectionJobs        = "Jobs"
+	SectionParallelism = "Parallelität"
+)
 
-	return nil
+func (a *Application) registerSettings() {
+	a.Settings.Register(settings.Field{
+		Key:     models.SettingDryRun,
+		Section: SectionGeneral,
+		Label:   "Dry-Run",
+		Hint:    "Jobs laufen, aber nichts wird hochgeladen, committet oder gesendet.",
+		Kind:    settings.KindBool,
+		Default: "false",
+	})
+	a.Settings.Register(settings.Field{
+		Key:     models.SettingJobRetentionDays,
+		Section: SectionJobs,
+		Label:   "Aufbewahrung",
+		Hint:    "Beendete Jobs und ihre Logs werden danach gelöscht; das Änderungslog bleibt.",
+		Kind:    settings.KindInt,
+		Default: strconv.Itoa(jobs.DefaultJobRetentionDays),
+		Min:     1,
+		Max:     3650,
+		Unit:    "Tage",
+	})
+	for _, p := range a.Jobs.Pools() {
+		a.Settings.Register(settings.Field{
+			Key:     models.SettingJobParallelism(p.Name),
+			Section: SectionParallelism,
+			Label:   p.Label,
+			Kind:    settings.KindInt,
+			Default: strconv.Itoa(p.DefaultParallelism),
+			Min:     1,
+			Max:     32,
+			Unit:    "gleichzeitig",
+			Apply: func(ctx context.Context, v string) error {
+				n, _ := strconv.Atoi(v)
+				return a.Jobs.SetParallelism(ctx, p.Name, n)
+			},
+		})
+	}
 }
 
 // HMACSecret is the server secret for signatures.
@@ -108,9 +158,12 @@ func (a *Application) DryRun(ctx context.Context) (bool, error) {
 	return v == "true", nil
 }
 
-// StartBackground starts the background work: library scans now and periodically.
-func (a *Application) StartBackground(ctx context.Context) {
-	a.Library.Start(ctx)
+// StartBackground starts job queue and scheduler and queues the startup scan of all libraries.
+func (a *Application) StartBackground(ctx context.Context) error {
+	if err := a.Jobs.Start(ctx); err != nil {
+		return err
+	}
+	return a.Library.EnqueueStartupScan(ctx)
 }
 
 // Stopping is cancelled once the server starts shutting down; open media streams end on it.
@@ -125,7 +178,7 @@ func (a *Application) BeginStop() {
 
 func (a *Application) Stop() error {
 	a.beginStopFn()
-	a.Library.Stop()
+	a.Jobs.Stop()
 	return a.DB.Close()
 }
 

@@ -23,6 +23,34 @@ const (
 	EventVideoReturned        EventType = "video.returned"
 	EventVideoTitleChanged    EventType = "video.title_changed"
 	EventLibraryScanFailed    EventType = "library.scan_failed"
+	EventJobFailed            EventType = "job.failed"
+)
+
+type JobState string //@enum:type
+
+const (
+	JobStateQueued    JobState = "queued"    // wartend
+	JobStateRunning   JobState = "running"   // läuft
+	JobStateOK        JobState = "ok"        // ok
+	JobStateFailed    JobState = "failed"    // fehler
+	JobStateCancelled JobState = "cancelled" // abgebrochen
+)
+
+type JobTrigger string //@enum:type
+
+const (
+	JobTriggerManual   JobTrigger = "manual"   // manuell
+	JobTriggerSchedule JobTrigger = "schedule" // Zeitplan
+	JobTriggerStartup  JobTrigger = "startup"  // Serverstart
+	JobTriggerSystem   JobTrigger = "system"   // automatisch
+)
+
+type CacheKind string //@enum:type
+
+const (
+	CacheKindThumb     CacheKind = "thumb"     // Thumbnail
+	CacheKindPreview   CacheKind = "preview"   // Preview
+	CacheKindTranscode CacheKind = "transcode" // Transcode
 )
 
 type LibraryView string //@enum:type
