@@ -1,0 +1,11 @@
+.git
+.idea
+.vscode
+.claude
+.secrets
+_build
+_run-data
+_references
+webassets/dist/*
+!webassets/dist/.gitkeep
+node_modules

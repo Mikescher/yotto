@@ -1,0 +1,107 @@
+# https://docs.gitea.com/next/usage/actions/quickstart
+
+name: Build Docker and Deploy
+run-name: "[cicd]: ${{ github.event.head_commit.message }}"
+
+on:
+  push:
+    branches: ['master']
+
+# Secrets:
+#   GOEXT_DEPS_KEY          private ssh key with read access to BlackForestBytes/goext
+#   DOCKER_REG_PASS         password for registry.blackforestbytes.com
+#   SSH_KEY_MSCOMDEPLOYBOT  ssh key of the deploy bot
+
+jobs:
+
+  test:
+    name: Run Unit-Tests
+    runs-on: bfb-cicd-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: '${{ gitea.workspace }}/go.mod'
+          cache: false
+
+      - name: Setup goext access
+        env:
+          GOEXT_DEPS_KEY: ${{ secrets.GOEXT_DEPS_KEY }}
+        run: |
+          if [ -n "$GOEXT_DEPS_KEY" ]; then
+            mkdir -p ~/.ssh && printf '%s\n' "$GOEXT_DEPS_KEY" > ~/.ssh/goext-deps-key && chmod 600 ~/.ssh/goext-deps-key
+            git config --global url."ssh://git@git.blackforestbytes.com/".insteadOf "https://git.blackforestbytes.com/"
+            echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/goext-deps-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ gitea.workspace }}/_data/known_hosts" >> "$GITHUB_ENV"
+          fi
+          echo "GOPRIVATE=git.blackforestbytes.com/*" >> "$GITHUB_ENV"
+
+      - run: cd "${{ gitea.workspace }}" && go mod download
+      - run: cd "${{ gitea.workspace }}" && make test
+
+  static_analyze_lint:
+    name: Run golangci-lint static analysis
+    runs-on: bfb-cicd-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: '${{ gitea.workspace }}/go.mod'
+          cache: false
+
+      - name: Setup goext access
+        env:
+          GOEXT_DEPS_KEY: ${{ secrets.GOEXT_DEPS_KEY }}
+        run: |
+          if [ -n "$GOEXT_DEPS_KEY" ]; then
+            mkdir -p ~/.ssh && printf '%s\n' "$GOEXT_DEPS_KEY" > ~/.ssh/goext-deps-key && chmod 600 ~/.ssh/goext-deps-key
+            git config --global url."ssh://git@git.blackforestbytes.com/".insteadOf "https://git.blackforestbytes.com/"
+            echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/goext-deps-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ gitea.workspace }}/_data/known_hosts" >> "$GITHUB_ENV"
+          fi
+          echo "GOPRIVATE=git.blackforestbytes.com/*" >> "$GITHUB_ENV"
+
+      - run: cd "${{ gitea.workspace }}" && go mod download
+      - run: cd "${{ gitea.workspace }}" && make lint
+
+  build:
+    name: Build Docker
+    runs-on: bfb-cicd-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - run: echo -n "${{ secrets.DOCKER_REG_PASS }}" | docker login registry.blackforestbytes.com -u docker --password-stdin
+
+      - name: Write goext deploy key
+        env:
+          GOEXT_DEPS_KEY: ${{ secrets.GOEXT_DEPS_KEY }}
+        run: |
+          mkdir -p "${{ gitea.workspace }}/.secrets"
+          printf '%s\n' "$GOEXT_DEPS_KEY" > "${{ gitea.workspace }}/.secrets/deps-key"
+          chmod 600 "${{ gitea.workspace }}/.secrets/deps-key"
+
+      - run: cd "${{ gitea.workspace }}" && make docker
+      - run: cd "${{ gitea.workspace }}" && make push
+
+      - name: Remove goext deploy key
+        if: always()
+        run: rm -f "${{ gitea.workspace }}/.secrets/deps-key"
+
+  deploy:
+    name: Deploy to Server
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy on remote (via ssh)
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host:     mikescher.com
+          username: deploybot
+          port:     7919
+          key:      "${{ secrets.SSH_KEY_MSCOMDEPLOYBOT }}"
+          script:   sudo /var/docker/__run/yotto.sh
