@@ -12,3 +12,8 @@ Paketplan:
 
 ## Log
 
+### M0a – Backend-Gerüst · ccd0188
+- Build/Makefile/Generatoren, Docker + CI, SQLite + Migrationsrunner (0001), Session-Login, CSRF, Rate-Limit, reset-password, /api/health.
+- Geprüft: build/test/lint grün, make run + curl-Login, Docker-Build mit vendorter goext-Kopie.
+- Offen: CI braucht Secret `GOEXT_DEPS_KEY`; Deploy erwartet `/var/docker/__run/yotto.sh`. 11 DECISIONS-Einträge.
+
