@@ -30,6 +30,7 @@ func TestPlaybackTypes(t *testing.T) {
 		{"a.mkv", "vp9", "opus", []string{`video/x-matroska; codecs="vp09.00.10.08, opus"`, `video/webm; codecs="vp09.00.10.08, opus"`}},
 		{"a.webm", "avc1.64002a", "mp4a.40.2", []string{`video/x-matroska; codecs="avc1.64002a, mp4a.40.2"`, `video/webm; codecs="avc1.64002a, mp4a.40.2"`}},
 		{"a.mp4", "avc1.640028", "none", []string{`video/mp4; codecs="avc1.640028"`}},
+		{"a.mkv", "av01.0.08M.08", "Opus", []string{`video/x-matroska; codecs="av01.0.08M.08, opus"`, `video/webm; codecs="av01.0.08M.08, opus"`}},
 		{"a.MP4", "", "", []string{`video/mp4`}},
 		{"a.mkv", "weird", "opus", []string{`video/x-matroska`, `video/webm`}},
 		{"a.avi", "", "", []string{`video/x-msvideo`}},

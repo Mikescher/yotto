@@ -46,7 +46,7 @@ templ WatchPage(d WatchPageData) {
 							@iconDownload()
 						</a>
 						if src := d.Video.SourceURL(); src != "" {
-							<a class="icon-btn" href={ templ.SafeURL(src) } target="_blank" rel="noopener noreferrer" title="Auf YouTube öffnen" aria-label="Auf YouTube öffnen">
+							<a class="icon-btn" href={ templ.SafeURL(src) } target="_blank" rel="noopener noreferrer" title={ sourceLabel(d.Video) } aria-label={ sourceLabel(d.Video) }>
 								@iconExternal()
 							</a>
 						}

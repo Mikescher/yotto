@@ -115,8 +115,10 @@ func (d WatchPageData) props() templ.Attributes {
 }
 
 // codecID turns the codec names yt-dlp writes into RFC 6381 strings for canPlayType; "" = no stream, "?" = unknown.
-func codecID(c string) string {
-	c = strings.ToLower(strings.TrimSpace(c))
+func codecID(raw string) string {
+	raw = strings.TrimSpace(raw)
+	// profile/level parts are case-sensitive (av01.0.08M.08), so only the comparison is lower case
+	c := strings.ToLower(raw)
 	switch {
 	case c == "" || c == "none":
 		return ""
@@ -138,7 +140,7 @@ func codecID(c string) string {
 		return "ec-3"
 	case strings.HasPrefix(c, "vp09."), strings.HasPrefix(c, "avc1."), strings.HasPrefix(c, "avc3."),
 		strings.HasPrefix(c, "hvc1."), strings.HasPrefix(c, "hev1."), strings.HasPrefix(c, "av01."), strings.HasPrefix(c, "mp4a."):
-		return c
+		return raw
 	case c == "opus" || c == "vorbis" || c == "flac" || c == "mp3" || c == "ac-3" || c == "ec-3":
 		return c
 	}
@@ -378,4 +380,11 @@ func joinComma(s []string) string {
 
 func signedLinkHours() string {
 	return strconv.Itoa(int(auth.MediaURLLifetime.Hours()))
+}
+
+func sourceLabel(v models.Video) string {
+	if v.YoutubeID != nil {
+		return "Auf YouTube öffnen"
+	}
+	return "Originalseite öffnen"
 }

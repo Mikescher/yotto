@@ -140,7 +140,9 @@
 .lib[data-view="compact"] .th > .info-btn { display: none; }
 .lib[data-view="compact"]:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .th > .info-btn {
   display: grid; right: auto; left: 6px; top: 50%; transform: translateY(-50%); width: 22px; height: 18px;
+  background: none; border-color: var(--line); color: var(--fg-2);
 }
+.lib[data-view="compact"] .th > .info-btn:hover { background: var(--surface-2); color: var(--fg); }
 .lib[data-view="compact"]:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .vc::before { visibility: hidden; }
 .lib[data-view="compact"] .th::after { display: none; }
 
@@ -154,6 +156,7 @@
   .top-main > .search { order: 12; flex: 1 1 100%; max-width: none; display: none; }
   html:not(.js) .top-main > .search, .top.search-open .top-main > .search { display: block; }
   .pop.filters { width: auto; }
+  .info-btn { width: 32px; height: 26px; }
 
   .lib[data-view^="grid"] .vlist { gap: 10px 6px; }
   .lib[data-view="grid"] { --cw: 150px; }

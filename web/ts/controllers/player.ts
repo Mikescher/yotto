@@ -241,8 +241,8 @@ export class Player extends Controller {
     switch (e.key) {
       case " ":
       case "k":
-        // Space on a focused button/link activates it
-        if (!v || (e.key === " " && t?.closest("button, a, summary"))) return;
+        // Space activates a focused button/link; on the focused <video> the native controls toggle playback themselves
+        if (!v || (e.key === " " && (t === v || t?.closest("button, a, summary")))) return;
         e.preventDefault();
         if (v.paused) {
           this.hideNote();
