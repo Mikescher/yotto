@@ -48,3 +48,8 @@ Paketplan:
 - Geprüft ohne Befund: Signaturen, Path-Traversal, /go-Redirects, Berechtigungen, XSS, Titelregeln, Import-Idempotenz.
 - Nicht geändert: kleiner Spalt beim Player mobil, kein Header-Timeout (bräuchte goext). M1 fertig.
 
+### M2a – Job-System · 199cabf
+- Migration 0003 (jobs, schedules, cache_entries), persistente Queue mit Pools/Dedupe/Prioritäten, Restart-Recovery, Job-Logs, Prozessgruppen-Kill, Cron-Scheduler, library.scan als Job, SSE /api/events, Jobs-Seite live, Jobs-Pill, Einstellungsseite (Dry-Run, Parallelität, Schedules).
+- Geprüft: Tests (Queue/Scheduler/Kill/Recovery), Browser Light/Dark/390px.
+- API: `jobs.Register(j, jobs.Definition[P]{…})`, `t.Enqueue`, `j.DeclareSchedule`. Offen: Jobs-Tabelle mobil scrollt seitlich; dev-only Job `dev.process`. 11 DECISIONS-Einträge.
+
