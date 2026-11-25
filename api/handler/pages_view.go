@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"yotto"
 	"yotto/views"
@@ -10,30 +12,80 @@ import (
 )
 
 func (h Handler) AdminOverviewPage(pctx ginext.PreContext) ginext.HTTPResponse {
-	ctx, _, errResp := pctx.Start()
+	type query struct {
+		Fragment string `form:"fragment"`
+	}
+	var q query
+	ctx, _, errResp := pctx.Query(&q).Start()
 	if errResp != nil {
 		return *errResp
 	}
 	defer ctx.Cancel()
 
-	schema, err := h.app.DB.SchemaVersion(ctx)
+	d, err := h.overviewData(ctx)
 	if err != nil {
 		return ginext.Error(err)
+	}
+	if q.Fragment == "main" {
+		return views.Render(ctx, views.OverviewMain(d))
+	}
+	return views.Render(ctx, views.AdminOverviewPage(d))
+}
+
+func (h Handler) overviewData(ctx context.Context) (views.AdminOverviewData, error) {
+	now := time.Now()
+	ov := h.app.Overview
+
+	schema, err := h.app.DB.SchemaVersion(ctx)
+	if err != nil {
+		return views.AdminOverviewData{}, err
 	}
 	dryRun, err := h.app.DryRun(ctx)
 	if err != nil {
-		return ginext.Error(err)
+		return views.AdminOverviewData{}, err
 	}
-
-	return views.Render(ctx, views.AdminOverviewPage(views.AdminOverviewData{
+	d := views.AdminOverviewData{
 		Version:       yotto.Version,
 		Commit:        yotto.CommitHash,
 		CommitTime:    yotto.CommitTime,
-		Branch:        yotto.BranchName,
 		ConfNS:        h.app.Conf.Namespace,
 		SchemaVersion: schema,
 		DryRun:        dryRun,
-	}))
+		Now:           now,
+		System:        ov.System(ctx),
+	}
+
+	if d.Figures, err = ov.Figures(ctx, now); err != nil {
+		return d, err
+	}
+	matrix, problems, err := ov.Health(ctx)
+	if err != nil {
+		return d, err
+	}
+	d.Matrix = matrix
+	jobProblems, err := ov.JobProblems(ctx, now)
+	if err != nil {
+		return d, err
+	}
+
+	names, _, err := h.eventNames(ctx)
+	if err != nil {
+		return d, err
+	}
+	for _, p := range append(problems, jobProblems...) {
+		row := views.ProblemRow{Problem: p}
+		if p.PlaylistID != nil {
+			row.Playlist = names.Playlists[string(*p.PlaylistID)]
+		}
+		d.Problems = append(d.Problems, row)
+	}
+
+	evs, err := h.app.DB.ListRecentEvents(ctx, views.RecentEventCount)
+	if err != nil {
+		return d, err
+	}
+	d.Recent = views.BuildEventRows(evs, names)
+	return d, nil
 }
 
 func (h Handler) NotFound(pctx ginext.PreContext) ginext.HTTPResponse {

@@ -75,7 +75,8 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `dedup_decisions` | playlist, kandidat (yt id, titel, dauer), match-video, score, begründung, entscheidung, overridden |
 | `jobs` | num (laufende Nummer), type, key (Dedupe), state, priority, trigger, title, params (JSON), playlist/video/account, parent/retry_of/schedule_key, progress + progress_text, result, error, created/started/finished; Log-Pfad = `/app/logs/jobs/<id>.log` (aus der ID) |
 | `schedules` | key (PK, z. B. `library.scan_all`, `download:<playlist>`), job_type + params, playlist (FK, kaskadiert), cron, enabled, next_run, last_run, last_success, last_job |
-| `events` | **Änderungslog**: Typ, Playlist, Video, Text, Details (JSON), Zeitpunkt |
+| `events` | **Änderungslog**: Typ, Playlist, Video, Job, Account, Text, Details (JSON), Zeitpunkt |
+| `event_videos` | alle Videos eines Sammel-Events (für den Verlauf eines Videos) |
 
 Video-Zuordnung zwischen Datei und API-Eintrag läuft über die YouTube-ID aus `info.json`. Dadurch zeigt die UI
 **"auf YT gelöscht"** (Datei da, API sagt entfernt/"Deleted video") und **"ausstehend"** (API kennt es, Datei fehlt).
@@ -87,6 +88,9 @@ Preview/Thumbnail erzeugt, Thumbnail exportiert, TVC-Datei geschrieben, Video al
 Order committed, Einstellung geändert, Job fehlgeschlagen/wiederhergestellt. Verwaltung → Änderungslog filtert nach Art,
 Playlist und Zeitraum; die Watch-Seite zeigt die Events eines Videos im Tab "Verlauf".
 Massen-Events (z. B. 900 Previews nach einer Migration) werden pro Job zusammengefasst. Events werden nie gelöscht.
+API (`services/events`): `Write(ctx, Entry)` schreibt sofort; `NewBatch()` bzw. in Jobs `r.Events()` sammelt und schreibt
+am Ende je Typ + Playlist bis 10 Einzel-Events, darüber ein Sammel-Event (`{count, items}`, alle Videos in `event_videos`).
+Im Job-Kontext tragen Events automatisch Job und Account. `VideoEvents(ctx, videoID, limit)` liefert den Verlauf eines Videos.
 
 ## 3. Architektur
 
@@ -110,7 +114,9 @@ services/
   library/                   Scanner (inkrementell über size/mtime), Sidecar-Parser (info.json, info.toml, description)
   media/                     ffprobe, Thumbnails, Preview-Sprites, Transcode (Profile, live + Cache)
   jobs/                      persistente Queue, Worker-Pools je Typ, Scheduler (Cron), Dedupe, Log-Dateien, SSE
-  events/                    Änderungslog schreiben/lesen
+  events/                    Änderungslog schreiben/lesen, Sammel-Events (Batch)
+  overview/                  Verwaltung → Übersicht: Kennzahlen, Systeminfos, Probleme, Gesundheitsmatrix
+                             (jedes Playlist-Modul registriert eine Spalte per `RegisterModule`)
   ytdlp/                     Installation/Update, Ausführung, Fortschritt, Teil-Dateien aufräumen
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos), Diff, Lösch-Erkennung

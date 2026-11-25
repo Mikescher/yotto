@@ -12,7 +12,7 @@ type AdminNavItem struct {
 
 var AdminNav = []AdminNavItem{
 	{Key: "overview", Label: "Übersicht", Href: "/admin"},
-	{Key: "log", Label: "Änderungslog", Href: "/admin/log", Milestone: "M2"},
+	{Key: "log", Label: "Änderungslog", Href: "/admin/log"},
 	{Key: "playlists", Label: "Playlists", Href: "/admin/playlists"},
 	{Key: "jobs", Label: "Jobs", Href: "/admin/jobs"},
 	{Key: "cache", Label: "Cache", Href: "/admin/cache", Milestone: "M2"},

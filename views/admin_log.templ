@@ -1,0 +1,134 @@
+package views
+
+import "strconv"
+
+templ AdminLogPage(d AdminLogData) {
+	@AdminLayout("Änderungslog", "log") {
+		<div class="log-page" data-ctrl="live-region" data-props={ templ.JSONString(d.liveProps()) }>
+			<div class="lhead">
+				<h1>Änderungslog</h1>
+				<div class="act">
+					<form class="log-filter" method="get" action="/admin/log" data-ctrl="auto-submit">
+						<select class="sel" name="type" aria-label="Art">
+							<option value="">Alle Arten</option>
+							for _, t := range d.Types {
+								<option value={ t.Value } selected?={ t.Value == d.Filter.Type }>{ t.Label }</option>
+							}
+						</select>
+						<select class="sel" name="playlist" aria-label="Playlist">
+							<option value="">Alle Playlists</option>
+							for _, p := range d.Playlists {
+								<option value={ p.Value } selected?={ p.Value == d.Filter.Playlist }>{ p.Label }</option>
+							}
+						</select>
+						<select class="sel" name="range" aria-label="Zeitraum">
+							for _, r := range LogRanges {
+								<option value={ r.Value } selected?={ r.Value == d.Filter.Range }>{ r.Label }</option>
+							}
+						</select>
+						<noscript><button class="btn" type="submit">Filtern</button></noscript>
+					</form>
+				</div>
+			</div>
+			@LogList(d)
+		</div>
+	}
+}
+
+// LogList is the live part of the change log (fragment "list").
+templ LogList(d AdminLogData) {
+	<div class="log-list" data-live>
+		<div class="jobs-stats num">
+			<span><b>{ FormatInt(d.Total) }</b> Einträge</span>
+			<span class="faint">{ d.rangeText() }</span>
+			if d.Pages > 1 {
+				<span class="faint">Seite { strconv.Itoa(d.Filter.Page) } von { strconv.Itoa(d.Pages) }</span>
+			}
+		</div>
+		<div class="box">
+			<div class="bd flush">
+				if len(d.Rows) == 0 {
+					<div class="empty">
+						<b>Keine Einträge</b>
+						<p>Im gewählten Zeitraum gibt es keine Änderungen mit diesem Filter.</p>
+					</div>
+				} else {
+					@EventList(d.Rows)
+				}
+			</div>
+		</div>
+		if d.Pages > 1 {
+			<nav class="pager" aria-label="Seiten">
+				if d.Filter.Page > 1 {
+					<a class="btn" href={ templ.URL(d.Filter.URL(d.Filter.Page - 1)) } rel="prev">« Neuere</a>
+				} else {
+					<span class="btn" aria-disabled="true">« Neuere</span>
+				}
+				<span class="muted num">{ strconv.Itoa(d.Filter.Page) } / { strconv.Itoa(d.Pages) }</span>
+				if d.Filter.Page < d.Pages {
+					<a class="btn" href={ templ.URL(d.Filter.URL(d.Filter.Page + 1)) } rel="next">Ältere »</a>
+				} else {
+					<span class="btn" aria-disabled="true">Ältere »</span>
+				}
+			</nav>
+		}
+	</div>
+}
+
+templ EventList(rows []EventRow) {
+	<div class="evs">
+		for _, r := range rows {
+			@eventRow(r)
+		}
+	</div>
+}
+
+templ eventRow(r EventRow) {
+	<div class="ev" data-type={ string(r.Type) }>
+		<span class="tm num" title={ FormatTime(r.CreatedAt) }>{ eventTime(r.CreatedAt) }</span>
+		<span class="ty">
+			<span class={ eventChipClass(r.Type) } title={ eventTypeLabel(r.Type) }>{ eventChipLabel(r.Type) }</span>
+			if r.PlaylistID != nil {
+				if r.PlaylistGone {
+					<span class="faint" title={ *r.PlaylistID }>gelöschte Playlist</span>
+				} else {
+					<a class="faint" href={ templ.URL(playlistLogURL(*r.PlaylistID)) }>{ r.Playlist }</a>
+				}
+			}
+		</span>
+		<div class="tx">
+			if r.VideoID != nil {
+				<a href={ templ.URL(watchURL(videoIDOf(*r.VideoID))) }><b>{ r.Text }</b></a>
+			} else {
+				<b>{ r.Text }</b>
+			}
+			if r.Account != "" || r.JobID != nil {
+				<span class="faint ev-src">
+					if r.JobID != nil {
+						· <a href={ templ.URL("/admin/jobs/" + *r.JobID + "#detail") }>Job</a>
+					}
+					if r.Account != "" {
+						· { r.Account }
+					}
+				</span>
+			}
+			if r.HasDetails() {
+				<details class="ev-det" data-keep={ string(r.ID) }>
+					<summary>Details</summary>
+					if len(r.Items) > 0 {
+						<ul class="ev-items">
+							for _, it := range r.Items {
+								<li><a href={ templ.URL(watchURL(videoIDOf(it.VideoID))) }>{ strOrDash(it.Title) }</a></li>
+							}
+						</ul>
+						if r.MoreItems() > 0 {
+							<p class="faint">… und { FormatInt(int64(r.MoreItems())) } weitere</p>
+						}
+					} else {
+						<pre>{ r.Details }</pre>
+					}
+				</details>
+			}
+		</div>
+	</div>
+}

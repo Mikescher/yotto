@@ -15,6 +15,7 @@ import (
 	"yotto/services/jobs"
 	"yotto/services/library"
 	"yotto/services/live"
+	"yotto/services/overview"
 	"yotto/services/playlists"
 	"yotto/services/settings"
 
@@ -32,6 +33,7 @@ type Application struct {
 	Auth      *auth.Service
 	Playlists *playlists.Service
 	Library   *library.Service
+	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
 	hmacSecret []byte
@@ -74,6 +76,8 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		DryRun: app.DryRun,
 	})
 	app.Library = library.New(database, ev, app.Jobs)
+	app.Overview = overview.New(database, app.Jobs, conf)
+	app.Overview.RegisterModule(app.Library.HealthModule())
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()
 	}
@@ -170,6 +174,7 @@ func (a *Application) StartBackground(ctx context.Context) error {
 	if err := a.Jobs.Start(ctx); err != nil {
 		return err
 	}
+	a.Overview.WarmUp(a.stopping)
 	return a.Library.EnqueueStartupScan(ctx)
 }
 

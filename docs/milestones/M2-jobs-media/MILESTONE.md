@@ -22,11 +22,11 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 - [x] Globaler Dry-Run-Schalter in den Einstellungen (wirkt ab M3 auf Order/Upload/SCN)
 
 ### Änderungslog & Übersicht
-- [ ] `services/events`: Event schreiben (Typ, Playlist, Video, Text, Details), Massen-Events pro Job zusammenfassen
-- [ ] Erste Event-Typen: neues Video gefunden, Video verschwunden, Preview/Thumbnail erzeugt, Transcode gecacht,
+- [x] `services/events`: Event schreiben (Typ, Playlist, Video, Text, Details), Massen-Events pro Job zusammenfassen
+- [x] Erste Event-Typen: neues Video gefunden, Video verschwunden, Preview/Thumbnail erzeugt, Transcode gecacht,
       Einstellung geändert, Job fehlgeschlagen
-- [ ] Verwaltung → Änderungslog: Filter nach Art, Playlist, Zeitraum; paginiert
-- [ ] Verwaltung → Übersicht (Einstieg der Verwaltung): Kennzahlen (Videos, Speicher, Jobs, Fehler 24 h, Preview-Abdeckung),
+- [x] Verwaltung → Änderungslog: Filter nach Art, Playlist, Zeitraum; paginiert
+- [x] Verwaltung → Übersicht (Einstieg der Verwaltung): Kennzahlen (Videos, Speicher, Jobs, Fehler 24 h, Preview-Abdeckung),
       Systeminfos (yotto/Commit, ffmpeg-, ffprobe-Version, DB-Größe, Plattenplatz `/app`, `/cache`, `/app/tmp`, Laufzeit),
       Probleme, letzte Änderungen; Gesundheitsmatrix Playlists × Module wächst mit den Modulen in M3–M7
 

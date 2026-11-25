@@ -1,55 +1,5 @@
 package views
 
-type AdminOverviewData struct {
-	Version       string
-	Commit        string
-	CommitTime    string
-	Branch        string
-	ConfNS        string
-	SchemaVersion int
-	DryRun        bool
-}
-
-templ AdminOverviewPage(d AdminOverviewData) {
-	@AdminLayout("Übersicht", "overview") {
-		<div class="lhead">
-			<h1>Übersicht</h1>
-			<div class="stats">
-				<span class="mono">yotto { d.Version } · { shortCommit() }</span>
-			</div>
-		</div>
-		<div class="cols2">
-			<div class="box">
-				<header>System</header>
-				<div class="bd">
-					<dl class="kv">
-						<dt>Version</dt>
-						<dd class="mono">{ d.Version }</dd>
-						<dt>Commit</dt>
-						<dd class="mono">{ d.Commit }</dd>
-						<dt>Commit-Zeit</dt>
-						<dd class="mono">{ d.CommitTime }</dd>
-						<dt>Branch</dt>
-						<dd class="mono">{ d.Branch }</dd>
-						<dt>Namespace</dt>
-						<dd class="mono">{ d.ConfNS }</dd>
-						<dt>DB-Schema</dt>
-						<dd class="num">{ d.SchemaVersion }</dd>
-						<dt>Dry-Run</dt>
-						<dd>
-							if d.DryRun {
-								<span class="chip warn">aktiv</span>
-							} else {
-								<span class="chip">aus</span>
-							}
-						</dd>
-					</dl>
-				</div>
-			</div>
-		</div>
-	}
-}
-
 templ AdminPlaceholderPage(it AdminNavItem) {
 	@AdminLayout(it.Label, it.Key) {
 		<div class="ph-page">

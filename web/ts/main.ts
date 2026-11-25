@@ -6,6 +6,7 @@ import { JobLog } from "./controllers/job-log";
 import { JobsPage } from "./controllers/jobs-page";
 import { JobsPill } from "./controllers/jobs-pill";
 import { Library } from "./controllers/library";
+import { LiveRegion } from "./controllers/live-region";
 import { Player } from "./controllers/player";
 import { PlaylistPicker } from "./controllers/playlist-picker";
 import { RowLink } from "./controllers/row-link";
@@ -27,6 +28,7 @@ register("auto-submit", AutoSubmit);
 register("jobs-pill", JobsPill);
 register("jobs-page", JobsPage);
 register("job-log", JobLog);
+register("live-region", LiveRegion);
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
 else start();

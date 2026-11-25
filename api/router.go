@@ -101,6 +101,7 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/delete").Handle(h.AdminPlaylistDelete)
 		admin.POST("/admin/playlists/:id/move").Handle(h.AdminPlaylistMove)
 		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
+		admin.GET("/admin/log").Handle(h.AdminLogPage)
 		admin.GET("/admin/jobs").Handle(h.AdminJobsPage)
 		admin.POST("/admin/jobs/start").Handle(h.AdminJobStart)
 		admin.GET("/admin/jobs/:id").Handle(h.AdminJobPage)

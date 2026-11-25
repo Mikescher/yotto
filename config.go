@@ -30,6 +30,11 @@ func (c Config) DBPath() string {
 	return filepath.Join(c.DataDir, "yotto.db")
 }
 
+// TmpDir holds partial downloads; on the same volume as DataDir in production (/app/tmp).
+func (c Config) TmpDir() string {
+	return filepath.Join(c.DataDir, "tmp")
+}
+
 func (c Config) JobLogDir() string {
 	return filepath.Join(c.DataDir, "logs", "jobs")
 }

@@ -125,7 +125,7 @@ func TestLoginFlow(t *testing.T) {
 
 	rec = c.get("/admin")
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, "DB-Schema") {
+	if rec.Code != http.StatusOK || !strings.Contains(body, "Datenbank") {
 		t.Fatalf("admin overview: %d", rec.Code)
 	}
 	if strings.Contains(body, "@@YOTTO_") {

@@ -1,0 +1,263 @@
+package views
+
+import "yotto/services/overview"
+
+templ AdminOverviewPage(d AdminOverviewData) {
+	@AdminLayout("Übersicht", "overview") {
+		<div class="ov-page" data-ctrl="live-region" data-props={ templ.JSONString(d.liveProps()) }>
+			<div class="lhead">
+				<h1>Übersicht</h1>
+				<div class="stats">
+					<span class="mono" title={ commitTooltip() }>yotto { versionLabel() } · { shortCommit() }</span>
+				</div>
+				<div class="act">
+					<form method="post" action="/admin/playlists/scan">
+						@CSRFField()
+						<button class="btn" type="submit">Alle scannen</button>
+					</form>
+				</div>
+			</div>
+			@OverviewMain(d)
+		</div>
+	}
+}
+
+// OverviewMain is the live part of the overview (fragment "main").
+templ OverviewMain(d AdminOverviewData) {
+	<div class="ov-main" data-live>
+		@overviewFigures(d.Figures)
+		<div class="cols2">
+			<div>
+				@problemsBox(d.Problems)
+				@healthMatrix(d.Matrix)
+			</div>
+			<div>
+				@systemBox(d)
+				<div class="box">
+					<header>
+						Letzte Änderungen
+						<div class="act"><a class="btn" href="/admin/log">Alle</a></div>
+					</header>
+					<div class="bd flush">
+						if len(d.Recent) == 0 {
+							<p class="ov-none muted">Noch keine Änderungen.</p>
+						} else {
+							@EventList(d.Recent)
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+templ overviewFigures(f overview.Figures) {
+	<div class="kpis">
+		<div class="kpi">
+			<div class="k">Videos</div>
+			<div class="v">{ FormatInt(f.Videos) }</div>
+			<div class="s">{ videosSub(f) }</div>
+		</div>
+		<div class="kpi">
+			<div class="k">Speicher</div>
+			<div class="v">{ FormatBytes(f.VideoSize) }</div>
+			<div class="s">Videos · Cache { FormatBytes(f.CacheSize) }</div>
+		</div>
+		<a class="kpi" href="/admin/jobs">
+			<div class="k">
+				if f.JobsRunning > 0 {
+					<span class="spin"></span>
+				}
+				Jobs
+			</div>
+			<div class="v">
+				{ FormatInt(f.JobsRunning) }
+				if f.JobsQueued > 0 {
+					<span class="vs">+{ FormatInt(f.JobsQueued) } wartend</span>
+				}
+			</div>
+			<div class="s">{ jobsSub(f) }</div>
+		</a>
+		<a class={ "kpi", templ.KV("bad", f.Failed24h > 0) } href="/admin/jobs?range=24h">
+			<div class="k">
+				if f.Failed24h > 0 {
+					<span class="dot bad"></span>
+				}
+				Fehler
+			</div>
+			<div class="v">{ FormatInt(f.Failed24h) }</div>
+			<div class="s">Jobs, letzte 24 h</div>
+		</a>
+		<div class="kpi">
+			<div class="k">Previews</div>
+			<div class="v">{ percent(f.PreviewFraction()) }</div>
+			<div class="s">{ previewSub(f) }</div>
+		</div>
+	</div>
+}
+
+templ healthMatrix(m overview.Matrix) {
+	<div class="box">
+		<header>
+			Gesundheit
+			<span class="chip">Playlists × Module</span>
+		</header>
+		<div class="bd flush">
+			if len(m.Rows) == 0 {
+				<p class="ov-none muted">Noch keine Playlists. <a href="/admin/playlists/new#detail">Playlist anlegen</a></p>
+			} else {
+				<div class="tbl-wrap">
+					<table class="tbl hm">
+						<thead>
+							<tr>
+								<th>Playlist</th>
+								for _, mod := range m.Modules {
+									<th>{ mod.Label }</th>
+								}
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range m.Rows {
+								<tr class={ templ.KV("off", !r.Playlist.Enabled) }>
+									<td class="hm-pl">
+										<a href={ templ.URL(playlistAdminURL(r.Playlist.ID)) }>{ r.Playlist.FullName() }</a>
+										if !r.Playlist.Enabled {
+											<span class="faint">· aus</span>
+										}
+									</td>
+									for _, c := range r.Cells {
+										<td>
+											@healthCell(c)
+										</td>
+									}
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+templ healthCell(c overview.Cell) {
+	if c.Href != "" {
+		<a class="hc" href={ templ.URL(c.Href) } title={ cellTitle(c) }>
+			@healthCellInner(c)
+		</a>
+	} else {
+		<span class="hc" title={ cellTitle(c) }>
+			@healthCellInner(c)
+		</span>
+	}
+}
+
+templ healthCellInner(c overview.Cell) {
+	if c.State == overview.CellRunning {
+		<span class="spin"></span>
+	} else {
+		<span class={ cellClass(c.State) }></span>
+	}
+	<span class="ct num">{ cellText(c) }</span>
+}
+
+templ problemsBox(ps []ProblemRow) {
+	<div class="box">
+		<header>
+			Probleme
+			if len(ps) > 0 {
+				<span class="chip bad">{ FormatInt(int64(len(ps))) }</span>
+			}
+		</header>
+		<div class="bd flush">
+			if len(ps) == 0 {
+				<p class="ov-none muted"><span class="dot ok"></span> Keine Probleme.</p>
+			} else {
+				<div class="evs">
+					for _, p := range ps {
+						<div class="ev">
+							<span class="tm num" title={ cellTitle(overview.Cell{At: p.At}) }>{ problemTime(p) }</span>
+							<span class="ty">
+								<span class={ problemChip(p.State) }>{ p.Kind }</span>
+								if p.Playlist != "" {
+									<span class="faint">{ p.Playlist }</span>
+								}
+							</span>
+							<div class="tx">
+								if p.Href != "" {
+									<a href={ templ.URL(p.Href) }><b>{ p.Title }</b></a>
+								} else {
+									<b>{ p.Title }</b>
+								}
+								if p.Detail != "" {
+									<br/>
+									<span class="faint">{ p.Detail }</span>
+								}
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</div>
+	</div>
+}
+
+templ systemBox(d AdminOverviewData) {
+	<div class="box">
+		<header>System</header>
+		<div class="bd">
+			<dl class="kv ov-kv">
+				<dt>yotto</dt>
+				<dd class="mono">
+					{ versionLabel() } · { shortCommit() }
+					if d.CommitTime != "" {
+						<span class="faint">· { d.CommitTime }</span>
+					}
+				</dd>
+				for _, t := range d.System.Tools {
+					<dt>{ t.Name }</dt>
+					<dd class="mono">
+						if t.Error != "" {
+							<span class="chip bad">{ t.Error }</span>
+						} else {
+							{ t.Version }
+						}
+					</dd>
+				}
+				<dt>Datenbank</dt>
+				<dd>
+					<span class="num">{ FormatBytes(d.System.DBSize) }</span>
+					<span class="faint">· Schema { FormatInt(int64(d.SchemaVersion)) } · </span>
+					<span class="mono faint ov-path">{ d.System.DBPath }</span>
+				</dd>
+				for _, disk := range d.System.Disks {
+					<dt title={ disk.Path }>{ disk.Label }</dt>
+					<dd>
+						if disk.Missing {
+							<span class="muted">fehlt</span>
+							<span class="mono faint ov-path">{ disk.Path }</span>
+						} else {
+							<div class="disk">
+								<div class="bar2"><i class={ diskBarClass(disk) } style={ diskBarWidth(disk) }></i></div>
+								<span class="num muted">{ diskText(disk) }</span>
+							</div>
+							<span class="mono faint ov-path">{ disk.Path }</span>
+						}
+					</dd>
+				}
+				<dt>Laufzeit</dt>
+				<dd class="num" title={ "seit " + FormatTime(d.System.Started) }>{ uptime(d.System.Started, d.Now) }</dd>
+				<dt>Namespace</dt>
+				<dd class="mono">{ d.ConfNS }</dd>
+				<dt>Dry-Run</dt>
+				<dd>
+					if d.DryRun {
+						<span class="chip warn">aktiv</span>
+					} else {
+						<span class="chip">aus</span>
+					}
+				</dd>
+			</dl>
+		</div>
+	</div>
+}
