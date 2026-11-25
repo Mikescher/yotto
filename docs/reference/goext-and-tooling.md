@@ -29,10 +29,15 @@
   Typ-Konverter (bool, time ↔ unix-millis, rfctime, `JsonObj`/`AutoJson[T]` ↔ TEXT, Enums), Pre/Post-Listener.
   **Keine Migrationen** → eigener Runner (`PRAGMA user_version` + eingebettete `.sql`).
 - **cmdext**: `cmdext.Runner("yt-dlp").Args(…).Timeout(…).ListenStdout(fn).ListenStderr(fn).Run()`.
-  Fallen: kein `context.Context`, kein Working-Dir, `.Env()` ersetzt das komplette Environment, Timeout killt nur
-  den Kindprozess, gesamte Ausgabe wird zusätzlich gepuffert, Zeilen nur an `\n` (→ `yt-dlp --newline`,
-  `ffmpeg -progress pipe:1 -nostats`). Für Video-Streaming (ffmpeg → HTTP) ungeeignet → eigener dünner os/exec-Wrapper
-  oder goext erweitern.
+  Für yotto erweitert (ab der nächsten goext-Version nach v0.0.647):
+  - `.Context(ctx)` – Abbruch killt den Prozess, Fehler matcht `ErrCanceled` und `ctx.Err()`, `CommandResult.CommandCanceled`
+  - `.Dir(path)` – Working-Dir
+  - `.InheritEnv()` – `os.Environ()` + Overrides (ohne: `.Env()` ersetzt weiterhin das ganze Environment)
+  - `.KillProcessGroup()` – unix: eigene Prozessgruppe, Timeout/Abbruch killt auch Enkel (yt-dlp → ffmpeg). Immer setzen.
+  - `.DisableOutputBuffering()` – `StdOut`/`StdErr` bleiben leer, Listener laufen weiter
+  - `.StdoutWriter(w)` – rohe Bytes nach `w` (z. B. HTTP-Response bei Live-Transcode); Schreibfehler killt den Prozess
+  - `.SplitOnCarriageReturn()` – Zeilen-Listener trennen auch an `\r` (Fortschrittsausgaben)
+  - `.Stdin(r)`
 - **bfcodegen**: Enums (`//@enum:type`), **CharsetIDs** (`//@csid:type [PRE]`, 24 Zeichen, für SQLite geeignet);
   `//@id:type` erzeugt Mongo-ObjectIDs (ungeeignet).
 - **exerr**: `exerr.New/Wrap(...).Str().Int().Build()`, eigene Typen via `exerr.NewType`, Listener.

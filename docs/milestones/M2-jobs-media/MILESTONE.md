@@ -4,51 +4,61 @@
 
 ## Ziel
 
-Ein persistentes, einsehbares Job-System und alle ffmpeg-Funktionen: Thumbnails, Hover-Previews, Timeline,
-Live-Transcode und Transcode-Cache. Der alte Cache wird übernommen statt neu erzeugt.
-Danach kann youtube-dl-viewer abgeschaltet werden.
+Ein persistentes, einsehbares Job-System mit Änderungslog und Admin-Übersicht, dazu alle ffmpeg-Funktionen: Thumbnails,
+Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wird übernommen statt neu erzeugt.
 
 ## Aufgaben
 
 ### Job-System (`services/jobs`)
-- [ ] Migration: `jobs`, `schedules`, `cache_entries`
+- [ ] Migration: `jobs`, `schedules`, `cache_entries`, `events`
 - [ ] Queue mit Worker-Pools je Typ (Parallelität aus `settings`), Dedupe über `key`, Prioritäten
       (Request-ausgelöst vor Cron)
-- [ ] Zustände: wartend, läuft, ok, fehler, abgebrochen; nach Neustart Aufräumen
-- [ ] Log je Job als Datei, Fortschritt gedrosselt in DB, Abbrechen über Context (Prozess-Gruppe killen)
+- [ ] Zustände: wartend, läuft, ok, fehler, abgebrochen; nach Neustart aufräumen
+- [ ] Log je Job als Datei, Fortschritt gedrosselt in DB, Abbrechen über Context (cmdext mit Prozessgruppen-Kill)
 - [ ] Scheduler mit Cron-Ausdrücken (z. B. robfig/cron-Parser); Scan aus M1 auf Job umstellen
-- [ ] Prozess-Runner für ffmpeg/ffprobe mit Context, Working-Dir, `-progress pipe:1` (siehe Frage zu goext/cmdext in PLAN §8)
 - [ ] SSE-Endpoint `/api/events` (Job-Änderungen), Jobs-Pill in der Top-Bar
 - [ ] Verwaltung → Jobs: Filter nach Typ/Zeitraum, Tabelle (Fragment, live), Log-Viewer mit Live-Tail,
       Abbrechen/Wiederholen, alte Jobs nach N Tagen löschen
+- [ ] Globaler Dry-Run-Schalter in den Einstellungen (wirkt ab M3 auf Order/Upload/SCN)
+
+### Änderungslog & Übersicht
+- [ ] `services/events`: Event schreiben (Typ, Playlist, Video, Text, Details), Massen-Events pro Job zusammenfassen
+- [ ] Erste Event-Typen: neues Video gefunden, Video verschwunden, Preview/Thumbnail erzeugt, Transcode gecacht,
+      Einstellung geändert, Job fehlgeschlagen
+- [ ] Verwaltung → Änderungslog: Filter nach Art, Playlist, Zeitraum; paginiert
+- [ ] Verwaltung → Übersicht (Einstieg der Verwaltung): Kennzahlen (Videos, Speicher, Jobs, Fehler 24 h, Preview-Abdeckung),
+      Systeminfos (yotto/Commit, ffmpeg-, ffprobe-Version, DB-Größe, Plattenplatz `/app`, `/cache`, `/app/tmp`, Laufzeit),
+      Probleme, letzte Änderungen; Gesundheitsmatrix Playlists × Module wächst mit den Modulen in M3–M7
 
 ### Medien (`services/media`)
-- [ ] ffprobe: Dauer, Codecs, Auflösung → `videos` (für "braucht Transcode?" und Seeking)
+- [ ] ffprobe: Dauer, Codecs, Auflösung → `videos` (für "Automatisch"-Modus und Seeking)
 - [ ] Thumbnails: s/m als WebP per ffmpeg aus Sidecar-Bild oder Frame bei ~10 %
 - [ ] Previews: 8–32 Frames (alte Formel) → ein JPEG-Sprite + Metadaten (Frames, Raster, Zeitstempel)
-- [ ] Hover-Preview im Grid (Mausposition wählt Frame + Scrub-Balken; mobil: horizontales Wischen auf dem Thumbnail)
-- [ ] Ansicht "Timeline" in der Bibliothek und Tab "Timeline" auf der Watch-Seite (Klick springt an die Stelle)
-- [ ] Live-Transcode: H.264/AAC fMP4 nach stdout → HTTP, Neustart mit `?t=` beim Seeken, Player-Steuerung mit
-      echter Gesamtdauer; Prozess endet bei Client-Abbruch
+- [ ] Hover-Preview: Frames per Timer abspielen (~400 ms je Frame, kurze Pause am Ende, Fortschrittsbalken), wie bisher
+- [ ] Ansicht "Timeline" in der Bibliothek (Frame-Streifen je Video, Klick springt an die Stelle) und Tab "Timeline" auf der Watch-Seite
+- [ ] Transcode-Profile in den Einstellungen: H.264/AAC fMP4 (Standard, `veryfast`, CRF 23, max. 720p), VP9/Opus WebM,
+      eigene ffmpeg-Argumente; Preset/CRF/Auflösung einstellbar
+- [ ] Live-Transcode nach stdout → HTTP, Neustart mit `?t=` beim Seeken, Player-Steuerung mit echter Gesamtdauer;
+      Prozess endet bei Client-Abbruch
 - [ ] Transcode-Cache: pro Playlist "vorab transcodieren", Größenlimit + LRU
-- [ ] Automatische Modusauswahl: Datei direkt, wenn der Browser den Codec kann, sonst Transcode
+- [ ] Modus "Automatisch": Datei direkt, wenn der Browser den Codec kann (`canPlayType` + Codec-Info aus ffprobe), sonst Transcode
 - [ ] Cron: fehlende Thumbnails → Previews → Transcodes, pro Playlist abschaltbar
 
 ### Cache-Verwaltung
 - [ ] Verwaltung → Cache: Kennzahlen + Tabelle pro Playlist **nur aus der DB** (Abdeckung, Größe, Fehler);
       Aktionen "Fehlende erzeugen", "Verwaiste löschen", "Index abgleichen"
-- [ ] Video-Detail (Tab "Datei"): Cache-Status je Art, "neu erzeugen"
+- [ ] Watch-Seite (Tab "Datei & Metadaten"): Cache-Status je Art, "neu erzeugen"
 
 ### Legacy-Cache-Migration
-- [ ] `yotto migrate-cache --legacy-runconf … --legacy-cache … [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
+- [ ] `cmd/scripts/migrate-cache --legacy-runconf … --legacy-cache … --db … [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
 - [ ] Hash-Berechnung mit echten Dateien aus `/media/youtube-dl-viewer-cache` gegenprüfen (Stichprobe)
-- [ ] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache
+- [ ] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache (verschieben, gleiche Platte)
 - [ ] Bericht: zugeordnet / ohne Video / fehlerhaft
 
 ## Akzeptanzkriterien
 
 - Hover-Preview braucht genau einen Bild-Request pro Video.
-- Die Cache-Seite lädt in < 200 ms, unabhängig von der Cache-Größe.
+- Übersicht und Cache-Seite laden in < 200 ms, unabhängig von der Cache-Größe.
 - Ein mkv mit H.264 startet im Transcode-Modus in < 3 s und lässt sich an beliebige Stellen spulen.
 - Die Migration auf einer Kopie des Produktiv-Caches ordnet ≥ 95 % der Dateien zu.
 - Jobs überleben einen Neustart nachvollziehbar (Historie bleibt, Laufende werden als abgebrochen markiert).

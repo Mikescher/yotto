@@ -1,6 +1,6 @@
-# M7 – Zugänge, Mobil & Betrieb
+# M8 – Zugänge, Mobil & Betrieb
 
-**Status:** offen · **Abhängigkeiten:** M1–M6 (kann teilweise vorgezogen werden)
+**Status:** offen · **Abhängigkeiten:** M1–M7 (kann teilweise vorgezogen werden)
 
 ## Ziel
 
@@ -16,18 +16,15 @@ Shell auf dem Server möglich.
 - [ ] Alle Bibliotheks-, Such- und Medien-Endpunkte respektieren die Einschränkung
 
 ### Mobil
-- [ ] Touch-Scrubbing auf Thumbnails, große Tap-Flächen, Player-Gesten (Doppeltipp ±10 s)
-- [ ] iOS: Auto-Transcode für nicht abspielbare Container/Codecs, `playsinline`
+- [ ] Touch: Tippen auf Thumbnail startet die Frame-Vorschau, große Tap-Flächen, Player-Gesten (Doppeltipp ±10 s)
+- [ ] iOS: "Automatisch" wählt Transcode für nicht abspielbare Container/Codecs, `playsinline`
 - [ ] PWA: Manifest, Icons, Standalone-Modus (kein Offline-Modus)
 - [ ] Lighthouse-Check der Bibliothek auf Mobilgeräten
 
 ### Betrieb
-- [ ] Verwaltung → System: Versionen (yotto, ffmpeg, yt-dlp, deno), DB-Größe, Speicherplatz `/app`, `/app/cache`, `/app/tmp`,
-      Laufzeit, Allgemeine Einstellungen (Seitentitel, Parallelität, Scan-Intervall)
-- [ ] Dashboard-Kachel "Gesundheit": je Playlist und Modul letzter Erfolg / überfällig / Fehler
+- [ ] Übersicht vervollständigen: alle Module in der Gesundheitsmatrix, Versionen (yotto, ffmpeg, yt-dlp, deno), Speicher
 - [ ] Nächtliches DB-Backup (`VACUUM INTO`) lokal + optional per WebDAV, Aufbewahrung N Tage
-- [ ] Log-Rotation für Job-Logs
-- [ ] Optional: zuletzt gesehen / Wiedergabeposition pro Account (Resume)
+- [ ] Log-Rotation für Job-Logs, Aufräumen alter Events (konfigurierbar)
 
 ## Akzeptanzkriterien
 

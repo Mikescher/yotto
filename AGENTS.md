@@ -25,11 +25,17 @@ background jobs, backed by SQLite.
 - IDs: bfcodegen CharsetIDs (`//@csid:type [PRE]`), not the ObjectID generator.
 - Errors: wrap with `exerr`; do not return bare errors from service code.
 - Notifications: `goext/scn` (not go-scn).
-- External processes (ffmpeg, ffprobe, yt-dlp, git): always with context/cancel, explicit working dir, inherited
-  environment. `goext/cmdext` replaces the whole env when `.Env()` is used and has no context.
-- Library folders are read-only. yotto never writes into them; generated files go to the cache dir.
+- External processes (ffmpeg, ffprobe, yt-dlp, git) via `goext/cmdext`, always with `.Context(ctx)`,
+  `.KillProcessGroup()`, `.InheritEnv()` and an explicit `.Dir()`. Plain `.Env()` without `.InheritEnv()` drops PATH/HOME.
+  Streams (live transcode) use `.StdoutWriter(w)` + `.DisableOutputBuffering()`.
+- Library folders are read-only. yotto never writes into them; generated files go to `/cache`. The only exception is
+  the thumbnail-export module, which writes to its explicitly configured target.
 - Functional configuration lives in the DB and is edited in the web UI. Env vars only for infrastructure
-  (`CONF_NS`, port, data/cache dirs, log level).
+  (`CONF_NS`, port, `/app` data dir, `/cache` dir, log level).
+- One-off tools (legacy imports, cache migration) are separate binaries in `cmd/scripts/<name>`, never subcommands of
+  the server binary.
+- Every user-visible change (download, deletion detected, title change, preview generated, config change, …) writes
+  an event via `services/events`; it shows up in the admin change log.
 
 ## Frontend
 
