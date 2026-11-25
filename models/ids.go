@@ -18,3 +18,7 @@ type EntityID interface {
 type AccountID string //@csid:type [ACC]
 
 type EventID string //@csid:type [EVT]
+
+type PlaylistID string //@csid:type [PLY]
+
+type VideoID string //@csid:type [VID]

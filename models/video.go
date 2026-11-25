@@ -1,0 +1,48 @@
+package models
+
+import (
+	"time"
+)
+
+type Video struct {
+	ID         VideoID    `db:"id"`
+	PlaylistID PlaylistID `db:"playlist_id"`
+	RelPath    string     `db:"rel_path"`
+	Size       int64      `db:"size"`
+	MTime      time.Time  `db:"mtime"`
+	ScanSig    string     `db:"scan_sig"`
+
+	Extractor   *string `db:"extractor"`
+	ExtractorID *string `db:"extractor_id"`
+	YoutubeID   *string `db:"youtube_id"`
+
+	Title        string   `db:"title"`
+	Description  *string  `db:"description"`
+	UploadDate   *string  `db:"upload_date"`
+	Duration     *float64 `db:"duration"`
+	Uploader     *string  `db:"uploader"`
+	UploaderURL  *string  `db:"uploader_url"`
+	WebpageURL   *string  `db:"webpage_url"`
+	ViewCount    *int64   `db:"view_count"`
+	LikeCount    *int64   `db:"like_count"`
+	DislikeCount *int64   `db:"dislike_count"`
+	Width        *int64   `db:"width"`
+	Height       *int64   `db:"height"`
+	FPS          *float64 `db:"fps"`
+	VCodec       *string  `db:"vcodec"`
+	ACodec       *string  `db:"acodec"`
+	Categories   *string  `db:"categories"`
+	Tags         *string  `db:"tags"`
+
+	InfoJSONPath *string `db:"info_json_path"`
+	InfoTOMLPath *string `db:"info_toml_path"`
+	DescPath     *string `db:"desc_path"`
+	ThumbPath    *string `db:"thumb_path"`
+	Subtitles    *string `db:"subtitles"`
+	InfoHash     *string `db:"info_hash"`
+	SidecarError *string `db:"sidecar_error"`
+
+	FirstSeenAt  time.Time  `db:"first_seen_at"`
+	UpdatedAt    time.Time  `db:"updated_at"`
+	MissingSince *time.Time `db:"missing_since"`
+}
