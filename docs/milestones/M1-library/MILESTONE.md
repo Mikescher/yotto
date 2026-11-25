@@ -1,6 +1,6 @@
 # M1 – Bibliothek & Wiedergabe
 
-**Status:** offen · **Abhängigkeiten:** M0
+**Status:** in Arbeit · **Abhängigkeiten:** M0
 
 ## Ziel
 
@@ -11,19 +11,19 @@ UI-Vorlage: `docs/prototype/yotto-ui.html`.
 ## Aufgaben
 
 ### Playlists
-- [ ] Migration: `playlists`, `playlist_library`, `videos`
-- [ ] Verwaltung → Playlists: Liste + Detailformular mit Modul-Abschnitten (nur Library aktiv, andere als "bald")
-- [ ] Gruppen (z. B. "Coldmirror", "AvA", "Playlists") und manuelle Reihenfolge
-- [ ] Library-Einstellungen: Ordner, Default-Ansicht, Default-Sortierung, Default-Wiedergabemodus, Titel aus Dateiname,
+- [x] Migration: `playlists`, `playlist_library`, `videos`
+- [x] Verwaltung → Playlists: Liste + Detailformular mit Modul-Abschnitten (nur Library aktiv, andere als "bald")
+- [x] Gruppen (z. B. "Coldmirror", "AvA", "Playlists") und manuelle Reihenfolge
+- [x] Library-Einstellungen: Ordner, Default-Ansicht, Default-Sortierung, Default-Wiedergabemodus, Titel aus Dateiname,
       Rekursionstiefe, Dateifilter
 
 ### Scanner (`services/library`)
-- [ ] Inkrementell: nur Dateien mit geänderter size/mtime neu parsen; verschwundene Dateien → `missing_since`
-- [ ] Video-Extensions wie bisher + `m4v`, `mov`; Teil-Downloads (`.part`, `.temp`, `.fNNN.<ext>`) ignorieren
-- [ ] Sidecars: `.info.json` (nur benötigte Felder in DB, Rohdatei bleibt auf Platte), `.info.toml` (überschreibt),
+- [x] Inkrementell: nur Dateien mit geänderter size/mtime neu parsen; verschwundene Dateien → `missing_since`
+- [x] Video-Extensions wie bisher + `m4v`, `mov`; Teil-Downloads (`.part`, `.temp`, `.fNNN.<ext>`) ignorieren
+- [x] Sidecars: `.info.json` (nur benötigte Felder in DB, Rohdatei bleibt auf Platte), `.info.toml` (überschreibt),
       `.description`, Thumbnail (`jpg/jpeg/webp/png`)
-- [ ] Titelregeln wie youtube-dl-viewer (siehe reference), Fehler in einer Sidecar-Datei betreffen nur dieses Video
-- [ ] Scan beim Start (im Hintergrund, UI sofort aus DB), periodisch und manuell; einfacher Goroutine-Trigger
+- [x] Titelregeln wie youtube-dl-viewer (siehe reference), Fehler in einer Sidecar-Datei betreffen nur dieses Video
+- [x] Scan beim Start (im Hintergrund, UI sofort aus DB), periodisch und manuell; einfacher Goroutine-Trigger
       (das Job-System kommt in M2)
 
 ### Bibliothek-UI
@@ -52,12 +52,12 @@ UI-Vorlage: `docs/prototype/yotto-ui.html`.
 - [ ] Tastatur: Leertaste, ←/→, F, Esc
 
 ### Legacy-Import
-- [ ] `cmd/scripts/import-runconf <datei>`: legt Playlists + Library-Modul an (name → Gruppe/Name an `/` getrennt,
+- [x] `cmd/scripts/import-runconf <datei>`: legt Playlists + Library-Modul an (name → Gruppe/Name an `/` getrennt,
       path, display, order, videomode, use_filename_as_title, width)
 
 ## Akzeptanzkriterien
 
-- Import der Produktiv-runconf erzeugt alle 23 Playlists mit passenden Einstellungen.
+- Import der Produktiv-runconf erzeugt alle 24 Playlists mit passenden Einstellungen.
 - Favorites (~945 Videos) lädt nach dem ersten Scan in < 300 ms Serverzeit (sichtbar im Footer); ein Rescan ohne
   Änderungen dauert Sekunden, nicht Minuten.
 - Anime/Kids zeigen die Titel aus `.info.toml`.
