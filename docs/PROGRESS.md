@@ -33,3 +33,8 @@ Paketplan:
 - Lokale Test-DB: `_run-data/app/yotto.db` (gitignored, Standard für make run). 11 DECISIONS-Einträge.
 - Übergangsregeln: order-* → Datum ↓ bis M3, transcode → auto und timeline → grid bis M2.
 
+### M1b – Bibliothek-UI · ad61795
+- Routen /p/<id>, /search, Top-Bar mit Playlist-Dropdown/Ansicht/Sortierung/Breite/Filter/Modus, 5 Ansichten, Chips, Prefs in localStorage, Filter in URL, /media/thumb, Mobil-Layout.
+- Geprüft im Browser (Light/Dark/390px), Server- und Client-Sortierung identisch über 945 Favorites; Favorites 30–37 ms, 128 KB gzip.
+- Offen für M1c: externe Modi, ⓘ, signierte URLs, Watch-Seite. 8 DECISIONS-Einträge (u. a. LIKE statt FTS5, "Neu" = 30 Tage).
+
