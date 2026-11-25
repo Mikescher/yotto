@@ -25,8 +25,8 @@ var videoExts = map[string]bool{
 // order matters: the first existing one is the thumbnail
 var thumbExts = []string{"jpg", "jpeg", "webp", "png"}
 
-// yt-dlp leftovers: format streams before merging (x.f616.mp4) and temp files (x.temp.mkv, x.part.mp4)
-var rexPartial = regexp.MustCompile(`(?i)\.(f\d+|temp|part)\.[a-z0-9]+$`)
+// yt-dlp leftovers: format streams before merging (x.f616.mp4, x.f251-drc.webm) and temp files (x.temp.mkv, x.part.mp4)
+var rexPartial = regexp.MustCompile(`(?i)\.(f\d+(-[a-z0-9]+)?|temp|part)\.[a-z0-9]+$`)
 
 // bump to force a re-parse of all videos when parsing rules change
 const scanSigVersion = "2"
@@ -43,8 +43,13 @@ type dirListing struct {
 	Files map[string]fileEntry
 }
 
-// listTree reads root and its subdirectories up to depth levels below it.
+// listTree reads root and its subdirectories up to depth levels below it. Symlinks are followed only while they
+// stay inside root: the media routes open files through os.Root and could not serve anything outside.
 func listTree(root string, depth int) ([]dirListing, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, exerr.Wrap(err, "failed to resolve library folder").WithType(yotto.ErrFilesystem).Str("path", root).Build()
+	}
 	var res []dirListing
 	var walk func(rel string, depth int) error
 	walk = func(rel string, depth int) error {
@@ -65,9 +70,16 @@ func listTree(root string, depth int) ([]dirListing, error) {
 				continue // vanished between ReadDir and Lstat
 			}
 			if fi.Mode()&os.ModeSymlink != 0 {
-				fi, err = os.Stat(filepath.Join(abs, name))
+				target, err := filepath.EvalSymlinks(filepath.Join(abs, name))
 				if err != nil {
 					continue // dangling link
+				}
+				if rel, err := filepath.Rel(realRoot, target); err != nil || !filepath.IsLocal(rel) {
+					continue
+				}
+				fi, err = os.Stat(target)
+				if err != nil {
+					continue
 				}
 			}
 			switch {

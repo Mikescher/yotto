@@ -76,6 +76,9 @@ func (s *Service) Scan(ctx context.Context, pid models.PlaylistID, progress Prog
 
 	start := time.Now()
 	res, scanErr := s.scanLibrary(ctx, *pl, *lib, progress)
+	if exerr.IsType(scanErr, yotto.ErrEntityNotFound) {
+		return nil, scanErr
+	}
 
 	var errText *string
 	if scanErr != nil {
@@ -144,6 +147,15 @@ func (s *Service) setState(pid models.PlaylistID, st ScanState) {
 	}
 }
 
+// finishRunning clears the running state, unless the playlist was queued again while it was scanned.
+func (s *Service) finishRunning(pid models.PlaylistID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state[pid] == ScanStateRunning {
+		delete(s.state, pid)
+	}
+}
+
 // Start runs the background worker: a full scan right away, then every scan interval (setting).
 func (s *Service) Start(ctx context.Context) {
 	ctx, s.cancel = context.WithCancel(ctx)
@@ -174,7 +186,7 @@ func (s *Service) worker(ctx context.Context) {
 		case pid := <-s.queue:
 			s.setState(pid, ScanStateRunning)
 			res, err := s.Scan(ctx, pid, nil)
-			s.setState(pid, ScanStateIdle)
+			s.finishRunning(pid)
 			if err != nil {
 				if ctx.Err() == nil {
 					log.Warn().Err(err).Str("playlist", string(pid)).Msg("Library scan failed")

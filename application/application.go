@@ -28,6 +28,9 @@ type Application struct {
 	MediaURLs *auth.MediaSigner
 
 	hmacSecret []byte
+
+	stopping    context.Context
+	beginStopFn context.CancelFunc
 }
 
 // New creates the data directories, opens and migrates the database and wires the services.
@@ -45,16 +48,21 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 
 	ev := events.New(database)
 
+	stopping, beginStop := context.WithCancel(context.Background())
+
 	app := &Application{
-		Conf:      conf,
-		DB:        database,
-		Events:    ev,
-		Auth:      auth.New(database, ev),
-		Playlists: playlists.New(database, ev),
-		Library:   library.New(database, ev),
+		stopping:    stopping,
+		beginStopFn: beginStop,
+		Conf:        conf,
+		DB:          database,
+		Events:      ev,
+		Auth:        auth.New(database, ev),
+		Playlists:   playlists.New(database, ev),
+		Library:     library.New(database, ev),
 	}
 
 	if err := app.initSettings(ctx); err != nil {
+		beginStop()
 		_ = database.Close()
 		return nil, err
 	}
@@ -105,7 +113,18 @@ func (a *Application) StartBackground(ctx context.Context) {
 	a.Library.Start(ctx)
 }
 
+// Stopping is cancelled once the server starts shutting down; open media streams end on it.
+func (a *Application) Stopping() context.Context {
+	return a.stopping
+}
+
+// BeginStop cancels Stopping; call it before shutting down the HTTP server.
+func (a *Application) BeginStop() {
+	a.beginStopFn()
+}
+
 func (a *Application) Stop() error {
+	a.beginStopFn()
 	a.Library.Stop()
 	return a.DB.Close()
 }

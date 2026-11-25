@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/langext"
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 )
 
 type Router struct {
@@ -26,6 +28,7 @@ type Router struct {
 	mw      *middleware.Middleware
 
 	address    string
+	port       string
 	httpServer *http.Server
 }
 
@@ -138,7 +141,7 @@ func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 
 // ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.
 func (r *Router) ListenAndServe() (chan error, error) {
-	errChan, httpServer, err := r.engine.ListenAndServeHTTP(r.address, nil)
+	errChan, httpServer, err := r.engine.ListenAndServeHTTP(r.address, func(port string) { r.port = port })
 	if err != nil {
 		return nil, exerr.Wrap(err, "failed to start http server").Str("address", r.address).Build()
 	}
@@ -146,14 +149,29 @@ func (r *Router) ListenAndServe() (chan error, error) {
 	return errChan, nil
 }
 
+// Port is the bound TCP port once ListenAndServe succeeded.
+func (r *Router) Port() string {
+	return r.port
+}
+
+// Stop waits for running requests until ctx ends and then closes the connections that are still open.
+// Call app.BeginStop first, so media streams end right away instead of running into the deadline.
 func (r *Router) Stop(ctx context.Context) error {
 	if r.httpServer == nil {
 		return nil
 	}
-	if err := r.httpServer.Shutdown(ctx); err != nil {
-		return exerr.Wrap(err, "failed to stop http server").Build()
+	err := r.httpServer.Shutdown(ctx)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if cerr := r.httpServer.Close(); cerr != nil {
+		return exerr.Wrap(cerr, "failed to close http server").Build()
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		log.Warn().Msg("HTTP shutdown timed out, closed remaining connections")
+		return nil
+	}
+	return exerr.Wrap(err, "failed to stop http server").Build()
 }
 
 func (r *Router) Engine() *ginext.GinWrapper {

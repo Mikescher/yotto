@@ -2,6 +2,7 @@ package library
 
 import (
 	"hash/fnv"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -64,6 +65,11 @@ func RandomKey(seed string, id models.VideoID) uint32 {
 	return h.Sum32()
 }
 
+// DurationSeconds rounds a duration to whole seconds; the client sorts and filters by this value (data-du).
+func DurationSeconds(d float64) int {
+	return int(math.Round(d))
+}
+
 // SortVideos sorts in place; mode must be normalised with ListSort. Missing values sort last.
 func SortVideos(vids []models.VideoListItem, mode models.LibrarySort, seed string) {
 	coll := collate.New(language.German, collate.IgnoreCase, collate.Numeric)
@@ -121,8 +127,8 @@ func SortVideos(vids []models.VideoListItem, mode models.LibrarySort, seed strin
 				return 1
 			case b.Duration == nil:
 				return -1
-			case int(*a.Duration) != int(*b.Duration):
-				return int(*b.Duration) - int(*a.Duration)
+			case DurationSeconds(*a.Duration) != DurationSeconds(*b.Duration):
+				return DurationSeconds(*b.Duration) - DurationSeconds(*a.Duration)
 			}
 			return byTitle(a, b)
 		}

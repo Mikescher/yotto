@@ -163,3 +163,17 @@ func (d *Database) ListDescriptionHeads(ctx context.Context, pid models.Playlist
 	}
 	return r, nil
 }
+
+// ClaimPlaylistLibrary is the first statement of a scan's write transaction: it takes SQLite's write lock, so the
+// playlist cannot be deleted until the transaction ends, and reports whether its library module still exists.
+func ClaimPlaylistLibrary(ctx context.Context, q sq.Queryable, pid models.PlaylistID) (bool, error) {
+	res, err := q.Exec(ctx, "UPDATE playlist_library SET updated_at = updated_at WHERE playlist_id = :pid", sq.PP{"pid": pid})
+	if err != nil {
+		return false, dbErr(err, "failed to lock playlist library")
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, dbErr(err, "failed to lock playlist library")
+	}
+	return n > 0, nil
+}

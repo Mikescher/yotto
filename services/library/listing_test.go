@@ -46,6 +46,20 @@ func TestSortVideos(t *testing.T) {
 	}
 }
 
+func TestSortDurationRoundsLikeClient(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	// 59.6 and 60.4 are both 60 s on the cards (data-du), so the title decides
+	vids := []models.VideoListItem{
+		{ID: "VID1", Title: "b", RelPath: "b.mkv", Duration: f(60.4)},
+		{ID: "VID2", Title: "a", RelPath: "a.mkv", Duration: f(59.6)},
+		{ID: "VID3", Title: "c", RelPath: "c.mkv", Duration: f(60.5)},
+	}
+	SortVideos(vids, models.LibrarySortDuration, "")
+	if got := string(vids[0].ID + vids[1].ID + vids[2].ID); got != "VID3VID2VID1" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func TestRandomKeyIsFNV1a(t *testing.T) {
 	// the client (web/ts/controllers/library.ts) hashes the same way
 	if got := RandomKey("a", ""); got != 0xe40c292c {

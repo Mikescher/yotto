@@ -240,7 +240,7 @@ func videoCardAttrs(v models.VideoListItem, now time.Time) templ.Attributes {
 		a["data-d"] = *v.UploadDate
 	}
 	if v.Duration != nil {
-		a["data-du"] = strconv.Itoa(int(*v.Duration + 0.5))
+		a["data-du"] = strconv.Itoa(library.DurationSeconds(*v.Duration))
 	}
 	if library.IsNew(v, now) {
 		a["data-n"] = "1"

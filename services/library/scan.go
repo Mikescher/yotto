@@ -162,6 +162,11 @@ func (s *Service) scanLibrary(ctx context.Context, pl models.Playlist, lib model
 	}
 
 	err = s.db.Tx(ctx, func(q sq.Queryable) error {
+		if ok, err := db.ClaimPlaylistLibrary(ctx, q, pl.ID); err != nil {
+			return err
+		} else if !ok {
+			return exerr.New(yotto.ErrEntityNotFound, "playlist was deleted during the scan").Str("playlist", string(pl.ID)).Build()
+		}
 		for _, ch := range changes {
 			if ch.isNew {
 				if err := db.InsertVideo(ctx, q, ch.video); err != nil {

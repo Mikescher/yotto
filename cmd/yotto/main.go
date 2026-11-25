@@ -53,6 +53,9 @@ func main() {
 	}
 }
 
+// shutdownGrace bounds how long a stop waits for running requests; Docker kills after 10 s.
+const shutdownGrace = 5 * time.Second
+
 func serve(conf yotto.Config) error {
 	log.Info().
 		Str("namespace", conf.Namespace).
@@ -97,7 +100,9 @@ func serve(conf yotto.Config) error {
 		log.Info().Str("signal", sig.String()).Msg("Stopping")
 	}
 
-	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	app.BeginStop()
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 
 	if err := router.Stop(stopCtx); err != nil {

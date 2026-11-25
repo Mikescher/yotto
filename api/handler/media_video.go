@@ -83,7 +83,7 @@ func (h Handler) MediaDownload(pctx ginext.PreContext) ginext.HTTPResponse {
 
 func (h Handler) serveVideo(pctx ginext.PreContext, attachment bool) ginext.HTTPResponse {
 	var u idURI
-	ctx, _, errResp := pctx.URI(&u).Start()
+	ctx, g, errResp := pctx.URI(&u).Start()
 	if errResp != nil {
 		return *errResp
 	}
@@ -104,7 +104,7 @@ func (h Handler) serveVideo(pctx ginext.PreContext, attachment bool) ginext.HTTP
 	}
 
 	name := path.Base(vf.RelPath)
-	resp := ginext.Seekable(name, videoContentType(vf.RelPath), f).
+	resp := ginext.Seekable(name, videoContentType(vf.RelPath), stopStream(h.app.Stopping(), g, f)).
 		WithHeader("Cache-Control", "private, no-transform").
 		WithHeader("X-Content-Type-Options", "nosniff")
 	if len(vf.ScanSig) >= 16 {

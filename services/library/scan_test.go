@@ -6,12 +6,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"yotto"
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
 
 type fixture struct {
@@ -274,7 +278,7 @@ func TestScanIgnoresPartialDownloadsAndKnowsExtensions(t *testing.T) {
 	f := newFixture(t)
 	for _, n := range []string{
 		"a.mkv", "b.MP4", "c.m4v", "d.mov", "e.webm", "f.avi", "g.flv", "h.wmv", "i.mpg", "j.mpeg",
-		"part.f616.mp4", "part.f251.webm", "part.mp4.part", "part.temp.mkv", "part.part.mp4", "part.mkv.ytdl",
+		"part.f616.mp4", "part.f251.webm", "part.f251-drc.webm", "part.mp4.part", "part.temp.mkv", "part.part.mp4", "part.mkv.ytdl",
 		"notes.txt", "x.info.json", ".hidden.mkv", "img.jpg",
 	} {
 		f.write(n, "v")
@@ -441,5 +445,72 @@ func TestScanErrorTextKeepsCause(t *testing.T) {
 	}
 	if lib.LastScanError == nil || !strings.Contains(*lib.LastScanError, "no such file") {
 		t.Fatalf("scan error: %v", deref(lib.LastScanError))
+	}
+}
+
+func TestScanFollowsSymlinksOnlyInsideRoot(t *testing.T) {
+	f := newFixture(t)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "out.mkv"), []byte("v"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.write("real/in.mkv", "v")
+	for name, target := range map[string]string{
+		"out.mkv":     filepath.Join(outside, "out.mkv"),
+		"outdir":      outside,
+		"in-link.mkv": filepath.Join(f.root, "real", "in.mkv"),
+	} {
+		if err := os.Symlink(target, filepath.Join(f.root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.setLib(func(l *models.PlaylistLibrary) { l.RecursionDepth = 2 })
+	f.scan()
+	vs := f.videos()
+	if len(vs) != 2 {
+		t.Fatalf("videos: %v", vs)
+	}
+	for _, p := range []string{"real/in.mkv", "in-link.mkv"} {
+		if _, ok := vs[p]; !ok {
+			t.Errorf("%s not found", p)
+		}
+	}
+}
+
+func TestScanOfDeletedPlaylist(t *testing.T) {
+	f := newFixture(t)
+	f.write("one.mkv", "v")
+	f.write("two.mkv", "v")
+	var once sync.Once
+	_, err := f.svc.Scan(context.Background(), f.pl.ID, func(int, int) {
+		once.Do(func() {
+			if err := f.db.DeletePlaylist(context.Background(), f.pl.ID); err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	if !exerr.IsType(err, yotto.ErrEntityNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+	if n, err := f.db.ListVideos(context.Background(), f.pl.ID); err != nil || len(n) != 0 {
+		t.Fatalf("videos of deleted playlist: %v %v", n, err)
+	}
+	if evs := f.events(); len(evs) != 0 {
+		t.Errorf("events for a deleted playlist: %+v", evs)
+	}
+}
+
+func TestTriggerWhileRunningStaysQueued(t *testing.T) {
+	f := newFixture(t)
+	f.svc.setState(f.pl.ID, ScanStateRunning)
+	f.svc.Trigger(f.pl.ID)
+	f.svc.finishRunning(f.pl.ID)
+	if st := f.svc.State(f.pl.ID); st != ScanStateQueued {
+		t.Fatalf("state after re-trigger: %q", st)
+	}
+	f.svc.setState(f.pl.ID, ScanStateRunning)
+	f.svc.finishRunning(f.pl.ID)
+	if st := f.svc.State(f.pl.ID); st != ScanStateIdle {
+		t.Fatalf("state after scan: %q", st)
 	}
 }
