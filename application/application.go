@@ -11,6 +11,8 @@ import (
 	"yotto/models"
 	"yotto/services/auth"
 	"yotto/services/events"
+	"yotto/services/library"
+	"yotto/services/playlists"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -18,9 +20,11 @@ import (
 type Application struct {
 	Conf yotto.Config
 
-	DB     *db.Database
-	Events *events.Service
-	Auth   *auth.Service
+	DB        *db.Database
+	Events    *events.Service
+	Auth      *auth.Service
+	Playlists *playlists.Service
+	Library   *library.Service
 
 	hmacSecret []byte
 }
@@ -41,10 +45,12 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	ev := events.New(database)
 
 	app := &Application{
-		Conf:   conf,
-		DB:     database,
-		Events: ev,
-		Auth:   auth.New(database, ev),
+		Conf:      conf,
+		DB:        database,
+		Events:    ev,
+		Auth:      auth.New(database, ev),
+		Playlists: playlists.New(database, ev),
+		Library:   library.New(database, ev),
 	}
 
 	if err := app.initSettings(ctx); err != nil {
@@ -69,6 +75,10 @@ func (a *Application) initSettings(ctx context.Context) error {
 		return err
 	}
 
+	if _, err := a.DB.InitSetting(ctx, models.SettingLibraryScanInterval, "360"); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -88,7 +98,13 @@ func (a *Application) DryRun(ctx context.Context) (bool, error) {
 	return v == "true", nil
 }
 
+// StartBackground starts the background work: library scans now and periodically.
+func (a *Application) StartBackground(ctx context.Context) {
+	a.Library.Start(ctx)
+}
+
 func (a *Application) Stop() error {
+	a.Library.Stop()
 	return a.DB.Close()
 }
 

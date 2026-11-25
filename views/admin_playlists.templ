@@ -1,0 +1,271 @@
+package views
+
+import (
+	"strconv"
+
+	"yotto/models"
+)
+
+templ AdminPlaylistsPage(d AdminPlaylistsData) {
+	@AdminLayout("Playlists", "playlists") {
+		<div class="lhead">
+			<h1>Playlists</h1>
+			<div class="stats">
+				<span>{ strconv.Itoa(len(d.Rows)) } Playlists</span>
+			</div>
+			<div class="act">
+				<form method="post" action="/admin/playlists/scan">
+					@CSRFField()
+					<button class="btn" type="submit" title="Alle Bibliotheksordner jetzt scannen">
+						@iconRefresh()
+						<span>Alle scannen</span>
+					</button>
+				</form>
+				<a class="btn pri" href="/admin/playlists/new">
+					@iconPlus()
+					<span>Playlist</span>
+				</a>
+			</div>
+		</div>
+		if d.Flash != "" {
+			<div class={ "note", templ.KV("bad", d.FlashBad) } role="status">{ d.Flash }</div>
+		}
+		if len(d.Rows) == 0 {
+			<div class="box">
+				<div class="empty">
+					<b>Noch keine Playlists</b>
+					<p>Lege eine Playlist an oder importiere die alte Konfiguration mit <span class="mono">import-runconf</span>.</p>
+				</div>
+			</div>
+		} else {
+			@playlistTable(d.Rows)
+		}
+		if d.Selected != nil {
+			@playlistDetail(*d.Selected, d.Groups)
+		}
+	}
+}
+
+templ playlistTable(rows []PlaylistRow) {
+	<div class="tbl-wrap pl-list">
+		<table class="tbl click">
+			<thead>
+				<tr>
+					<th class="ord"><span class="sr-only">Reihenfolge</span></th>
+					<th>Name</th>
+					<th class="hide-m">Module</th>
+					<th class="r">Videos</th>
+					<th class="r hide-m">Größe</th>
+					<th>Scan</th>
+				</tr>
+			</thead>
+			<tbody>
+				for i, r := range rows {
+					<tr class={ templ.KV("sel", r.Selected), templ.KV("off", !r.Enabled) } data-ctrl="row-link" data-href={ "/admin/playlists/" + string(r.ID) }>
+						<td class="ord">
+							@moveButton(r.ID, "up", i == 0)
+							@moveButton(r.ID, "down", i == len(rows)-1)
+						</td>
+						<td>
+							<a href={ templ.URL("/admin/playlists/" + string(r.ID)) }>
+								if r.Group != "" {
+									<span class="faint">{ r.Group } /</span>
+								}
+								<b>{ r.Name }</b>
+							</a>
+							if !r.Enabled {
+								<span class="chip">deaktiviert</span>
+							}
+						</td>
+						<td class="hide-m">
+							if r.Library != nil && r.Library.Enabled {
+								<span class="chip acc">Bibliothek</span>
+							} else {
+								<span class="faint">–</span>
+							}
+						</td>
+						<td class="r num">
+							{ FormatInt(r.VideoCount) }
+							if r.MissingCount > 0 {
+								<span class="chip warn" title="Dateien verschwunden">−{ FormatInt(r.MissingCount) }</span>
+							}
+						</td>
+						<td class="r num hide-m">
+							if r.TotalSize > 0 {
+								{ FormatBytes(r.TotalSize) }
+							}
+						</td>
+						<td>
+							@scanStatusCell(r.Library, r.ScanState)
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ moveButton(id models.PlaylistID, dir string, disabled bool) {
+	<form method="post" action={ templ.URL("/admin/playlists/" + string(id) + "/move") }>
+		@CSRFField()
+		<input type="hidden" name="dir" value={ dir }/>
+		<button class="mv" type="submit" disabled?={ disabled } aria-label={ moveLabel(dir) } title={ moveLabel(dir) }>
+			if dir == "up" {
+				@iconArrowUp()
+			} else {
+				@iconArrowDown()
+			}
+		</button>
+	</form>
+}
+
+templ scanStatusCell(lib *models.PlaylistLibrary, state string) {
+	{{ dot, text := scanStatus(lib, state) }}
+	<span class="scan-st" title={ scanTooltip(lib) }>
+		if dot == "" {
+			<span class="spin"></span>
+		} else {
+			<span class={ "dot", dot }></span>
+		}
+		<span class="muted num">{ text }</span>
+	</span>
+}
+
+templ playlistDetail(f PlaylistForm, groups []string) {
+	<div class="box pl-detail" id="detail">
+		<header>
+			<span>{ f.Title() }</span>
+			if !f.IsNew() {
+				<span class="chip mono hide-m">{ string(f.ID) }</span>
+			}
+			<div class="act">
+				if !f.IsNew() {
+					<button class="btn" type="submit" form="pl-scan" title="Bibliotheksordner jetzt scannen" disabled?={ !f.Library.Enabled }>
+						@iconRefresh()
+						<span>Jetzt scannen</span>
+					</button>
+					<button class="btn danger" type="submit" form="pl-delete">Löschen</button>
+				}
+				<button class="btn pri" type="submit" form="pl-form">Speichern</button>
+			</div>
+		</header>
+		if f.Error != "" {
+			<div class="bd">
+				<div class="note bad" role="alert">{ f.Error }</div>
+			</div>
+		}
+		if !f.IsNew() {
+			<form id="pl-scan" method="post" action={ templ.URL(f.Action() + "/scan") }>
+				@CSRFField()
+			</form>
+			<form id="pl-delete" method="post" action={ templ.URL(f.Action() + "/delete") } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
+				@CSRFField()
+			</form>
+		}
+		<form id="pl-form" method="post" action={ templ.URL(f.Action()) }>
+			@CSRFField()
+			<div class="bd">
+				<div class="form">
+					<label for="f-name">Anzeigename</label>
+					<input id="f-name" name="name" type="text" value={ f.Name } required autocomplete="off"/>
+					<label for="f-group">Gruppe</label>
+					<input id="f-group" name="group" type="text" value={ f.Group } placeholder="z. B. Coldmirror" list="f-groups" autocomplete="off"/>
+					<datalist id="f-groups">
+						for _, g := range groups {
+							<option value={ g }></option>
+						}
+					</datalist>
+					<label for="f-yt">YouTube-Playlist</label>
+					<input id="f-yt" name="youtube_playlist" type="text" value={ f.YoutubePlaylistID } placeholder="Playlist-ID oder Link" autocomplete="off"/>
+					<div class="hint">Für API-Sync und Downloads (ab M5); Links mit <span class="mono">list=</span> werden auf die ID gekürzt.</div>
+					<label for="f-enabled">Aktiv</label>
+					<div><input id="f-enabled" class="sw" type="checkbox" name="enabled" value="1" checked?={ f.Enabled }/></div>
+				</div>
+			</div>
+			<div class="mod">
+				<div class="mh">
+					<input class="sw" type="checkbox" name="lib_enabled" value="1" checked?={ f.Library.Enabled } aria-label="Bibliothek aktiv" id="f-lib"/>
+					<label for="f-lib"><b>Bibliothek</b></label>
+					<span class="muted">Videos aus einem Ordner anzeigen und abspielen</span>
+					if !f.IsNew() {
+						<span class="mh-r">
+							@scanStatusCell(&f.Library, f.ScanState)
+						</span>
+					}
+				</div>
+				<div class="mb">
+					<div class="form">
+						<label for="f-path">Ordner</label>
+						<input id="f-path" name="lib_path" type="text" value={ f.Library.Path } placeholder="/data/Youtube/…" class="mono" autocomplete="off"/>
+						@pathHint(f)
+						<label for="f-view">Standard-Ansicht</label>
+						@enumSelect("f-view", "lib_view", viewOptions(), string(f.Library.DefaultView))
+						<label for="f-sort">Standard-Sortierung</label>
+						@enumSelect("f-sort", "lib_sort", sortOptions(), string(f.Library.DefaultSort))
+						<label for="f-width">Standard-Breite</label>
+						@enumSelect("f-width", "lib_width", widthOptions(), string(f.Library.DefaultWidth))
+						<label for="f-mode">Standard-Wiedergabe</label>
+						@enumSelect("f-mode", "lib_mode", playModeOptions(), string(f.Library.DefaultPlayMode))
+						<label for="f-tff">Titel aus Dateiname</label>
+						<div><input id="f-tff" class="sw" type="checkbox" name="lib_title_from_filename" value="1" checked?={ f.Library.TitleFromFilename }/></div>
+						<label for="f-rec">Rekursionstiefe</label>
+						<input id="f-rec" name="lib_recursion" type="number" min="0" max="10" value={ strconv.Itoa(f.Library.RecursionDepth) } class="narrow"/>
+						<div class="hint">0 = nur der Ordner selbst, 1 = auch direkte Unterordner, …</div>
+						<label for="f-filter">Dateifilter</label>
+						<input id="f-filter" name="lib_filter" type="text" value={ f.Library.FileFilter } class="mono narrow" autocomplete="off"/>
+						<div class="hint">Muster für Video-Dateinamen mit <span class="mono">*</span> und <span class="mono">?</span>, z. B. <span class="mono">*.mkv</span></div>
+						<label>Vorab erzeugen</label>
+						<div class="sw-row">
+							<label><input class="sw" type="checkbox" name="lib_pregen_thumbs" value="1" checked?={ f.Library.PregenThumbs }/> Thumbnails</label>
+							<label><input class="sw" type="checkbox" name="lib_pregen_previews" value="1" checked?={ f.Library.PregenPreviews }/> Previews</label>
+							<label><input class="sw" type="checkbox" name="lib_pregen_transcodes" value="1" checked?={ f.Library.PregenTranscodes }/> Transcodes</label>
+						</div>
+						<div class="hint">Wirkt ab M2 (Job-System).</div>
+					</div>
+				</div>
+			</div>
+			for _, m := range laterModules {
+				<div class="mod soon">
+					<div class="mh">
+						<input class="sw" type="checkbox" disabled aria-label={ m.Name }/>
+						<b>{ m.Name }</b>
+						<span class="muted">{ m.Desc }</span>
+						<span class="chip">bald · { m.Milestone }</span>
+					</div>
+				</div>
+			}
+		</form>
+	</div>
+}
+
+templ pathHint(f PlaylistForm) {
+	switch f.PathState {
+		case "ok":
+			<div class="hint">
+				<span class="ok-text">Ordner vorhanden</span>
+				if !f.IsNew() {
+					· { FormatInt(f.VideoCount) } Videos · { FormatBytes(f.TotalSize) }
+					if f.MissingCount > 0 {
+						· <span class="warn-text">{ FormatInt(f.MissingCount) } verschwunden</span>
+					}
+					if f.SidecarErrors > 0 {
+						· <span class="err-text">{ FormatInt(f.SidecarErrors) } mit fehlerhaften Metadaten</span>
+					}
+				}
+			</div>
+		case "missing":
+			<div class="hint err-text">Ordner nicht gefunden</div>
+		case "notdir":
+			<div class="hint err-text">Pfad ist kein Ordner</div>
+		default:
+			<div class="hint">Absoluter Pfad im Container; wird nur gelesen.</div>
+	}
+}
+
+templ enumSelect(id string, name string, opts []selectOption, value string) {
+	<select id={ id } name={ name }>
+		for _, o := range opts {
+			<option value={ o.Value } selected?={ o.Value == value }>{ o.Label }</option>
+		}
+	</select>
+}

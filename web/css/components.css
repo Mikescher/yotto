@@ -146,3 +146,20 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .toast button:hover { opacity: 1; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* checkbox styled as switch; inside forms, where .sw buttons cannot submit a value */
+input.sw { appearance: none; -webkit-appearance: none; margin: 0; vertical-align: middle; }
+input.sw:checked { background: var(--ok); }
+input.sw:checked::after { left: 14px; }
+input.sw:disabled { opacity: .45; cursor: default; }
+input.sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sw-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.sw-row > label { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-size: 12.5px; cursor: pointer; }
+.form input.narrow { max-width: 160px; }
+.ok-text { color: var(--ok); }
+.warn-text { color: var(--warn); }
+@media (max-width: 600px) {
+  .form { grid-template-columns: minmax(0, 1fr); gap: 3px 0; }
+  .form > label { margin-top: 5px; }
+  .form .hint, .form .actions { grid-column: 1; margin-top: 0; }
+}

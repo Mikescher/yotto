@@ -71,3 +71,7 @@ func (d *Database) ListVideos(ctx context.Context, pid models.PlaylistID) ([]mod
 	}
 	return r, nil
 }
+
+func (d *Database) CountVideoSidecarErrors(ctx context.Context, pid models.PlaylistID) (int64, error) {
+	return d.queryInt(ctx, "SELECT COUNT(*) FROM videos WHERE playlist_id = :pid AND sidecar_error IS NOT NULL AND missing_since IS NULL", sq.PP{"pid": pid})
+}

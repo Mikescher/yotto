@@ -85,6 +85,8 @@ func serve(conf yotto.Config) error {
 		return err
 	}
 
+	app.StartBackground(ctx)
+
 	sigstop := make(chan os.Signal, 1)
 	signal.Notify(sigstop, os.Interrupt, syscall.SIGTERM)
 

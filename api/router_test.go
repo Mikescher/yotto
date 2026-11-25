@@ -55,6 +55,12 @@ func (c *client) post(path string, form url.Values, header map[string]string) *h
 
 func setup(t *testing.T) (*client, string) {
 	t.Helper()
+	c, pw, _ := setupApp(t)
+	return c, pw
+}
+
+func setupApp(t *testing.T) (*client, string, *application.Application) {
+	t.Helper()
 	conf := yotto.Config{
 		Namespace: "test",
 		Host:      "127.0.0.1",
@@ -73,7 +79,7 @@ func setup(t *testing.T) (*client, string) {
 		t.Fatal(err)
 	}
 
-	return &client{t: t, r: NewRouter(app), cookies: map[string]*http.Cookie{}}, pw
+	return &client{t: t, r: NewRouter(app), cookies: map[string]*http.Cookie{}}, pw, app
 }
 
 var rexCSRF = regexp.MustCompile(`name="_csrf" value="([^"]+)"`)

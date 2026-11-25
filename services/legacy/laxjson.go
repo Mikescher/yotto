@@ -49,12 +49,12 @@ func (p *laxParser) value() (any, error) {
 	if p.i >= len(p.s) {
 		return nil, p.err("unexpected end")
 	}
-	switch c := p.s[p.i]; {
-	case c == '{':
+	switch c := p.s[p.i]; c {
+	case '{':
 		return p.object()
-	case c == '[':
+	case '[':
 		return p.array()
-	case c == '"' || c == '\'':
+	case '"', '\'':
 		return p.str()
 	default:
 		w := p.word()

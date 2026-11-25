@@ -1,0 +1,116 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"yotto/models"
+)
+
+func playlistForm(csrf string, name string, path string) url.Values {
+	return url.Values{
+		"_csrf": {csrf}, "name": {name}, "group": {"Grp"}, "enabled": {"1"},
+		"lib_enabled": {"1"}, "lib_path": {path}, "lib_view": {"detailed"}, "lib_sort": {"title"},
+		"lib_width": {"wide"}, "lib_mode": {"file"}, "lib_recursion": {"1"}, "lib_filter": {"*"},
+		"lib_pregen_thumbs": {"1"},
+	}
+}
+
+func TestAdminPlaylists(t *testing.T) {
+	c, pw, app := setupApp(t)
+	login(t, c, pw)
+	ctx := context.Background()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.mkv"), []byte("v"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	page := c.get("/admin/playlists/new")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `id="pl-form"`) {
+		t.Fatalf("new page: %d", page.Code)
+	}
+	csrf := rexCSRF.FindStringSubmatch(page.Body.String())[1]
+
+	rec := c.post("/admin/playlists", playlistForm(csrf, "", dir), nil)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Name fehlt") {
+		t.Fatalf("validation: %d", rec.Code)
+	}
+
+	rec = c.post("/admin/playlists", playlistForm(csrf, "Fav", dir), nil)
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/playlists/PLY") {
+		t.Fatalf("create: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	loc := rec.Header().Get("Location")
+	id := models.PlaylistID(strings.TrimPrefix(strings.Split(loc, "?")[0], "/admin/playlists/"))
+
+	lib, err := app.DB.GetPlaylistLibrary(ctx, id)
+	if err != nil || lib == nil {
+		t.Fatalf("library: %v %v", lib, err)
+	}
+	if lib.Path != dir || lib.DefaultView != models.LibraryViewDetailed || lib.RecursionDepth != 1 || !lib.PregenThumbs || lib.PregenPreviews {
+		t.Fatalf("stored library: %+v", lib)
+	}
+
+	if _, err := app.Library.Scan(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	body := c.get(loc).Body.String()
+	for _, want := range []string{"Playlist angelegt", `value="Fav"`, `value="Grp"`, "Ordner vorhanden", `<option value="detailed" selected`, "bald · M6"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("detail page lacks %q", want)
+		}
+	}
+
+	form := playlistForm(csrf, "Favorites", dir)
+	if rec := c.post("/admin/playlists/"+string(id), form, nil); rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "msg=saved") {
+		t.Fatalf("update: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := c.post("/admin/playlists/"+string(id), form, nil); !strings.Contains(rec.Header().Get("Location"), "msg=unchanged") {
+		t.Fatalf("no-op update: %q", rec.Header().Get("Location"))
+	}
+
+	if rec := c.post("/admin/playlists/"+string(id)+"/scan", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("scan: %d", rec.Code)
+	}
+	if st := app.Library.State(id); st != "queued" {
+		t.Fatalf("scan state: %q", st)
+	}
+
+	list := c.get("/admin/playlists").Body.String()
+	if !strings.Contains(list, "Favorites") || !strings.Contains(list, "Scan geplant") {
+		t.Errorf("list page lacks playlist or scan state")
+	}
+
+	if rec := c.get("/admin/playlists/PLYdoesnotexist"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown playlist: %d", rec.Code)
+	}
+
+	if rec := c.post("/admin/playlists/"+string(id)+"/delete", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if p, _ := app.DB.GetPlaylist(ctx, id); p != nil {
+		t.Fatal("playlist not deleted")
+	}
+
+	evs, _ := app.DB.ListRecentEvents(ctx, 100)
+	seen := map[models.EventType]bool{}
+	for _, e := range evs {
+		seen[e.Type] = true
+		if e.Type == models.EventPlaylistCreated && (e.AccountID == nil || e.CreatedAt.After(time.Now())) {
+			t.Errorf("created event without actor: %+v", e)
+		}
+	}
+	for _, typ := range []models.EventType{models.EventPlaylistCreated, models.EventPlaylistUpdated, models.EventPlaylistDeleted, models.EventVideoFound} {
+		if !seen[typ] {
+			t.Errorf("missing event %s", typ)
+		}
+	}
+}

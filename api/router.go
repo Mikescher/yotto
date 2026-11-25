@@ -85,6 +85,15 @@ func (r *Router) init() {
 
 		admin := html.Use(mw.RequireAdmin())
 		admin.GET("/admin").Handle(h.AdminOverviewPage)
+		admin.GET("/admin/playlists").Handle(h.AdminPlaylistsPage)
+		admin.POST("/admin/playlists").Handle(h.AdminPlaylistCreate)
+		admin.GET("/admin/playlists/new").Handle(h.AdminPlaylistNewPage)
+		admin.POST("/admin/playlists/scan").Handle(h.AdminPlaylistsScanAll)
+		admin.GET("/admin/playlists/:id").Handle(h.AdminPlaylistPage)
+		admin.POST("/admin/playlists/:id").Handle(h.AdminPlaylistUpdate)
+		admin.POST("/admin/playlists/:id/delete").Handle(h.AdminPlaylistDelete)
+		admin.POST("/admin/playlists/:id/move").Handle(h.AdminPlaylistMove)
+		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
 		for _, it := range views.AdminNav {
 			if it.Milestone != "" {
 				admin.GET(it.Href).Handle(h.AdminPlaceholderPage(it))
