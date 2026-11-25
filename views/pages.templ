@@ -1,0 +1,47 @@
+package views
+
+templ LibraryPage() {
+	@Layout("Bibliothek") {
+		<p class="muted">Noch keine Playlists vorhanden.</p>
+	}
+}
+
+type AdminOverviewData struct {
+	Version       string
+	Commit        string
+	CommitTime    string
+	Branch        string
+	ConfNS        string
+	SchemaVersion int
+	DryRun        bool
+}
+
+templ AdminOverviewPage(d AdminOverviewData) {
+	@Layout("Übersicht") {
+		<h2>Übersicht</h2>
+		<table class="kv">
+			<tr><th>Version</th><td class="mono">{ d.Version }</td></tr>
+			<tr><th>Commit</th><td class="mono">{ d.Commit }</td></tr>
+			<tr><th>Commit-Zeit</th><td class="mono">{ d.CommitTime }</td></tr>
+			<tr><th>Branch</th><td class="mono">{ d.Branch }</td></tr>
+			<tr><th>Namespace</th><td class="mono">{ d.ConfNS }</td></tr>
+			<tr><th>DB-Schema</th><td class="mono">{ d.SchemaVersion }</td></tr>
+			<tr>
+				<th>Dry-Run</th>
+				<td>
+					if d.DryRun {
+						aktiv
+					} else {
+						aus
+					}
+				</td>
+			</tr>
+		</table>
+	}
+}
+
+templ NotFoundPage() {
+	@Layout("Nicht gefunden") {
+		<p>Seite nicht gefunden.</p>
+	}
+}

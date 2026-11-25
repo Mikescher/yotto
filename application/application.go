@@ -1,0 +1,99 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"os"
+
+	"yotto"
+	"yotto/db"
+	"yotto/models"
+	"yotto/services/auth"
+	"yotto/services/events"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+)
+
+type Application struct {
+	Conf yotto.Config
+
+	DB     *db.Database
+	Events *events.Service
+	Auth   *auth.Service
+
+	hmacSecret []byte
+}
+
+// New creates the data directories, opens and migrates the database and wires the services.
+func New(ctx context.Context, conf yotto.Config) (*Application, error) {
+	for _, dir := range []string{conf.DataDir, conf.CacheDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, exerr.Wrap(err, "failed to create directory").WithType(yotto.ErrFilesystem).Str("dir", dir).Build()
+		}
+	}
+
+	database, err := db.Open(ctx, conf.DBPath())
+	if err != nil {
+		return nil, err
+	}
+
+	ev := events.New(database)
+
+	app := &Application{
+		Conf:   conf,
+		DB:     database,
+		Events: ev,
+		Auth:   auth.New(database, ev),
+	}
+
+	if err := app.initSettings(ctx); err != nil {
+		_ = database.Close()
+		return nil, err
+	}
+
+	return app, nil
+}
+
+func (a *Application) initSettings(ctx context.Context) error {
+	secret, err := a.DB.InitSetting(ctx, models.SettingHMACSecret, randomSecret())
+	if err != nil {
+		return err
+	}
+	a.hmacSecret, err = base64.RawStdEncoding.DecodeString(secret)
+	if err != nil || len(a.hmacSecret) < 32 {
+		return exerr.New(yotto.ErrConfig, "invalid hmac secret in settings").Build()
+	}
+
+	if _, err := a.DB.InitSetting(ctx, models.SettingDryRun, "false"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// HMACSecret signs media URLs (later milestones).
+func (a *Application) HMACSecret() []byte {
+	return a.hmacSecret
+}
+
+func (a *Application) DryRun(ctx context.Context) (bool, error) {
+	if a.Conf.ForceDryRun {
+		return true, nil
+	}
+	v, _, err := a.DB.GetSetting(ctx, models.SettingDryRun)
+	if err != nil {
+		return false, err
+	}
+	return v == "true", nil
+}
+
+func (a *Application) Stop() error {
+	return a.DB.Close()
+}
+
+func randomSecret() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawStdEncoding.EncodeToString(b)
+}

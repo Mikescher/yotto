@@ -61,7 +61,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `settings` | Key/Value (Seitentitel, Parallelität, Transcode-Profil, Dry-Run, HMAC-Secret, …) |
 | `accounts` | name, password (**Klartext**, gewollt), role (admin/viewer), all_playlists, created/last_login |
 | `account_playlists` | Einschränkung pro Account |
-| `sessions` | token, account, expires, user_agent |
+| `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
 | `connections` | type, name, config (JSON), last_test_result |
 | `ytdlp_presets` | name, args (Text), description |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
@@ -207,7 +207,8 @@ Der nächste Library-Scan findet die Datei dann als normales Sidecar.
 - Login nur mit Passwort, ohne Benutzernamen. Passwörter müssen eindeutig sein, das Passwort bestimmt den Account.
 - Rollen: `admin` (alles), `viewer` (nur Bibliothek, optional auf Playlists beschränkt).
   Optional "Bibliothek ohne Login" (anonymer Viewer mit konfigurierbaren Playlists).
-- Session-Cookie (HttpOnly, SameSite=Lax), CSRF-Token für mutierende Requests, Login-Rate-Limit.
+- Session-Cookie (HttpOnly, SameSite=Lax), CSRF-Token für mutierende Requests (Double-Submit-Cookie `yotto_csrf` +
+  Formularfeld `_csrf` bzw. Header `X-CSRF-Token`, fremde `Origin` abgelehnt), Login-Rate-Limit (je IP und global).
 
 ## 4. Frontend-Architektur
 

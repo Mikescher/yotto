@@ -1,0 +1,44 @@
+package views
+
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang="de">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+			<meta name="csrf-token" content={ csrfToken(ctx) }/>
+			<title>{ pageTitle(title) }</title>
+			<link rel="icon" type="image/svg+xml" href={ asset("favicon.svg") }/>
+			<link rel="stylesheet" href={ asset("app.css") }/>
+			<script src={ asset("app.js") } defer></script>
+		</head>
+		<body>
+			<header class="top">
+				<a class="logo" href="/">yotto</a>
+				<span class="spacer"></span>
+				if acc := currentAccount(ctx); acc != nil {
+					if acc.IsAdmin() {
+						<a href="/admin">Verwaltung</a>
+					}
+					<form method="post" action="/logout">
+						@CSRFField()
+						<button class="btn" type="submit">Abmelden</button>
+					</form>
+				}
+			</header>
+			<main>
+				{ children... }
+			</main>
+			<footer class="site">
+				<span class="footer-context"></span>
+				<span class="footer-timing mono" title={ "DB-Abfragen: " + PlaceholderDBCount + ", gesamt: " + PlaceholderTotalTime }>
+					DB { PlaceholderDBTime } · Render { PlaceholderRenderTime } · { shortCommit() }
+				</span>
+			</footer>
+		</body>
+	</html>
+}
+
+templ CSRFField() {
+	<input type="hidden" name="_csrf" value={ csrfToken(ctx) }/>
+}

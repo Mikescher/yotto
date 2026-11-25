@@ -1,0 +1,129 @@
+package api
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"yotto/api/handler"
+	"yotto/api/middleware"
+	"yotto/application"
+	"yotto/webassets"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
+	"git.blackforestbytes.com/BlackForestBytes/goext/langext"
+)
+
+type Router struct {
+	engine  *ginext.GinWrapper
+	app     *application.Application
+	handler handler.Handler
+	mw      *middleware.Middleware
+
+	address    string
+	httpServer *http.Server
+}
+
+func NewRouter(app *application.Application) *Router {
+	r := &Router{
+		engine: ginext.NewEngine(ginext.Options{
+			AllowCors:       langext.PFalse,
+			GinDebug:        new(app.Conf.GinDebug),
+			SuppressGinLogs: langext.PTrue,
+			BufferBody:      langext.PFalse,
+			Timeout:         new(120 * time.Second),
+			DebugTrimHandlerPrefixes: []string{
+				"api.(*Router).init.",
+				"middleware.(*Middleware).",
+				"handler.Handler.",
+			},
+		}),
+		app:     app,
+		handler: handler.New(app),
+		mw:      middleware.New(app),
+		address: net.JoinHostPort(app.Conf.Host, strconv.Itoa(app.Conf.Port)),
+	}
+
+	r.init()
+
+	return r
+}
+
+func (r *Router) init() {
+	h := r.handler
+	mw := r.mw
+
+	root := r.engine.Routes().Use(mw.Recovery(), mw.Log(), mw.Timing())
+
+	// ==== /static: hashed bundles and static files ====
+	{
+		static := root.Use(mw.Gzip())
+		static.GET("/static/*sub").Handle(webassets.Handle)
+	}
+
+	withSession := root.Use(mw.Gzip(), mw.Session(), mw.CSRF())
+
+	// ==== / : server-rendered HTML ====
+	{
+		html := withSession
+
+		html.GET("/login").Handle(h.LoginPage)
+		html.POST("/login").Handle(h.LoginSubmit)
+		html.POST("/logout").Handle(h.Logout)
+
+		user := html.Use(mw.RequireLogin())
+		user.GET("/").Handle(h.LibraryPage)
+
+		admin := html.Use(mw.RequireAdmin())
+		admin.GET("/admin").Handle(h.AdminOverviewPage)
+	}
+
+	// ==== /api : JSON ====
+	{
+		root.Use(mw.Gzip()).GET("/api/health").Handle(h.Health)
+
+		api := withSession.Use(mw.RequireLogin()).Group("/api")
+		r.initAPI(api)
+	}
+
+	// ==== /media : streams and images, never gzipped (range requests) ====
+	{
+		media := root.Use(mw.Session(), mw.RequireLogin()).Group("/media")
+		r.initMedia(media)
+	}
+
+	r.engine.NoRoute(h.NotFound)
+}
+
+// initAPI registers the session-authenticated JSON endpoints of later milestones.
+func (r *Router) initAPI(_ *ginext.GinRoutesWrapper) {}
+
+// initMedia registers the media routes (thumbnails, previews, raw and transcoded streams) once they exist.
+func (r *Router) initMedia(_ *ginext.GinRoutesWrapper) {}
+
+// ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.
+func (r *Router) ListenAndServe() (chan error, error) {
+	errChan, httpServer, err := r.engine.ListenAndServeHTTP(r.address, nil)
+	if err != nil {
+		return nil, exerr.Wrap(err, "failed to start http server").Str("address", r.address).Build()
+	}
+	r.httpServer = httpServer
+	return errChan, nil
+}
+
+func (r *Router) Stop(ctx context.Context) error {
+	if r.httpServer == nil {
+		return nil
+	}
+	if err := r.httpServer.Shutdown(ctx); err != nil {
+		return exerr.Wrap(err, "failed to stop http server").Build()
+	}
+	return nil
+}
+
+func (r *Router) Engine() *ginext.GinWrapper {
+	return r.engine
+}

@@ -1,0 +1,16 @@
+package views
+
+templ LoginPage(errMsg string, next string) {
+	@Layout("Anmelden") {
+		<form class="login" method="post" action="/login">
+			<h1>Anmelden</h1>
+			@CSRFField()
+			<input type="hidden" name="next" value={ next }/>
+			<input class="input" type="password" name="password" placeholder="Passwort" autocomplete="current-password" autofocus required/>
+			if errMsg != "" {
+				<div class="error">{ errMsg }</div>
+			}
+			<button class="btn primary" type="submit">Anmelden</button>
+		</form>
+	}
+}
