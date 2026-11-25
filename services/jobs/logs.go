@@ -65,10 +65,13 @@ func (s *Service) ReadLog(id models.JobID, offset int64, max int) (LogChunk, err
 			offset += int64(i + 1)
 		}
 	}
-	// a line still being written stays for the next read
+	// a line still being written stays for the next read, unless it alone fills the chunk (the reader would never advance)
 	end := bytes.LastIndexByte(buf, '\n')
 	if end < 0 {
-		return LogChunk{Next: offset, Skipped: skipped}, nil
+		if int64(len(buf)) < int64(max) || offset+int64(len(buf)) >= size {
+			return LogChunk{Next: offset, Skipped: skipped}, nil
+		}
+		end = len(buf) - 1
 	}
 	buf = buf[:end+1]
 	return LogChunk{Text: string(buf), Next: offset + int64(len(buf)), Skipped: skipped}, nil

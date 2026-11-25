@@ -39,6 +39,7 @@
 .jobs-list { margin-bottom: 10px; }
 .jobs-tbl td.jt { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jobs-tbl td.jp { width: 1%; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.jobs-tbl td.num { white-space: nowrap; }
 .jobs-tbl td form { margin: 0; display: inline; }
 .jobs-tbl td .btn { height: 22px; padding: 0 8px; }
 .jobs-tbl td a { color: inherit; }

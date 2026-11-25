@@ -548,6 +548,9 @@ func (s *Service) startJob(j models.Job, te *typeEntry, p *pool) {
 	rj := &runningJob{job: j, cancel: cancel}
 
 	s.mu.Lock()
+	if s.stopped {
+		rj.reason = reasonShutdown
+	}
 	s.running[j.ID] = rj
 	s.mu.Unlock()
 

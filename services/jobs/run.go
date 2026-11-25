@@ -23,6 +23,8 @@ import (
 // a job log stops growing at this size (ffmpeg progress output can be endless)
 const defaultLogLimit = 20 << 20
 
+const logOwnReserve = 64 << 10
+
 const (
 	progressDBInterval   = 2 * time.Second
 	progressLiveInterval = 500 * time.Millisecond
@@ -133,7 +135,8 @@ func (r *Run) close() {
 func (r *Run) writeLine(level byte, msg string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.file == nil || r.truncated {
+	// past the limit only the job's own lines are kept (e.g. the final status), bounded by logOwnReserve
+	if r.file == nil || (r.truncated && (level == LevelOutput || level == LevelCommand || r.size >= r.svc.logLimit+logOwnReserve)) {
 		return
 	}
 	ts := time.Now().Format(LogTimeFormat)
@@ -147,7 +150,7 @@ func (r *Run) writeLine(level byte, msg string) {
 		b.WriteByte('\n')
 	}
 	out := b.String()
-	if r.size+int64(len(out)) > r.svc.logLimit {
+	if !r.truncated && r.size+int64(len(out)) > r.svc.logLimit {
 		out = ts + " W Log gekürzt: maximale Größe erreicht\n"
 		r.truncated = true
 	}

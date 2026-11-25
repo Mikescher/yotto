@@ -520,3 +520,59 @@ func TestRunEventsFlushedWhenJobEnds(t *testing.T) {
 		t.Fatalf("summary: %+v", evs)
 	}
 }
+
+func TestReadLogAdvancesOverLongLine(t *testing.T) {
+	h := newHarness(t, "", 1)
+	id := models.NewJobID()
+	long := strings.Repeat("x", 300)
+	if err := os.WriteFile(h.svc.LogPath(id), []byte(long+"\nnext\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	off := int64(0)
+	for i := 0; i < 10 && !strings.Contains(text, "next"); i++ {
+		c, err := h.svc.ReadLog(id, off, 128)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Next == off {
+			t.Fatalf("reader stuck at %d", off)
+		}
+		text += c.Text
+		off = c.Next
+	}
+	if text != long+"\nnext\n" {
+		t.Fatalf("log read as %q", text)
+	}
+
+	// a line still being written at the end of the file waits for its newline
+	if err := os.WriteFile(h.svc.LogPath(id), []byte("done\npart"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.svc.ReadLog(id, 0, 128)
+	if err != nil || c.Text != "done\n" || c.Next != 5 {
+		t.Fatalf("chunk = %+v, %v", c, err)
+	}
+}
+
+func TestLogLimitKeepsFinalStatus(t *testing.T) {
+	h := newHarness(t, "", 1)
+	h.svc.logLimit = 2000
+	h.runFn = func(ctx context.Context, r *Run, p testParams) error {
+		for i := 0; i < 200; i++ {
+			r.LogOutput("ffmpeg output line " + strconv.Itoa(i))
+		}
+		return errors.New("boom")
+	}
+	h.start()
+	j := h.enqueue("a", "", models.JobTriggerManual)
+	h.waitState(j.ID, models.JobStateFailed)
+	raw, err := os.ReadFile(h.svc.LogPath(j.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	if !strings.Contains(s, "Log gekürzt") || strings.Contains(s, "line 199") || !strings.Contains(s, "Fehlgeschlagen nach") {
+		t.Fatalf("log:\n%s", s)
+	}
+}
