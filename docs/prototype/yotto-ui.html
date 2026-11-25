@@ -1,0 +1,697 @@
+<title>YoTto UI Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: app shell — sticky 44px top bar, 220px playlist rail, dense content area. Admin = same shell, rail switches to admin nav. */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #e9ebef;
+  --line: #d6d9e0;
+  --fg: #16181d;
+  --fg-2: #5a606c;
+  --fg-3: #8a909c;
+  --brand: #e3241b;
+  --brand-fg: #ffffff;
+  --accent: #2a62d4;
+  --ok: #1f8a4c;
+  --warn: #b7791f;
+  --bad: #c8322b;
+  --thumb-bg: #1c1f26;
+  --shadow: 0 1px 2px rgba(20, 24, 35, .08);
+  --f-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r: 4px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111317; --surface: #191c22; --surface-2: #22262e; --line: #2d323c;
+    --fg: #e6e8ec; --fg-2: #a1a7b3; --fg-3: #6f7683;
+    --brand: #f0352b; --accent: #6f9bff; --ok: #46c27a; --warn: #e2a64a; --bad: #ff6a5f;
+    --thumb-bg: #0a0b0e; --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111317; --surface: #191c22; --surface-2: #22262e; --line: #2d323c;
+  --fg: #e6e8ec; --fg-2: #a1a7b3; --fg-3: #6f7683;
+  --brand: #f0352b; --accent: #6f9bff; --ok: #46c27a; --warn: #e2a64a; --bad: #ff6a5f;
+  --thumb-bg: #0a0b0e; --shadow: none; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.35 var(--f-ui); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--surface); }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mono { font-family: var(--f-mono); font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--fg-2); }
+.faint { color: var(--fg-3); }
+
+/* ---------- top bar ---------- */
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  display: flex; align-items: center; gap: 8px; height: 44px;
+  padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.logo { display: flex; align-items: center; gap: 5px; color: var(--fg); font-weight: 700; font-size: 17px; letter-spacing: -.6px; flex: none; }
+.logo svg { width: 30px; height: 21px; display: block; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none;
+  border: 1px solid transparent; border-radius: var(--r); background: none; cursor: pointer; color: var(--fg-2);
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--fg); }
+.icon-btn.on { background: var(--surface-2); color: var(--fg); border-color: var(--line); }
+.icon-btn svg { width: 17px; height: 17px; }
+.search { flex: 1 1 auto; min-width: 0; max-width: 420px; position: relative; }
+.search input {
+  width: 100%; height: 30px; padding: 0 8px 0 28px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--bg);
+}
+.search svg { position: absolute; left: 8px; top: 8px; width: 14px; height: 14px; color: var(--fg-3); }
+.spacer { flex: 1 1 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; flex: none; }
+.seg button { border: 0; background: none; padding: 0 8px; height: 28px; cursor: pointer; color: var(--fg-2); white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--surface-2); color: var(--fg); font-weight: 600; }
+.seg button svg { width: 15px; height: 15px; vertical-align: -3px; }
+.jobs-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; flex: none;
+  border: 1px solid var(--line); border-radius: 13px; color: var(--fg-2); background: var(--bg); cursor: pointer; font-size: 12px;
+}
+.spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* ---------- shell ---------- */
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100% - 44px); }
+.rail {
+  border-right: 1px solid var(--line); background: var(--surface); padding: 6px 0 20px;
+  position: sticky; top: calc(44px + env(safe-area-inset-top, 0px)); height: calc(100vh - 44px - env(safe-area-inset-top, 0px)); overflow-y: auto;
+}
+.rail h6 { margin: 10px 10px 3px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); }
+.rail a {
+  display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 10px; color: var(--fg); min-width: 0;
+  border-left: 2px solid transparent;
+}
+.rail a.sub { padding-left: 22px; }
+.rail a:hover { background: var(--surface-2); }
+.rail a.on { background: var(--surface-2); border-left-color: var(--brand); font-weight: 600; }
+.rail a .n { margin-left: auto; color: var(--fg-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rail a .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rail .grp { padding: 3px 10px; color: var(--fg-2); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--fg-3); }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+.main { min-width: 0; padding-block: 8px 40px; padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+.scrim { display: none; }
+
+/* ---------- list header ---------- */
+.lhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.lhead h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -.2px; }
+.lhead .stats { color: var(--fg-2); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+.lhead .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+select.sel { height: 28px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 500; background: var(--surface-2); color: var(--fg-2); white-space: nowrap; }
+.chip.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+.chip.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.chip.acc { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.filters { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.filters button { height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); cursor: pointer; font-size: 12px; color: var(--fg-2); }
+.filters button.on { border-color: var(--fg-2); color: var(--fg); font-weight: 600; }
+
+/* ---------- video grid ---------- */
+.grid { display: grid; gap: 10px 8px; grid-template-columns: repeat(auto-fill, minmax(var(--cw, 210px), 1fr)); }
+.grid.w-s { --cw: 160px; } .grid.w-l { --cw: 280px; }
+.card { min-width: 0; cursor: pointer; }
+.thumb { position: relative; aspect-ratio: 16/9; max-width: 100%; border-radius: var(--r); overflow: hidden; background: var(--thumb-bg); }
+.thumb .img { position: absolute; inset: 0; }
+.thumb .dur { position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.78); color: #fff; font: 500 11px/16px var(--f-mono); }
+.thumb .flag { position: absolute; left: 3px; top: 3px; }
+.thumb .flag .chip { background: rgba(0,0,0,.78); color: #fff; }
+.thumb .flag .chip.bad { background: #c8322b; }
+.thumb .flag .chip.warn { background: #9a6412; }
+.thumb .flag .chip.ok { background: #1f7a45; }
+.thumb .scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.25); opacity: 0; }
+.thumb .scrub i { display: block; height: 100%; width: 0; background: var(--brand); }
+.thumb .fr { position: absolute; left: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.7); color: #fff; font: 11px/16px var(--f-mono); opacity: 0; }
+.card:hover .scrub, .card:hover .fr { opacity: 1; }
+.card .ttl { margin-top: 4px; font-weight: 600; font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .meta { color: var(--fg-2); font-size: 11.5px; display: flex; gap: 6px; flex-wrap: wrap; margin-top: 1px; }
+.card.gone .ttl { color: var(--fg-2); }
+.card.missing .thumb { background: repeating-linear-gradient(45deg, var(--surface-2) 0 8px, var(--bg) 8px 16px); outline: 1px dashed var(--line); outline-offset: -1px; }
+
+/* detailed list */
+.rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.row { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 10px; padding: 6px; border-bottom: 1px solid var(--line); cursor: pointer; align-items: start; }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--surface-2); }
+.row .ttl { font-weight: 600; }
+.row .desc { color: var(--fg-2); font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .side { text-align: right; color: var(--fg-2); font-size: 12px; white-space: nowrap; }
+/* compact table */
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th { text-align: left; font-weight: 600; font-size: 11px; color: var(--fg-2); text-transform: uppercase; letter-spacing: .05em; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; }
+.tbl td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover td { background: var(--surface-2); cursor: pointer; }
+.tbl td.r, .tbl th.r { text-align: right; }
+
+/* ---------- watch ---------- */
+.watch { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
+.player { position: relative; aspect-ratio: 16/9; max-width: 100%; background: #000; border-radius: var(--r); overflow: hidden; }
+.player .img { position: absolute; inset: 0; opacity: .9; }
+.player .ctl { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 6px; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; display: flex; align-items: center; gap: 10px; font: 12px var(--f-mono); }
+.player .bar { flex: 1; height: 4px; background: rgba(255,255,255,.3); border-radius: 2px; position: relative; }
+.player .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: var(--brand); border-radius: 2px; }
+.player .bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 61%; background: rgba(255,255,255,.35); border-radius: 2px; }
+.player .play { width: 52px; height: 52px; border-radius: 50%; background: rgba(0,0,0,.6); position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); display: grid; place-items: center; }
+.modes { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.wtitle { font-size: 17px; font-weight: 700; margin: 4px 0 2px; text-wrap: balance; letter-spacing: -.2px; }
+.wmeta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--fg-2); font-size: 12px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 10px; overflow-x: auto; }
+.tabs button { border: 0; background: none; padding: 6px 10px; cursor: pointer; color: var(--fg-2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs button.on { color: var(--fg); border-bottom-color: var(--brand); font-weight: 600; }
+.panel { padding: 10px 0; }
+.descr { white-space: pre-wrap; font-size: 12.5px; max-width: 75ch; }
+.tl { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 4px; }
+.tl .f { position: relative; aspect-ratio: 16/9; border-radius: 3px; overflow: hidden; cursor: pointer; }
+.tl .f span { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,.75); color: #fff; font: 10px/14px var(--f-mono); padding: 0 3px; border-radius: 2px; }
+dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12.5px; }
+dl.kv dt { color: var(--fg-2); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.upnext h6 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-3); }
+.upnext .it { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 8px; margin-bottom: 6px; cursor: pointer; }
+.upnext .it .ttl { font-size: 12px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hist li { margin-bottom: 3px; }
+.back { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); cursor: pointer; background: none; border: 0; padding: 0; margin-bottom: 6px; }
+
+/* ---------- admin ---------- */
+.adm h1 { font-size: 16px; margin: 0 0 8px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 10px; }
+.box > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.box > header .chip { font-weight: 500; }
+.box > header .act { margin-left: auto; display: flex; gap: 6px; }
+.box .bd { padding: 8px 10px; }
+.btn { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; font-size: 12px; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn.pri { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btn.danger { color: var(--bad); }
+.form { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.form label { color: var(--fg-2); font-size: 12px; }
+.form input[type=text], .form input[type=password], .form select, .form textarea {
+  height: 26px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); width: 100%; max-width: 480px;
+}
+.form textarea { height: auto; padding: 4px 6px; font: 12px/1.4 var(--f-mono); }
+.form .hint { grid-column: 2; color: var(--fg-3); font-size: 11.5px; margin-top: -3px; }
+.mod { border-top: 1px solid var(--line); }
+.mod > .mh { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.mod > .mh b { font-weight: 600; }
+.mod > .mh .muted { font-size: 12px; }
+.mod > .mb { padding: 2px 10px 10px 40px; }
+.sw { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--line); border: 0; cursor: pointer; flex: none; }
+.sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); transition: left .12s; }
+.sw.on { background: var(--ok); }
+.sw.on::after { left: 14px; }
+.prog { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; min-width: 80px; }
+.prog i { display: block; height: 100%; background: var(--accent); }
+.log { background: var(--thumb-bg); color: #c9ced8; font: 11.5px/1.45 var(--f-mono); padding: 8px 10px; border-radius: 0 0 var(--r) var(--r); max-height: 260px; overflow: auto; white-space: pre; }
+.log .e { color: #ff7b72; } .log .w { color: #e3b341; } .log .g { color: #7ee787; } .log .d { color: #7d8590; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 10px; }
+.kpi .k { font-size: 11px; color: var(--fg-2); text-transform: uppercase; letter-spacing: .05em; }
+.kpi .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .s { font-size: 11.5px; color: var(--fg-3); }
+.bar2 { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--surface-2); min-width: 90px; }
+.bar2 i { display: block; height: 100%; }
+.note { font-size: 12px; color: var(--fg-2); background: var(--surface-2); border-radius: var(--r); padding: 6px 10px; margin-bottom: 10px; }
+
+/* ---------- login ---------- */
+.login { max-width: 300px; margin: 12vh auto 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.login input { height: 32px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); padding: 0 8px; }
+
+/* ---------- responsive ---------- */
+.only-m { display: none; }
+@media (max-width: 1000px) {
+  .watch { grid-template-columns: minmax(0, 1fr); }
+  .hide-md { display: none; }
+}
+@media (max-width: 760px) {
+  .only-m { display: inline-grid; }
+  .hide-m { display: none !important; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .rail {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; width: 260px; height: auto;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px); padding-left: env(safe-area-inset-left, 0px);
+    transform: translateX(-105%); transition: transform .18s; box-shadow: 0 0 24px rgba(0,0,0,.3);
+  }
+  body.drawer .rail { transform: none; }
+  body.drawer .scrim { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,.4); }
+  .grid { --cw: 150px; gap: 10px 6px; }
+  .grid.w-l { --cw: 300px; }
+  .row { grid-template-columns: 120px minmax(0, 1fr); }
+  .row .side { display: none; }
+  .form { grid-template-columns: minmax(0, 1fr); }
+  .form .hint { grid-column: 1; }
+  .mod > .mb { padding-left: 10px; }
+  .main { padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .player { border-radius: 0; margin-left: -8px; margin-right: -8px; max-width: none; }
+}
+</style>
+
+<header class="top">
+  <button class="icon-btn only-m" id="drawerBtn" aria-label="Playlists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <a class="logo" href="#lib" aria-label="YoTto home">
+    <svg viewBox="0 0 30 21" aria-hidden="true"><rect width="30" height="21" rx="5.5" fill="var(--brand)"/><path d="M15 4.2v8.3M11.2 9.2 15 13l3.8-3.8" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 16.4h9.6" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/></svg>
+    <span>YoTto</span>
+  </a>
+  <div class="search hide-m" id="searchWrap">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Suchen: Titel, Uploader, ID …" autocomplete="off">
+  </div>
+  <div class="spacer"></div>
+  <button class="icon-btn only-m" id="searchBtn" aria-label="Suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+  <button class="jobs-pill" id="jobsPill" title="Laufende Jobs"><span class="spin"></span><span class="num">2 Jobs</span></button>
+  <button class="icon-btn" id="themeBtn" aria-label="Theme wechseln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  <a class="icon-btn" href="#admin-playlists" id="adminBtn" aria-label="Verwaltung"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>
+</header>
+<div class="scrim" id="scrim"></div>
+<div class="shell">
+  <nav class="rail" id="rail"></nav>
+  <main class="main" id="main"></main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- sample data (example content, not real library state) ---------- */
+  const PL = [
+    { id: "favorites", name: "Favorites", n: 945, size: "164 GB", gone: 37, missing: 3, st: "ok", mode: "transcode", disp: "grid", order: "Playlist-Reihenfolge ↓" },
+    { id: "shorts", name: "Shorts", n: 99, size: "2.8 GB", gone: 2, missing: 0, st: "ok", mode: "transcode", disp: "grid2", order: "Playlist-Reihenfolge ↓" },
+    { id: "vbt", name: "VBT", n: 56, size: "4.4 GB", gone: 0, missing: 0, st: "ok", mode: "transcode", disp: "rows", order: "Titel" },
+    { id: "demos", name: "Demos", n: 41, size: "12 GB", gone: 1, missing: 0, st: "ok", mode: "transcode", disp: "rows", order: "Datum ↓" },
+    { id: "talks", name: "Talks", n: 88, size: "31 GB", gone: 0, missing: 1, st: "warn", mode: "transcode", disp: "rows", order: "Datum ↓" },
+    { id: "srl", name: "SRL", n: 12, size: "3.1 GB", gone: 0, missing: 0, st: "ok", mode: "seekable", disp: "rows", order: "Datum ↓" },
+    { id: "anime", name: "Anime", n: 38, size: "1.1 GB", gone: 4, missing: 0, st: "ok", mode: "seekable", disp: "grid", order: "Titel" },
+    { id: "musik", name: "Musik", n: 131, size: "9.3 GB", gone: 9, missing: 0, st: "bad", mode: "seekable", disp: "table", order: "Playlist-Reihenfolge ↓" },
+    { id: "kids", name: "Kids", n: 56, size: "459 MB", gone: 0, missing: 0, st: "ok", mode: "seekable", disp: "table", order: "Titel" },
+    { id: "manhunt", name: "MC Manhunt", n: 23, size: "18 GB", gone: 0, missing: 0, st: "ok", mode: "seekable", disp: "rows", order: "Datum ↓" },
+    { id: "drbauer", name: "IT-Praxis Dr. Bauer", n: 17, size: "2.2 GB", gone: 0, missing: 0, st: "ok", mode: "seekable", disp: "rows", order: "Dateiname" },
+    { id: "cm-hp", grp: "Coldmirror", name: "Harry Potter", n: 9, size: "1.9 GB", gone: 0, st: "ok", mode: "seekable", disp: "rows", order: "Datum ↑" },
+    { id: "cm-sss", grp: "Coldmirror", name: "StarStarSpace", n: 14, size: "6.0 GB", gone: 0, st: "ok", mode: "youtube", disp: "rows", order: "Datum ↑" },
+    { id: "cm-jp", grp: "Coldmirror", name: "Japanoschlampen", n: 11, size: "2.4 GB", gone: 0, st: "ok", mode: "youtube", disp: "rows", order: "Datum ↑" },
+    { id: "cm-pod", grp: "Coldmirror", name: "Harry Podcast", n: 31, size: "7.7 GB", gone: 0, st: "ok", mode: "youtube", disp: "rows", order: "Datum ↑" },
+    { id: "ava-main", grp: "AvA", name: "Animator vs. Animation", n: 17, size: "0.9 GB", gone: 0, st: "ok", mode: "seekable", disp: "rows", order: "Dateiname" },
+    { id: "ava-mc", grp: "AvA", name: "Animation vs. Minecraft", n: 34, size: "2.0 GB", gone: 0, st: "ok", mode: "seekable", disp: "rows", order: "Dateiname" },
+    { id: "pl-hsa", grp: "Playlists", name: "Hellsing Ultimate Abridged", n: 12, size: "3.4 GB", gone: 0, st: "ok", mode: "youtube", disp: "rows", order: "Datum ↑" },
+    { id: "pl-sao", grp: "Playlists", name: "SAO Abridged", n: 18, size: "4.2 GB", gone: 1, st: "ok", mode: "youtube", disp: "rows", order: "Datum ↑" },
+  ];
+  const TITLES = [
+    ["LGTM (Looks Good to Me) - music video", "305", "Tech Songs", "2026-11-20"],
+    ["Fluid Simulation on Flipdots", "1192", "Flipdot Lab", "2026-09-24"],
+    ["Ein Abend im Kongress in WarEra", "523", "WarEra", "2026-09-18"],
+    ["Die intelligenteste Kandidatin in einer Quizshow jemals | Wochenshow", "381", "Wochenshow Archiv", "2026-09-11"],
+    ["Die Barcode-Verschwörung", "1721", "Doku Kanal", "2026-08-30"],
+    ["Die dunkle Wahrheit über Waldorfschulen", "3849", "Recherche", "2026-08-22"],
+    ["How Speedrunners Broke GTA San Andreas To Beat It In 30 Minutes", "1045", "Speedrun Stories", "2026-08-03"],
+    ["The Death Note Makes NO SENSE", "669", "Anime Logic", "2026-07-29"],
+    ["Revealing Damages Left By A Nightmare Squatter", "876", "House Flip", "2026-07-21"],
+    ["Warframe | We All Lift Together", "151", "Warframe", "2026-07-02"],
+    ["The unexpected probability result confusing everyone", "968", "Maths Channel", "2026-06-25"],
+    ["Tata Steel Chess 2013 - En passant - Ivan Sokolov round 2", "12", "Chess Clips", "2026-06-14"],
+    ["Shipping a button in 2026…", "578", "Dev Humor", "2026-06-02"],
+    ["Fantasy Haircut", "315", "Animated Shorts", "2026-05-27"],
+    ["The Lord of the Rings: The Fellowship Of The Ring (ANIMATED)", "110", "Animated Shorts", "2026-05-11"],
+    ["Hal fixing a lightbulb (Malcolm in the Middle S03E06)", "45", "Clips", "2026-05-03"],
+    ["Vodka vs Toilet Paper", "742", "Science Shorts", "2026-04-26"],
+    ["Building a mechanical typewriter from LEGO", "1388", "Brick Engineering", "2026-04-17"],
+    ["Guitar made from a single block of aluminium", "1102", "Machinist", "2026-04-09"],
+    ["Why every train station clock stops for 2 seconds", "641", "Rail Facts", "2026-03-30"],
+    ["The Italian Man Who went to Malta", "93", "Classic Uploads", "2005-10-08"],
+    ["The Firm - Star Trekkin", "211", "Classic Uploads", "2006-03-02"],
+    ["Rendering a black hole in 4KB", "1530", "Demoscene", "2026-03-14"],
+    ["I tried to speedrun every Zelda dungeon", "2410", "Speedrun Stories", "2026-02-28"],
+  ];
+  const DESC = "Full breakdown in the pinned comment.\n\n00:00 Intro\n01:12 The setup\n04:47 Where it goes wrong\n09:30 Results\n\nMusic: own composition\nSources linked below.";
+  function h(s) { let x = 2166136261; for (const c of s) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); } return x >>> 0; }
+  const VIDEOS = TITLES.map((t, i) => {
+    const hh = h(t[0]);
+    return {
+      i, title: t[0], dur: +t[1], up: t[2], date: t[3], hue: hh % 360, hue2: (hh >> 9) % 360, id: ("dQw4" + hh.toString(36)).slice(0, 11),
+      gone: i === 4 || i === 13, missing: i === 1, isNew: i < 2, file: t[3].replace(/-/g, "") + " - " + t[0].replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40) + (i % 3 ? ".mkv" : ".webm"),
+      size: ((hh % 900) / 10 + 8).toFixed(1) + " MB", views: ((hh % 9000) / 10).toFixed(1) + "K"
+    };
+  });
+  const fmtDur = s => { s = +s; const hh = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60; return (hh ? hh + ":" + String(m).padStart(2, "0") : m) + ":" + String(ss).padStart(2, "0"); };
+  const art = (v, f) => { const a = (v.hue + (f || 0) * 23) % 360, b = (v.hue2 + (f || 0) * 41) % 360, x = 20 + ((v.hue + (f || 0) * 37) % 60);
+    return `background:radial-gradient(circle at ${x}% ${40 + (f || 0) * 3 % 30}%, hsl(${b} 70% 62%) 0 14%, transparent 15%), linear-gradient(${(v.hue2 + (f || 0) * 15) % 180}deg, hsl(${a} 55% 38%), hsl(${(a + 60) % 360} 50% 20%))`; };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  /* ---------- state ---------- */
+  const S = { pl: "favorites", disp: null, width: "m", filter: "all", sort: null, q: "", tab: "desc", mode: null, admin: false, editPl: "favorites", job: 0 };
+  try { const t = localStorage.getItem("yotto-proto-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+  const $ = s => document.querySelector(s);
+  const rail = $("#rail"), main = $("#main");
+
+  /* ---------- rail ---------- */
+  function renderLibRail() {
+    let out = `<h6>Bibliothek</h6>`;
+    let grp = null;
+    for (const p of PL) {
+      if (p.grp && p.grp !== grp) { grp = p.grp; out += `<div class="grp"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7h6l2 2h10v10H3z"/></svg>${esc(grp)}</div>`; }
+      if (!p.grp) grp = null;
+      out += `<a href="#lib-${p.id}" class="${p.grp ? "sub " : ""}${S.pl === p.id ? "on" : ""}"><span class="dot ${p.st}" title="Letzter Sync: ${p.st === "ok" ? "erfolgreich" : p.st === "warn" ? "mit Warnungen" : "fehlgeschlagen"}"></span><span class="t">${esc(p.name)}</span><span class="n">${p.n}</span></a>`;
+    }
+    out += `<h6>Ansichten</h6><a href="#lib-gone"><span class="dot bad"></span><span class="t">Auf YouTube gelöscht</span><span class="n">54</span></a><a href="#lib-recent"><span class="dot ok"></span><span class="t">Neu (7 Tage)</span><span class="n">11</span></a>`;
+    rail.innerHTML = out;
+  }
+  const ADM = [
+    ["playlists", "Playlists"], ["jobs", "Jobs"], ["cache", "Cache"], ["presets", "yt-dlp Presets"],
+    ["backends", "Verbindungen"], ["access", "Zugang"], ["system", "System"]
+  ];
+  function renderAdmRail(cur) {
+    rail.innerHTML = `<h6>Verwaltung</h6>` + ADM.map(([k, n]) => `<a href="#admin-${k}" class="${cur === k ? "on" : ""}"><span class="t">${n}</span>${k === "jobs" ? '<span class="n">2</span>' : ""}</a>`).join("")
+      + `<h6>&nbsp;</h6><a href="#lib"><span class="t">← Zur Bibliothek</span></a>`;
+  }
+
+  /* ---------- library ---------- */
+  const ICON = {
+    grid: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>',
+    grid2: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="5" height="8" rx="1"/><rect x="9.5" y="3" width="5" height="8" rx="1"/><rect x="16" y="3" width="5" height="8" rx="1"/><rect x="3" y="13" width="5" height="8" rx="1"/><rect x="9.5" y="13" width="5" height="8" rx="1"/><rect x="16" y="13" width="5" height="8" rx="1"/></svg>',
+    rows: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="4" width="7" height="5" rx="1"/><rect x="12" y="5" width="9" height="1.6"/><rect x="12" y="7.4" width="6" height="1.2"/><rect x="3" y="14" width="7" height="5" rx="1"/><rect x="12" y="15" width="9" height="1.6"/><rect x="12" y="17.4" width="6" height="1.2"/></svg>',
+    table: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="4" width="18" height="2"/><rect x="3" y="9" width="18" height="2"/><rect x="3" y="14" width="18" height="2"/><rect x="3" y="19" width="18" height="2"/></svg>',
+  };
+  function filtered() {
+    let v = VIDEOS.slice();
+    if (S.filter === "gone") v = v.filter(x => x.gone);
+    if (S.filter === "new") v = v.filter(x => x.isNew);
+    if (S.filter === "missing") v = v.filter(x => x.missing);
+    if (S.q) { const q = S.q.toLowerCase(); v = v.filter(x => (x.title + " " + x.up + " " + x.id).toLowerCase().includes(q)); }
+    if (S.sort === "title") v.sort((a, b) => a.title.localeCompare(b.title));
+    if (S.sort === "dur") v.sort((a, b) => b.dur - a.dur);
+    if (S.sort === "date-asc") v.sort((a, b) => a.date.localeCompare(b.date));
+    return v;
+  }
+  function flags(v) {
+    if (v.gone) return `<span class="chip bad" title="Auf YouTube gelöscht/privat – nur noch lokal vorhanden">gelöscht</span>`;
+    if (v.missing) return `<span class="chip warn" title="In der YouTube-Playlist, aber noch nicht heruntergeladen">ausstehend</span>`;
+    if (v.isNew) return `<span class="chip ok">neu</span>`;
+    return "";
+  }
+  function card(v) {
+    return `<div class="card${v.gone ? " gone" : ""}${v.missing ? " missing" : ""}" data-v="${v.i}" tabindex="0">
+      <div class="thumb">${v.missing ? "" : `<div class="img" style="${art(v)}"></div>`}
+        <span class="flag">${flags(v)}</span><span class="fr">1/24</span><span class="dur">${fmtDur(v.dur)}</span><span class="scrub"><i></i></span></div>
+      <div class="ttl">${esc(v.title)}</div>
+      <div class="meta"><span>${esc(v.up)}</span><span class="faint num">${v.date}</span></div></div>`;
+  }
+  function renderLib() {
+    const p = PL.find(x => x.id === S.pl) || PL[0];
+    const disp = S.disp || p.disp;
+    const vids = filtered();
+    let body;
+    if (disp === "grid" || disp === "grid2") {
+      body = `<div class="grid ${disp === "grid2" ? "w-s" : S.width === "l" ? "w-l" : ""}">${vids.map(card).join("")}</div>`;
+    } else if (disp === "rows") {
+      body = `<div class="rows">${vids.map(v => `<div class="row" data-v="${v.i}"><div class="thumb">${v.missing ? "" : `<div class="img" style="${art(v)}"></div>`}<span class="dur">${fmtDur(v.dur)}</span></div>
+        <div style="min-width:0"><div class="ttl">${esc(v.title)} ${flags(v)}</div><div class="card meta" style="cursor:auto"><span class="meta" style="color:var(--fg-2);font-size:12px">${esc(v.up)} · ${v.views} Aufrufe · <span class="mono">${v.id}</span></span></div><div class="desc">${esc(DESC.split("\n")[0])} ${esc(DESC.split("\n")[2] || "")}</div></div>
+        <div class="side num">${v.date}<br>${v.size}</div></div>`).join("")}</div>`;
+    } else {
+      body = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="r">#</th><th>Titel</th><th class="hide-m">Uploader</th><th class="r">Dauer</th><th class="r hide-m">Datum</th><th class="hide-m">Status</th></tr></thead><tbody>${vids.map((v, k) => `<tr data-v="${v.i}"><td class="r num faint">${k + 1}</td><td>${esc(v.title)}</td><td class="hide-m muted">${esc(v.up)}</td><td class="r num">${fmtDur(v.dur)}</td><td class="r num hide-m muted">${v.date}</td><td class="hide-m">${flags(v)}</td></tr>`).join("")}</tbody></table></div>`;
+    }
+    main.innerHTML = `
+      <div class="lhead">
+        <h1>${esc(p.grp ? p.grp + " / " : "")}${esc(p.name)}</h1>
+        <div class="stats num"><span>${p.n} Videos</span><span>${p.size}</span><span>${p.order}</span><span class="hide-m">Sync vor 3 h</span></div>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Ansicht">${["grid", "grid2", "rows", "table"].map(d => `<button data-disp="${d}" class="${disp === d ? "on" : ""}" title="${{ grid: "Grid", grid2: "Grid klein", rows: "Detailliert", table: "Kompakt" }[d]}">${ICON[d]}</button>`).join("")}</div>
+          <select class="sel" id="sortSel" aria-label="Sortierung">
+            <option value="">Playlist-Reihenfolge</option><option value="date-asc">Datum ↑</option><option value="title">Titel</option><option value="dur">Dauer</option><option>Dateiname</option><option>Zufällig</option>
+          </select>
+          <select class="sel hide-m" id="widthSel" aria-label="Breite"><option value="m">Breite: normal</option><option value="l">Breite: groß</option><option value="s">Breite: klein</option></select>
+        </div>
+      </div>
+      <div class="filters">
+        <button data-f="all" class="${S.filter === "all" ? "on" : ""}">Alle <span class="faint num">${p.n}</span></button>
+        <button data-f="new" class="${S.filter === "new" ? "on" : ""}">Neu <span class="faint num">2</span></button>
+        <button data-f="gone" class="${S.filter === "gone" ? "on" : ""}">Auf YT gelöscht <span class="faint num">${p.gone}</span></button>
+        <button data-f="missing" class="${S.filter === "missing" ? "on" : ""}">Ausstehend <span class="faint num">${p.missing || 0}</span></button>
+      </div>
+      ${vids.length ? body : `<p class="muted">Keine Videos für diesen Filter.</p>`}`;
+    $("#sortSel").value = S.sort || "";
+    const ws = $("#widthSel"); if (ws) ws.value = S.width;
+  }
+
+  /* hover preview: cycles generated preview frames; mouse x picks the frame */
+  let hoverTimer = null;
+  main.addEventListener("mousemove", e => {
+    const c = e.target.closest(".card"); if (!c || c.classList.contains("missing")) return;
+    const v = VIDEOS[+c.dataset.v], t = c.querySelector(".thumb"), r = t.getBoundingClientRect();
+    const f = Math.max(0, Math.min(23, Math.floor((e.clientX - r.left) / r.width * 24)));
+    t.querySelector(".img").setAttribute("style", art(v, f + 1));
+    t.querySelector(".fr").textContent = `${fmtDur(Math.round(v.dur * f / 24))}`;
+    t.querySelector(".scrub i").style.width = ((f + 1) / 24 * 100) + "%";
+  });
+  main.addEventListener("mouseout", e => {
+    const c = e.target.closest(".card"); if (!c || c.contains(e.relatedTarget) || c.classList.contains("missing")) return;
+    c.querySelector(".img").setAttribute("style", art(VIDEOS[+c.dataset.v]));
+  });
+
+  /* ---------- watch ---------- */
+  const MODES = [["transcode", "Transcode (ffmpeg)"], ["seekable", "Datei (seekable)"], ["download", "Download"], ["vlc", "VLC-Stream"], ["youtube", "YouTube"]];
+  function renderWatch(i) {
+    const v = VIDEOS[i] || VIDEOS[0], p = PL.find(x => x.id === S.pl) || PL[0];
+    const mode = S.mode || p.mode;
+    const tabs = [["desc", "Beschreibung"], ["timeline", "Timeline"], ["info", "Datei & Metadaten"], ["hist", "Verlauf"]];
+    let panel = "";
+    if (S.tab === "desc") panel = `<div class="descr">${esc(DESC)}</div>`;
+    if (S.tab === "timeline") panel = `<div class="tl">${Array.from({ length: 24 }, (_, f) => `<div class="f" style="${art(v, f + 1)}"><span>${fmtDur(Math.round(v.dur * f / 24))}</span></div>`).join("")}</div>`;
+    if (S.tab === "info") panel = `<dl class="kv">
+        <dt>YouTube-ID</dt><dd class="mono">${v.id}</dd><dt>Datei</dt><dd class="mono">${esc(v.file)}</dd><dt>Größe</dt><dd class="num">${v.size}</dd>
+        <dt>Container</dt><dd>${v.file.endsWith("webm") ? "WebM · VP9 1920×1080 · Opus" : "Matroska · H.264 1920×1080 · AAC"}</dd>
+        <dt>Untertitel</dt><dd>de, en, en-orig (auto)</dd><dt>Sidecars</dt><dd>info.json · description · webp</dd>
+        <dt>Preview</dt><dd><span class="chip ok">vorhanden</span> 24 Frames · 312 KB</dd><dt>Heruntergeladen</dt><dd class="num">2026-11-21 03:12 · Preset „mkv-best“</dd>
+        <dt>Quelle</dt><dd>Nextcloud <span class="mono">/Videos/Youtube/${esc(p.name)}/</span></dd></dl>`;
+    if (S.tab === "hist") panel = `<ul class="hist" style="margin:0;padding-left:18px">
+        <li><span class="num faint">2026-11-25</span> In Playlist, Titel unverändert</li>
+        ${v.gone ? `<li><span class="num faint">2026-10-02</span> <span class="chip bad">gelöscht</span> Titel auf YouTube jetzt „Deleted video“ – SCN gesendet</li>` : ""}
+        <li><span class="num faint">2026-03-11</span> Titel geändert: <s class="muted">„${esc(v.title)} (OFFICIAL)“</s> → „${esc(v.title)}“</li>
+        <li><span class="num faint">${v.date}</span> Zur Playlist hinzugefügt · heruntergeladen</li></ul>`;
+    const next = VIDEOS.filter(x => x.i !== v.i && !x.missing).slice(0, 8);
+    main.innerHTML = `
+      <button class="back" data-back><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m15 18-6-6 6-6"/></svg>${esc(p.name)}</button>
+      <div class="watch">
+        <div style="min-width:0">
+          <div class="player"><div class="img" style="${art(v, 9)}"></div><div class="play"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="ctl"><span>${fmtDur(Math.round(v.dur * .34))}</span><div class="bar"><b></b><i></i></div><span>${fmtDur(v.dur)}</span></div></div>
+          <div class="modes"><div class="seg" role="group" aria-label="Wiedergabe">${MODES.map(([k, n]) => `<button data-mode="${k}" class="${mode === k ? "on" : ""}">${n}</button>`).join("")}</div>
+            ${mode === "transcode" ? `<span class="chip acc">ffmpeg · h264 720p · Job #4812</span>` : ""}${mode === "vlc" ? `<span class="mono muted">vlc://…/stream/${v.id}</span>` : ""}</div>
+          <div class="wtitle">${esc(v.title)} ${flags(v)}</div>
+          <div class="wmeta num"><span>${esc(v.up)}</span><span>${v.date}</span><span>${v.views} Aufrufe</span><span>${fmtDur(v.dur)}</span><a href="#lib">youtube.com/watch?v=${v.id}</a></div>
+          <div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${n}</button>`).join("")}</div>
+          <div class="panel">${panel}</div>
+        </div>
+        <aside class="upnext"><h6>Weiter in ${esc(p.name)}</h6>${next.map(x => `<div class="it" data-v="${x.i}"><div class="thumb"><div class="img" style="${art(x)}"></div><span class="dur">${fmtDur(x.dur)}</span></div><div style="min-width:0"><div class="ttl">${esc(x.title)}</div><div class="muted" style="font-size:11.5px">${esc(x.up)}</div></div></div>`).join("")}</aside>
+      </div>`;
+  }
+
+  /* ---------- admin pages ---------- */
+  const sw = on => `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on}"></button>`;
+  function admPlaylists() {
+    const p = PL.find(x => x.id === S.editPl) || PL[0];
+    const rows = PL.slice(0, 11).map(x => {
+      const dl = !["kids", "anime"].includes(x.id) || true, api = ["favorites", "shorts", "kids", "anime", "vbt", "musik", "talks", "demos"].includes(x.id), ord = ["favorites", "shorts", "musik", "anime"].includes(x.id);
+      return `<tr data-edit="${x.id}" ${x.id === p.id ? 'style="outline:2px solid var(--accent);outline-offset:-2px"' : ""}><td><b>${esc(x.name)}</b></td>
+        <td><span class="chip acc">Bibliothek</span> ${dl ? '<span class="chip">Download</span>' : ""} ${api ? '<span class="chip">API-Sync</span>' : ""} ${ord ? '<span class="chip">Order-Git</span>' : ""}</td>
+        <td class="r num">${x.n}</td><td><span class="dot ${x.st}" style="display:inline-block"></span> <span class="muted num">${x.st === "bad" ? "Download fehlgeschlagen · vor 6 h" : x.st === "warn" ? "1 Video übersprungen · vor 2 d" : "ok · vor 3 h"}</span></td><td class="muted num hide-m">in 2 d 19 h</td></tr>`;
+    }).join("");
+    return `<div class="lhead"><h1>Playlists</h1><div class="tools"><button class="btn">Alle jetzt syncen</button><button class="btn pri">+ Playlist</button></div></div>
+    <div class="tbl-wrap" style="margin-bottom:10px"><table class="tbl"><thead><tr><th>Name</th><th>Module</th><th class="r">Videos</th><th>Letzter Lauf</th><th class="hide-m">Nächster</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="box"><header>${esc(p.name)} <span class="chip mono">PLFh9dsTBPE65O6d…</span><div class="act"><button class="btn">Jetzt ausführen</button><button class="btn danger">Löschen</button><button class="btn pri">Speichern</button></div></header>
+      <div class="bd"><div class="form">
+        <label for="f-name">Anzeigename</label><input id="f-name" type="text" value="${esc(p.name)}">
+        <label for="f-grp">Gruppe</label><input id="f-grp" type="text" value="${esc(p.grp || "")}" placeholder="z. B. Coldmirror">
+        <label for="f-pl">YouTube-Playlist</label><input id="f-pl" type="text" value="https://www.youtube.com/playlist?list=PLFh9dsTBPE65O6d6JAaivZJL87_yZHcWV">
+      </div></div>
+      <div class="mod"><div class="mh">${sw(true)}<b>Bibliothek</b><span class="muted">Videos aus einem Ordner im Container anzeigen und abspielen</span></div>
+        <div class="mb"><div class="form">
+          <label for="f-path">Ordner</label><input id="f-path" type="text" value="/data/Youtube/${esc(p.name)}">
+          <label for="f-disp">Standard-Ansicht</label><select id="f-disp"><option>Grid</option><option>Grid klein</option><option>Detailliert</option><option>Kompakt</option></select>
+          <label for="f-ord">Sortierung</label><select id="f-ord"><option>Playlist-Reihenfolge (absteigend)</option><option>Datum</option><option>Titel</option><option>Dateiname</option></select>
+          <label for="f-mode">Wiedergabe</label><select id="f-mode"><option>Transcode (ffmpeg)</option><option>Datei (seekable)</option><option>YouTube</option></select>
+          <label>Erlaubte Modi</label><div style="display:flex;gap:10px;flex-wrap:wrap"><label><input type="checkbox" checked> Transcode</label><label><input type="checkbox"> Datei</label><label><input type="checkbox" checked> Download</label><label><input type="checkbox" checked> VLC</label><label><input type="checkbox" checked> YouTube</label></div>
+          <label>Titel aus Dateiname</label><div>${sw(false)}</div>
+          <label>Previews / Thumbnails</label><div>${sw(true)} <span class="muted">automatisch generieren</span></div>
+        </div></div></div>
+      <div class="mod"><div class="mh">${sw(true)}<b>Download</b><span class="muted">Neue Videos per yt-dlp laden · alle 3 Tage nachts</span></div>
+        <div class="mb"><div class="form">
+          <label for="f-tasks">Download-Tasks</label>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Preset</th><th>Dateiname</th><th>Ziel</th></tr></thead><tbody>
+            <tr><td><span class="chip">mkv-best</span></td><td class="mono">%(upload_date)s - %(title)s.%(ext)s</td><td class="mono">nextcloud:/Videos/Youtube/Favorites</td></tr>
+            <tr><td><span class="chip">mp3</span></td><td class="mono">%(playlist_index)s - %(title)s.%(ext)s</td><td class="mono">nextcloud:/Musik/Youtube</td></tr></tbody></table></div>
+          <label for="f-sched">Zeitplan</label><input id="f-sched" type="text" value="0 3 */3 * *">
+          <div class="hint">Cron-Ausdruck · Archive-Datei liegt neben dem Zielordner (Favorites.archive)</div>
+          <label>SCN bei neuem Video</label><div>${sw(true)}</div>
+        </div></div></div>
+      <div class="mod"><div class="mh">${sw(true)}<b>API-Sync</b><span class="muted">Playlist per YouTube Data API abgleichen, Löschungen erkennen</span></div>
+        <div class="mb"><div class="form">
+          <label for="f-tvc">TVC-JSON exportieren</label><input id="f-tvc" type="text" value="nextcloud:/Backup/TVC/yt_favorites.json/">
+          <label>SCN bei Löschung</label><div>${sw(true)}</div>
+          <label for="f-sch2">Zeitplan</label><input id="f-sch2" type="text" value="30 23 * * *">
+        </div></div></div>
+      <div class="mod"><div class="mh">${sw(true)}<b>Order-Git</b><span class="muted">Reihenfolge als <span class="mono">Favorites.txt</span> ins zentrale Git-Repo committen</span></div></div>
+    </div>`;
+  }
+  function admJobs() {
+    const jobs = [
+      ["4812", "Transcode", "Fluid Simulation on Flipdots", "läuft", 34, "00:01:12", "acc"],
+      ["4811", "Download", "Favorites · mkv-best", "läuft", 61, "00:14:03", "acc"],
+      ["4810", "Preview", "Musik · 3 Videos", "wartet", 0, "–", ""],
+      ["4809", "API-Sync", "Favorites", "ok", 100, "00:00:04", "ok"],
+      ["4808", "Download", "Musik · webm", "fehler", 100, "00:02:31", "bad"],
+      ["4807", "Order-Git", "youtube-dl-viewer_order", "ok", 100, "00:00:02", "ok"],
+      ["4806", "Thumbnail", "Shorts · 1 Video", "ok", 100, "00:00:01", "ok"],
+      ["4805", "yt-dlp Update", "2026.11.18 → 2026.11.23", "ok", 100, "00:00:06", "ok"],
+    ];
+    const sel = jobs[S.job] || jobs[0];
+    return `<div class="lhead"><h1>Jobs</h1><div class="stats num"><span>2 laufen</span><span>1 wartet</span><span>1 Fehler (24 h)</span></div>
+      <div class="tools"><select class="sel"><option>Alle Typen</option><option>Download</option><option>API-Sync</option><option>Transcode</option><option>Preview</option></select><select class="sel"><option>Letzte 24 h</option><option>7 Tage</option></select></div></div>
+    <div class="tbl-wrap" style="margin-bottom:10px"><table class="tbl"><thead><tr><th class="r">#</th><th>Typ</th><th>Ziel</th><th>Status</th><th>Fortschritt</th><th class="r hide-m">Dauer</th><th></th></tr></thead><tbody>
+      ${jobs.map((j, k) => `<tr data-job="${k}" ${k === S.job ? 'style="outline:2px solid var(--accent);outline-offset:-2px"' : ""}><td class="r num faint">${j[0]}</td><td>${j[1]}</td><td>${esc(j[2])}</td><td><span class="chip ${j[6]}">${j[3]}</span></td><td><div class="prog"><i style="width:${j[4]}%"></i></div></td><td class="r num hide-m muted">${j[5]}</td><td class="r">${j[3] === "läuft" ? '<button class="btn">Abbrechen</button>' : j[3] === "fehler" ? '<button class="btn">Wiederholen</button>' : ""}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="box"><header>#${sel[0]} ${sel[1]} · ${esc(sel[2])} <span class="chip ${sel[6]}">${sel[3]}</span><div class="act"><button class="btn">Log kopieren</button></div></header>
+      <div class="log">${sel[3] === "fehler" ? `<span class="d">03:10:02</span> rclone: download archive Musik.archive (WebDAV) <span class="g">ok</span> 136 Einträge
+<span class="d">03:10:03</span> yt-dlp --config-location presets/webm.conf --download-archive … https://www.youtube.com/playlist?list=PLF23A…
+<span class="d">03:10:09</span> [youtube:tab] Downloading playlist PLF23A3535898F1659 - add --no-playlist to download just the video
+<span class="d">03:10:41</span> <span class="w">WARNING: [youtube] 9bZkp7q19f0: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies</span>
+<span class="d">03:12:33</span> <span class="e">ERROR: [youtube] 9bZkp7q19f0: Sign in to confirm you're not a bot.</span>
+<span class="d">03:12:33</span> <span class="e">exit code 1 · 0 neue Videos · Cookies vermutlich abgelaufen</span>
+<span class="d">03:12:33</span> SCN gesendet: "[YT-DL] Musik: Download fehlgeschlagen"` : `<span class="d">00:00:00</span> ffmpeg -ss 0 -i "/data/Youtube/Favorites/20260924 - Fluid_Simulation_on_Flipdots.mkv" -c:v libx264 -preset veryfast …
+<span class="d">00:00:01</span> stream #0: h264 1920x1080 → 1280x720, aac 48k
+<span class="d">00:01:12</span> frame= 2614 fps= 36 q=23.0 time=00:06:45.12 bitrate=2210kbits/s speed=5.6x
+<span class="d">00:01:12</span> <span class="g">client attached · 1 viewer</span>`}</div></div>`;
+  }
+  function admCache() {
+    const rows = PL.slice(0, 9).map((p, k) => { const pv = Math.max(0, p.n - [0, 0, 2, 0, 5, 0, 0, 11, 0][k]); return `<tr><td>${esc(p.name)}</td><td class="r num">${p.n}</td>
+      <td><div style="display:flex;gap:6px;align-items:center"><div class="bar2"><i style="width:${pv / p.n * 100}%;background:var(--ok)"></i></div><span class="num muted">${pv}/${p.n}</span></div></td>
+      <td><div style="display:flex;gap:6px;align-items:center"><div class="bar2"><i style="width:100%;background:var(--ok)"></i></div><span class="num muted">${p.n}/${p.n}</span></div></td>
+      <td class="r num">${(p.n * .31).toFixed(0)} MB</td><td class="r num hide-m">${k === 0 ? "3" : "0"}</td><td class="r"><button class="btn">Fehlende erzeugen</button></td></tr>`; }).join("");
+    return `<div class="lhead"><h1>Cache</h1><div class="tools"><button class="btn">Verwaiste löschen (412 MB)</button><button class="btn">Alle fehlenden erzeugen</button></div></div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">Previews</div><div class="v">1.493 / 1.511</div><div class="s">18 fehlen · 468 MB</div></div>
+      <div class="kpi"><div class="k">Thumbnails</div><div class="v">1.511 / 1.511</div><div class="s">davon 1.402 aus yt-dlp</div></div>
+      <div class="kpi"><div class="k">Transcode-Cache</div><div class="v">2,1 GB</div><div class="s">6 Dateien · Limit 10 GB</div></div>
+      <div class="kpi"><div class="k">Verwaist</div><div class="v">412 MB</div><div class="s">Videos nicht mehr vorhanden</div></div>
+    </div>
+    <div class="note">Zahlen kommen aus der Datenbank (Cache-Index), nicht aus einem Dateisystem-Scan – die Seite lädt sofort. „Neu indizieren“ gleicht den Index im Hintergrund mit dem Cache-Ordner ab.</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Playlist</th><th class="r">Videos</th><th>Previews</th><th>Thumbnails</th><th class="r">Größe</th><th class="r hide-m">Fehler</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function admPresets() {
+    return `<div class="lhead"><h1>yt-dlp Presets</h1><div class="stats"><span>yt-dlp 2026.11.23 · auto-update täglich</span></div><div class="tools"><button class="btn">Jetzt updaten</button><button class="btn pri">+ Preset</button></div></div>
+    ${[["mkv-best", "--format \"bestvideo+bestaudio/best\"\n--write-description\n--write-info-json\n--write-thumbnail\n--all-subs\n--recode-video mkv", 9],
+       ["webm-best", "--format \"bestvideo+bestaudio/best\"\n--write-description\n--write-info-json\n--write-thumbnail\n--all-subs\n--recode-video webm", 8],
+       ["mp3", "--extract-audio\n--audio-format mp3", 3]].map(([n, a, u]) => `<div class="box"><header><span class="mono">${n}</span><span class="chip">${u} Tasks</span><div class="act"><button class="btn">Duplizieren</button></div></header><div class="bd"><div class="form"><label>Argumente</label><textarea rows="6">${esc(a)}</textarea></div></div></div>`).join("")}
+    <div class="box"><header>Globale Argumente <span class="chip">für alle Presets</span></header><div class="bd"><div class="form">
+      <label>Immer</label><textarea rows="5">--no-write-playlist-metafiles\n--no-overwrites\n--restrict-filenames\n--ignore-errors\n--sleep-requests 2 --sleep-interval 5</textarea>
+      <label for="p-rate">Rate-Limit</label><input id="p-rate" type="text" value="500K">
+      <label for="p-proxy">Proxy</label><input id="p-proxy" type="password" value="socks5://••••••••">
+      <label for="p-cookie">Cookies-Datei</label><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="chip warn">läuft in 4 Tagen ab</span><button class="btn">cookies.txt hochladen</button></div>
+    </div></div></div>`;
+  }
+  function admBackends() {
+    return `<div class="lhead"><h1>Verbindungen</h1><div class="tools"><button class="btn pri">+ Verbindung</button></div></div>
+    <div class="box"><header>WebDAV · nextcloud <span class="chip ok">verbunden</span><div class="act"><button class="btn">Testen</button></div></header><div class="bd"><div class="form">
+      <label for="b-url">URL</label><input id="b-url" type="text" value="https://cloud.example.org/remote.php/dav/files/user/">
+      <label for="b-u">Benutzer</label><input id="b-u" type="text" value="user"><label for="b-p">App-Passwort</label><input id="b-p" type="password" value="xxxxxxxxxxxx">
+      <div class="hint">Verwendet von 15 Download-Tasks und 4 TVC-Exporten</div></div></div></div>
+    <div class="box"><header>SimpleCloudNotifier <span class="chip ok">verbunden</span><div class="act"><button class="btn">Testnachricht</button></div></header><div class="bd"><div class="form">
+      <label for="s-u">User-ID</label><input id="s-u" type="text" value="•••••••"><label for="s-k">Send-Key</label><input id="s-k" type="password" value="xxxxxxxx">
+      <label for="s-c">Kanäle</label><input id="s-c" type="text" value="YT-DL, YT-TVC, YOTTO"></div></div></div>
+    <div class="box"><header>Git · Order-Repo <span class="chip warn">letzter Push vor 9 d</span><div class="act"><button class="btn">Testen</button></div></header><div class="bd"><div class="form">
+      <label for="g-r">Remote</label><input id="g-r" type="text" value="ssh://git@git.example.org/youtube-dl-viewer_order">
+      <label for="g-k">SSH-Key</label><div><button class="btn">Public Key anzeigen</button></div></div></div></div>
+    <div class="box"><header>YouTube Data API <span class="chip ok">Quota heute 312 / 10.000</span></header><div class="bd"><div class="form">
+      <label for="y-k">API-Key</label><input id="y-k" type="password" value="xxxxxxxxxxxxxxxx"></div></div></div>`;
+  }
+  function admAccess() {
+    return `<div class="lhead"><h1>Zugang</h1><div class="tools"><button class="btn pri">+ Zugang</button></div></div>
+    <div class="note">Login nur per Passwort, ohne Benutzernamen. Passwörter müssen eindeutig sein – das Passwort bestimmt den Zugang.</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Passwort</th><th>Rechte</th><th>Playlists</th><th class="hide-m">Zuletzt</th></tr></thead><tbody>
+      <tr><td><b>admin</b></td><td class="mono">•••••••••• <a href="#admin-access">anzeigen</a></td><td><span class="chip bad">Admin</span></td><td class="muted">alle</td><td class="muted num hide-m">gerade eben</td></tr>
+      <tr><td>Wohnzimmer</td><td class="mono">•••••••• <a href="#admin-access">anzeigen</a></td><td><span class="chip">Ansehen</span></td><td class="muted">alle</td><td class="muted num hide-m">vor 2 d</td></tr>
+      <tr><td>Kinder</td><td class="mono">•••••• <a href="#admin-access">anzeigen</a></td><td><span class="chip">Ansehen</span></td><td><span class="chip">Kids</span> <span class="chip">Anime</span></td><td class="muted num hide-m">vor 5 h</td></tr>
+    </tbody></table></div>
+    <div class="box" style="margin-top:10px"><header>Bibliothek ohne Login</header><div class="bd"><div class="form"><label>Öffentlich ansehen</label><div>${sw(false)} <span class="muted">Ohne Passwort nur Bibliothek, keine Verwaltung</span></div></div></div></div>`;
+  }
+  function admSystem() {
+    return `<div class="lhead"><h1>System</h1></div>
+    <div class="kpis"><div class="kpi"><div class="k">Version</div><div class="v mono" style="font-size:15px">1.0.0 · a1b2c3d</div><div class="s">Build 2026-11-25</div></div>
+    <div class="kpi"><div class="k">Datenbank</div><div class="v">38 MB</div><div class="s">/app/yotto.sqlite3</div></div>
+    <div class="kpi"><div class="k">ffmpeg</div><div class="v mono" style="font-size:15px">7.1</div><div class="s">hwaccel: keine</div></div>
+    <div class="kpi"><div class="k">Speicher</div><div class="v">71 %</div><div class="s">/cache · 212 GB frei</div></div></div>
+    <div class="box"><header>Allgemein</header><div class="bd"><div class="form">
+      <label for="y-t">Seitentitel</label><input id="y-t" type="text" value="Youtube Backups (Mike)">
+      <label for="y-pt">Parallele Transcodes</label><input id="y-pt" type="text" value="1">
+      <label for="y-pp">Parallele Preview-Jobs</label><input id="y-pp" type="text" value="1">
+      <label for="y-sc">Scan-Intervall</label><input id="y-sc" type="text" value="6h">
+    </div></div></div>`;
+  }
+  function renderAdmin(page) {
+    main.innerHTML = `<div class="adm">${({ playlists: admPlaylists, jobs: admJobs, cache: admCache, presets: admPresets, backends: admBackends, access: admAccess, system: admSystem }[page] || admPlaylists)()}</div>`;
+  }
+
+  /* ---------- router ---------- */
+  function route() {
+    const hsh = (location.hash || "#lib").slice(1);
+    document.body.classList.remove("drawer");
+    if (hsh.startsWith("admin")) { const page = hsh.split("-")[1] || "playlists"; renderAdmRail(page); renderAdmin(page); }
+    else if (hsh.startsWith("watch")) { renderLibRail(); renderWatch(+hsh.split("-")[1] || 0); }
+    else {
+      const id = hsh.slice(4);
+      if (id === "gone") { S.filter = "gone"; }
+      else if (id === "recent") { S.filter = "new"; }
+      else if (id && PL.some(p => p.id === id) && id !== S.pl) { S.pl = id; S.disp = null; S.filter = "all"; }
+      renderLibRail(); renderLib();
+    }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", route);
+
+  /* ---------- interactions ---------- */
+  main.addEventListener("click", e => {
+    const t = e.target;
+    const d = t.closest("[data-disp]"); if (d) { S.disp = d.dataset.disp; renderLib(); return; }
+    const f = t.closest("[data-f]"); if (f) { S.filter = f.dataset.f; renderLib(); return; }
+    const m = t.closest("[data-mode]"); if (m) { S.mode = m.dataset.mode; route(); return; }
+    const tb = t.closest("[data-tab]"); if (tb) { S.tab = tb.dataset.tab; route(); return; }
+    const ed = t.closest("[data-edit]"); if (ed) { S.editPl = ed.dataset.edit; route(); return; }
+    const jb = t.closest("[data-job]"); if (jb) { S.job = +jb.dataset.job; route(); return; }
+    if (t.closest(".sw")) { const s = t.closest(".sw"); s.classList.toggle("on"); s.setAttribute("aria-checked", s.classList.contains("on")); return; }
+    if (t.closest("[data-back]")) { location.hash = "#lib-" + S.pl; return; }
+    const v = t.closest("[data-v]"); if (v) { const vv = VIDEOS[+v.dataset.v]; if (vv.missing) return; S.tab = "desc"; S.mode = null; location.hash = "#watch-" + v.dataset.v; }
+  });
+  main.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".card")) e.target.click(); });
+  main.addEventListener("change", e => {
+    if (e.target.id === "sortSel") { S.sort = e.target.value || null; renderLib(); }
+    if (e.target.id === "widthSel") { S.width = e.target.value; renderLib(); }
+  });
+  $("#q").addEventListener("input", e => { S.q = e.target.value; if (!location.hash.startsWith("#lib") && location.hash) location.hash = "#lib-" + S.pl; else renderLib(); });
+  $("#searchBtn").addEventListener("click", () => { const w = $("#searchWrap"); w.classList.toggle("hide-m"); if (!w.classList.contains("hide-m")) { w.style.cssText = "position:absolute;left:8px;right:8px;top:7px;max-width:none;z-index:5"; $("#q").focus(); } else w.style.cssText = ""; });
+  $("#drawerBtn").addEventListener("click", () => document.body.classList.toggle("drawer"));
+  $("#scrim").addEventListener("click", () => document.body.classList.remove("drawer"));
+  $("#jobsPill").addEventListener("click", () => { location.hash = "#admin-jobs"; });
+  $("#themeBtn").addEventListener("click", () => {
+    const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("yotto-proto-theme", r.dataset.theme); } catch (e) {}
+  });
+
+  route();
+})();
+</script>

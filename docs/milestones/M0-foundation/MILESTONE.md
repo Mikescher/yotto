@@ -1,0 +1,60 @@
+# M0 – Fundament
+
+**Status:** offen · **Abhängigkeiten:** keine
+
+## Ziel
+
+Ein leeres, aber vollständig baubares und deploybares Gerüst: Server startet, Login funktioniert, Layout mit Logo
+und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine hängen nur noch Fachlogik an.
+
+## Aufgaben
+
+### Projekt & Build
+- [ ] `go.mod` (Modul `yotto`, goext v0.0.647, templ, gin, sqlx, glebarez/go-sqlite, zerolog, esbuild)
+- [ ] Struktur wie in PLAN §3, `cmd/yotto/main.go` mit Subcommands (`serve`, später weitere)
+- [ ] `config.go` / `configNamespaces.go` (`CONF_NS`: local-host, local-docker, production) mit confext-Overrides;
+      Env nur für Infrastruktur: Port, `DATA_DIR` (/app), `CACHE_DIR`, `LOG_LEVEL`
+- [ ] `init.go` (exerr, zerolog), `dgi.go` + `_data/dgi.sh`, `errorTypes.go`
+- [ ] Makefile nach Vorlage ebook-db-webview: `build`, `run`, `generate` (enums, ids, templ, assets), `fmt`, `lint`,
+      `test`, `docker`, `push`, `test-output`
+- [ ] `_gen/assets`: esbuild-Go-API bündelt `web/ts/main.ts` → `webassets/dist/app.<hash>.js`, CSS → `app.<hash>.css`,
+      Manifest für templ (Asset-URLs mit Hash, `Cache-Control: immutable`)
+- [ ] `tsconfig.json` (strict), optional `make tscheck` via `npx tsc --noEmit`
+- [ ] `.gitignore` ergänzen (`*_templ.go`, `*_gen.go`, `webassets/dist`, `DOCKER_GIT_INFO`)
+
+### Docker & CI
+- [ ] Dockerfile: Builder `golang:1-trixie`, Runtime `debian:trixie-slim` + ffmpeg, python3, deno, git, openssh-client,
+      ca-certificates, tzdata; `EXPOSE 80`, Volume `/app`
+- [ ] Zugriff auf private goext-Abhängigkeit ohne Key im Repo (BuildKit-Secret bzw. CI-Secret)
+- [ ] `.gitea/workflows/build_and_deploy.yml` nach Vorlage (test, lint, build+push, deploy per SSH → `/var/docker/__run/yotto.sh`)
+- [ ] Beispiel-Startskript `_data/yotto.sh` (analog `youtube-dl-viewer.sh`, ro-Mounts für `/data/…`)
+
+### Datenbank
+- [ ] `db/`: Öffnen mit WAL, `foreign_keys`, `busy_timeout`; `sq.NewDB` mit Default-Convertern
+- [ ] Migrationsrunner (embed `db/migrations/*.sql`, `PRAGMA user_version`, in Transaktion)
+- [ ] Migration 0001: `settings`, `accounts`, `sessions`, `events`
+- [ ] csid-IDs via bfcodegen (`_gen/id-generate.go`)
+
+### HTTP & Auth
+- [ ] Router mit Gruppen `/`, `/api`, `/media`, `/static`; Middleware: Logging, gzip (nicht für `/media`), Recovery
+- [ ] Erststart: Admin-Account mit generiertem Passwort (Klartext in DB), einmalige Log-Ausgabe
+- [ ] Login-Seite (nur Passwort), Session-Cookie, Logout, CSRF-Token, Login-Rate-Limit
+- [ ] `yotto reset-password` Subcommand
+- [ ] HMAC-Secret in `settings` für spätere signierte Medien-URLs
+- [ ] `/api/health` (Version, Commit, DB ok)
+
+### Frontend-Basis
+- [ ] `views/layout.templ`: Top-Bar (Logo, Suche-Platzhalter, Jobs-Pill-Platzhalter, Theme, Verwaltung), Rail, Main
+- [ ] Logo als SVG-Komponente + Favicon + `manifest.webmanifest` (YouTube-artiges Badge mit Download-Pfeil und Strich, "YoTto")
+- [ ] CSS-Grundlage: Tokens (Light/Dark über `prefers-color-scheme` + `data-theme`), Typo, Buttons, Formulare, Tabellen,
+      Chips, Boxen – Stil wie Prototyp (`docs/prototype/yotto-ui.html`)
+- [ ] TS-Kern: Controller-Registry (`data-ctrl`), Props-Reader (`data-props`, JSON-Script), DOM-/Fetch-Helfer, Prefs,
+      Theme-Umschalter
+- [ ] Leere Seiten: Bibliothek (Platzhalter), Verwaltung → System (Version/Commit)
+
+## Akzeptanzkriterien
+
+- `make build && make run` startet lokal, Login mit geloggtem Passwort klappt, Theme-Umschaltung bleibt erhalten.
+- `make docker` baut ein Image, `docker run -v ./_run-data/app:/app` startet und legt DB + Admin an.
+- Push auf master baut und deployt (Deploy-Schritt darf bis M8 auf eine Test-Instanz zeigen).
+- Seite rendert ohne JS vollständig (JS nur für Interaktion).
