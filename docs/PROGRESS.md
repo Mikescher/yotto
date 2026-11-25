@@ -43,3 +43,8 @@ Paketplan:
 - Geprüft in Chrome: mp4/mkv(VP9, AV1)/webm, Range ab 4,93 GB → 206, signierte URL ohne Cookie, Manipulation → 403. M1 fertig.
 - Nicht prüfbar: Safari/iOS. Offen: Server-Shutdown wartet auf offene Streams. 9 DECISIONS-Einträge.
 
+### M1 Review · 963165b
+- Behoben: Shutdown bricht Streams sofort ab (sonst 5 s), Scan vs. Playlist-Löschung, Scan-Status-Reset, Symlinks nach außen, Dauer-Sortierung, Teil-Downloads mit Suffix.
+- Geprüft ohne Befund: Signaturen, Path-Traversal, /go-Redirects, Berechtigungen, XSS, Titelregeln, Import-Idempotenz.
+- Nicht geändert: kleiner Spalt beim Player mobil, kein Header-Timeout (bräuchte goext). M1 fertig.
+
