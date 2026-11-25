@@ -56,18 +56,3 @@ type Schedule struct {
 	CreatedAt     time.Time   `db:"created_at"`
 	UpdatedAt     time.Time   `db:"updated_at"`
 }
-
-// CacheEntry indexes one generated file below the cache dir; the cache page reads only this table.
-type CacheEntry struct {
-	VideoID      VideoID    `db:"video_id"`
-	Kind         CacheKind  `db:"kind"`
-	Variant      string     `db:"variant"`
-	Path         *string    `db:"path"`
-	Size         int64      `db:"size"`
-	Meta         *string    `db:"meta"`
-	SourceSize   int64      `db:"source_size"`
-	SourceMTime  time.Time  `db:"source_mtime"`
-	Error        *string    `db:"error"`
-	CreatedAt    time.Time  `db:"created_at"`
-	LastAccessAt *time.Time `db:"last_access_at"`
-}

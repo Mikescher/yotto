@@ -1,0 +1,226 @@
+// Package media generates everything derived from video files with ffmpeg/ffprobe: probe data, thumbnails and
+// preview sprites below the cache dir, indexed in cache_entries (transcodes follow). Library folders are only read.
+package media
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"yotto"
+	"yotto/db"
+	"yotto/models"
+	"yotto/services/jobs"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+)
+
+type Config struct {
+	CacheDir string
+	// TmpDir holds intermediate files (preview frames); it may be on another volume than CacheDir.
+	TmpDir  string
+	FFmpeg  string
+	FFprobe string
+}
+
+type Service struct {
+	db   *db.Database
+	jobs *jobs.Service
+	conf Config
+	now  func() time.Time
+
+	// serialises generation per video between playlist and single-video jobs
+	locks sync.Map
+
+	playlistJob *jobs.Type[PlaylistParams]
+	videoJob    *jobs.Type[VideoParams]
+	allJob      *jobs.Type[AllParams]
+}
+
+func New(d *db.Database, j *jobs.Service, conf Config) *Service {
+	if conf.FFmpeg == "" {
+		conf.FFmpeg = "ffmpeg"
+	}
+	if conf.FFprobe == "" {
+		conf.FFprobe = "ffprobe"
+	}
+	s := &Service{db: d, jobs: j, conf: conf, now: time.Now}
+	s.registerJobs(j)
+	return s
+}
+
+func (s *Service) CacheDir() string {
+	return s.conf.CacheDir
+}
+
+// Log is where generation reports; *jobs.Run implements it.
+type Log interface {
+	Logf(format string, args ...any)
+	Warnf(format string, args ...any)
+	Errorf(format string, args ...any)
+	LogCommand(program string, args []string)
+	LogOutput(text string)
+}
+
+func (s *Service) lock(id models.VideoID) func() {
+	l, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
+	m := l.(*sync.Mutex)
+	m.Lock()
+	return m.Unlock
+}
+
+// Source is a video file and what generation needs to know about it.
+type Source struct {
+	ID         models.VideoID
+	PlaylistID models.PlaylistID
+	Title      string
+	Root       string
+	RelPath    string
+	Size       int64
+	MTime      time.Time
+	// ThumbPath is the sidecar image relative to Root.
+	ThumbPath *string
+	// InfoDuration comes from info.json/info.toml; the probe duration wins.
+	InfoDuration *float64
+}
+
+func sourceOf(v models.Video, root string) Source {
+	return Source{
+		ID: v.ID, PlaylistID: v.PlaylistID, Title: v.Title, Root: root, RelPath: v.RelPath, Size: v.Size, MTime: v.MTime,
+		ThumbPath: v.ThumbPath, InfoDuration: v.Duration,
+	}
+}
+
+// abs resolves a path below the library root; the scanner only records local paths, this guards the invariant.
+func (src Source) abs(rel string) (string, error) {
+	p := filepath.FromSlash(rel)
+	if !filepath.IsLocal(p) {
+		return "", exerr.New(yotto.ErrFilesystem, "path leaves the library folder").Str("path", rel).Build()
+	}
+	return filepath.Join(src.Root, p), nil
+}
+
+// shard is the two-character directory below thumb/, preview/ and transcode/: the first characters after the ID prefix.
+func shard(id models.VideoID) string {
+	raw := strings.TrimPrefix(string(id), "VID")
+	if len(raw) < 2 {
+		return "__"
+	}
+	return raw[:2]
+}
+
+// CachePath is the path of a cache file relative to the cache dir, '/'-separated.
+func CachePath(kind models.CacheKind, id models.VideoID, variant string, ext string) string {
+	name := string(id)
+	if variant != "" {
+		name += "-" + variant
+	}
+	return path.Join(string(kind), shard(id), name+ext)
+}
+
+func (s *Service) absCache(rel string) string {
+	return filepath.Join(s.conf.CacheDir, filepath.FromSlash(rel))
+}
+
+// checkTools fails fast when ffmpeg or ffprobe is missing, so that is not stored as an error of every video.
+func (s *Service) checkTools() error {
+	for _, p := range []string{s.conf.FFmpeg, s.conf.FFprobe} {
+		if _, err := exec.LookPath(p); err != nil {
+			return exerr.Wrap(err, p+" not found").WithType(yotto.ErrConfig).Str("program", p).Build()
+		}
+	}
+	return nil
+}
+
+// errStderrLines bounds the process output kept in an error text.
+const errStderrLines = 3
+
+// run executes a short ffmpeg/ffprobe call. Its command line and output reach the log only when it fails.
+func (s *Service) run(ctx context.Context, lg Log, dir string, timeout time.Duration, program string, args ...string) (cmdext.CommandResult, error) {
+	res, err := cmdext.Runner(program).
+		Args(args).
+		Context(ctx).
+		KillProcessGroup().
+		InheritEnv().
+		Dir(dir).
+		Timeout(timeout).
+		FailOnTimeout().
+		FailOnExitCode().
+		Run()
+	if err == nil {
+		return res, nil
+	}
+	if ctx.Err() != nil || errors.Is(err, cmdext.ErrCanceled) {
+		return res, exerr.Wrap(err, "process cancelled").WithType(yotto.ErrProcess).Str("program", program).Build()
+	}
+	lg.LogCommand(program, args)
+	lg.LogOutput(res.StdErr)
+	msg := path.Base(program) + " failed"
+	switch {
+	case errors.Is(err, cmdext.ErrTimeout):
+		msg = path.Base(program) + " timed out after " + timeout.String()
+	case errors.Is(err, cmdext.ErrExitCode):
+		msg = path.Base(program) + " exited with code " + strconv.Itoa(res.ExitCode)
+	}
+	if tail := lastLines(res.StdErr, errStderrLines); tail != "" {
+		msg += ": " + tail
+	}
+	return res, exerr.Wrap(err, msg).WithType(yotto.ErrProcess).Str("program", program).Build()
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.TrimSpace(strings.Join(lines, " · "))
+}
+
+// ErrorText is the message stored for a failed generation (first line of the error chain, no stack).
+func ErrorText(err error) string {
+	if ee := exerr.FromError(err); ee != nil && ee.Message != "" {
+		return ee.Message
+	}
+	return err.Error()
+}
+
+// tmpDir creates a private working directory for one generation; remove it with the returned func.
+func (s *Service) tmpDir(prefix string) (string, func(), error) {
+	base := filepath.Join(s.conf.TmpDir, "media")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return "", nil, exerr.Wrap(err, "failed to create temp dir").WithType(yotto.ErrFilesystem).Str("dir", base).Build()
+	}
+	dir, err := os.MkdirTemp(base, prefix+"-*")
+	if err != nil {
+		return "", nil, exerr.Wrap(err, "failed to create temp dir").WithType(yotto.ErrFilesystem).Str("dir", base).Build()
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
+}
+
+// shardDir creates the directory of a cache file.
+func (s *Service) shardDir(rel string) (string, error) {
+	dir := filepath.Dir(s.absCache(rel))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", exerr.Wrap(err, "failed to create cache dir").WithType(yotto.ErrFilesystem).Str("dir", dir).Build()
+	}
+	return dir, nil
+}
+
+// effectiveDuration prefers the probe (exact) over info.json.
+func effectiveDuration(src Source, p *models.VideoProbe) float64 {
+	if p != nil && p.Duration != nil && *p.Duration > 0 {
+		return *p.Duration
+	}
+	if src.InfoDuration != nil && *src.InfoDuration > 0 {
+		return *src.InfoDuration
+	}
+	return 0
+}

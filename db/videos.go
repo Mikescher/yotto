@@ -78,12 +78,21 @@ func (d *Database) CountVideoSidecarErrors(ctx context.Context, pid models.Playl
 	return d.queryInt(ctx, "SELECT COUNT(*) FROM videos WHERE playlist_id = :pid AND sidecar_error IS NOT NULL AND missing_since IS NULL", sq.PP{"pid": pid})
 }
 
+// videoListColumns select from videoListFrom; ffprobe values fill in what info.json does not have.
 const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.scan_sig, v.extractor_id, v.title, substr(v.description, 1, 240) AS desc_head,
-	v.upload_date, v.duration, v.uploader, v.view_count, v.width, v.height, v.thumb_path, v.first_seen_at`
+	v.upload_date, COALESCE(v.duration, pr.duration) AS duration, v.uploader, v.view_count, COALESCE(v.width, pr.width) AS width,
+	COALESCE(v.height, pr.height) AS height, v.thumb_path, v.first_seen_at,
+	ts.created_at AS thumb_s_at, tm.created_at AS thumb_m_at, pv.created_at AS preview_at, pv.meta AS preview_meta`
+
+const videoListFrom = `videos v
+	LEFT JOIN video_probes pr ON pr.video_id = v.id
+	LEFT JOIN cache_entries ts ON ts.video_id = v.id AND ts.kind = 'thumb' AND ts.variant = 's' AND ts.path IS NOT NULL
+	LEFT JOIN cache_entries tm ON tm.video_id = v.id AND tm.kind = 'thumb' AND tm.variant = 'm' AND tm.path IS NOT NULL
+	LEFT JOIN cache_entries pv ON pv.video_id = v.id AND pv.kind = 'preview' AND pv.variant = '' AND pv.path IS NOT NULL`
 
 // ListLibraryVideos returns the videos of a playlist that are present on disk.
 func (d *Database) ListLibraryVideos(ctx context.Context, pid models.PlaylistID) ([]models.VideoListItem, error) {
-	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, "SELECT "+videoListColumns+" FROM videos v WHERE v.playlist_id = :pid AND v.missing_since IS NULL ORDER BY v.rel_path", sq.PP{"pid": pid}, sq.SModeExtended, sq.Safe)
+	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, "SELECT "+videoListColumns+" FROM "+videoListFrom+" WHERE v.playlist_id = :pid AND v.missing_since IS NULL ORDER BY v.rel_path", sq.PP{"pid": pid}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to query videos")
 	}
@@ -109,7 +118,7 @@ func (d *Database) SearchVideos(ctx context.Context, terms []string, pids []mode
 		pp[k] = "%" + likeEscaper.Replace(Fold(t)) + "%"
 		where = append(where, "yotto_fold(v.title || ' ' || COALESCE(v.uploader, '') || ' ' || v.rel_path || ' ' || COALESCE(v.extractor_id, '')) LIKE :"+k+` ESCAPE '\'`)
 	}
-	sqlstr := "SELECT " + videoListColumns + " FROM videos v JOIN playlists p ON p.id = v.playlist_id WHERE " + strings.Join(where, " AND ") +
+	sqlstr := "SELECT " + videoListColumns + " FROM "+videoListFrom+" JOIN playlists p ON p.id = v.playlist_id WHERE " + strings.Join(where, " AND ") +
 		" ORDER BY v.upload_date DESC, p.sort, v.rel_path LIMIT :lim"
 	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, sqlstr, pp, sq.SModeExtended, sq.Safe)
 	if err != nil {

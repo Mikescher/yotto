@@ -165,6 +165,18 @@ func (r *Run) Errorf(format string, args ...any) {
 	r.writeLine(LevelError, fmt.Sprintf(format, args...))
 }
 
+// LogCommand writes a command line, for processes run without Command (e.g. many short ones logged only on failure).
+func (r *Run) LogCommand(program string, args []string) {
+	r.writeLine(LevelCommand, quoteCommand(program, args))
+}
+
+// LogOutput writes process output.
+func (r *Run) LogOutput(text string) {
+	if text = strings.TrimRight(text, "\n"); text != "" {
+		r.writeLine(LevelOutput, text)
+	}
+}
+
 // Progress reports done of total units; it is written to the DB at most every 2 s.
 func (r *Run) Progress(done int64, total int64) {
 	if total <= 0 {

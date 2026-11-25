@@ -68,6 +68,11 @@ type VideoListItem struct {
 	Height      *int64     `db:"height"`
 	ThumbPath   *string    `db:"thumb_path"`
 	FirstSeenAt time.Time  `db:"first_seen_at"`
+	// creation times of the cached thumbnails and the preview sprite (nil = not generated)
+	ThumbSAt    *time.Time `db:"thumb_s_at"`
+	ThumbMAt    *time.Time `db:"thumb_m_at"`
+	PreviewAt   *time.Time `db:"preview_at"`
+	PreviewMeta *string    `db:"preview_meta"`
 }
 
 // SourceURL is the page of the video at its origin (only http/https), or "".

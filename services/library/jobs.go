@@ -94,6 +94,11 @@ func (s *Service) runScanJob(ctx context.Context, r *jobs.Run, p ScanParams) err
 	r.Logf("%d Videos: %d neu, %d aktualisiert, %d unverändert, %d verschwunden, %d zurück, %d mit fehlerhaften Metadaten",
 		res.Total, res.New, res.Updated, res.Unchanged, res.Missing, res.Returned, res.SidecarErrors)
 	r.SetResult(scanSummary(res))
+	if s.AfterChanges != nil && res.New+res.Updated+res.Returned > 0 {
+		if err := s.AfterChanges(ctx, r, p.PlaylistID); err != nil {
+			r.Warnf("Folgejob konnte nicht eingereiht werden: %s", jobs.ErrorText(err))
+		}
+	}
 	return nil
 }
 

@@ -29,6 +29,9 @@ type Service struct {
 	jobs       *jobs.Service
 	scanJob    *jobs.Type[ScanParams]
 	scanAllJob *jobs.Type[ScanAllParams]
+
+	// AfterChanges runs after a scan job found new, changed or returned videos (queues media generation).
+	AfterChanges func(ctx context.Context, r *jobs.Run, pid models.PlaylistID) error
 }
 
 func New(d *db.Database, ev *events.Service, j *jobs.Service) *Service {

@@ -15,6 +15,7 @@ import (
 	"yotto/services/jobs"
 	"yotto/services/library"
 	"yotto/services/live"
+	"yotto/services/media"
 	"yotto/services/overview"
 	"yotto/services/playlists"
 	"yotto/services/settings"
@@ -33,6 +34,7 @@ type Application struct {
 	Auth      *auth.Service
 	Playlists *playlists.Service
 	Library   *library.Service
+	Media     *media.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -76,8 +78,11 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		DryRun: app.DryRun,
 	})
 	app.Library = library.New(database, ev, app.Jobs)
+	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir()})
+	app.Library.AfterChanges = app.Media.AfterScan
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
+	app.Overview.RegisterModule(app.Media.HealthModule())
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()
 	}
