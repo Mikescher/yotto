@@ -1,6 +1,6 @@
 # M1 – Bibliothek & Wiedergabe
 
-**Status:** in Arbeit · **Abhängigkeiten:** M0
+**Status:** fertig · **Abhängigkeiten:** M0
 
 ## Ziel
 
@@ -42,14 +42,14 @@ UI-Vorlage: `docs/prototype/yotto-ui.html`.
 - [x] Mobil: Top-Bar zweizeilig, Popover als Bottom-Sheet, 2-spaltiges Grid
 
 ### Wiedergabe
-- [ ] Wiedergabemodus je Playlist (Default) + Umschalter in der Top-Bar; Modi: Automatisch, Datei (seekable via
+- [x] Wiedergabemodus je Playlist (Default) + Umschalter in der Top-Bar; Modi: Automatisch, Datei (seekable via
       `ginext.Seekable`), Download, VLC-Stream (`vlc://` + signierte URL), YouTube
-- [ ] Externe Modi (Download, VLC, YouTube): Klick auf ein Video öffnet direkt das Ziel; ⓘ-Button an Karte/Zeile führt
+- [x] Externe Modi (Download, VLC, YouTube): Klick auf ein Video öffnet direkt das Ziel; ⓘ-Button an Karte/Zeile führt
       zur Detailseite
-- [ ] Signierte Medien-URLs (HMAC + Ablauf) für `/media/...`
-- [ ] `/watch/<videoID>`: Player, Titel/Meta, dezente Icon-Buttons (Modus, Download, YouTube), Tabs Beschreibung /
+- [x] Signierte Medien-URLs (HMAC + Ablauf) für `/media/...`
+- [x] `/watch/<videoID>`: Player, Titel/Meta, dezente Icon-Buttons (Modus, Download, YouTube), Tabs Beschreibung /
       Datei & Metadaten (Timeline in M2, Verlauf in M5), "Weiter in <Playlist>"
-- [ ] Tastatur: Leertaste, ←/→, F, Esc
+- [x] Tastatur: Leertaste, ←/→, F, Esc
 
 ### Legacy-Import
 - [x] `cmd/scripts/import-runconf <datei>`: legt Playlists + Library-Modul an (name → Gruppe/Name an `/` getrennt,
@@ -63,3 +63,16 @@ UI-Vorlage: `docs/prototype/yotto-ui.html`.
 - Anime/Kids zeigen die Titel aus `.info.toml`.
 - Seeking in einer 5-GB-mkv funktioniert (Range > 2 GB).
 - Bibliothek ist am Handy bedienbar.
+
+### Prüfstand (2026-11-25)
+
+- runconf-Import: verifiziert in M1a (24 Playlists in der lokalen Test-DB, Einstellungen stichprobenartig verglichen).
+- Favorites: verifiziert. 945 Videos, Footer „Gesamt“ ~32 ms (DB < 1 ms), Rescan ohne Änderungen 80 ms.
+- `.info.toml`: verifiziert. Anime 38/38 und Kids 54/56 Videos haben eine `.info.toml`, die Titel entsprechen deren `title`.
+- Seeking > 2 GB: verifiziert. Chrome spielt eine 5,7-GB-mkv (VP9/Opus), Sprung auf 80 % lädt per Range ab 4,93 GB (206,
+  `If-Range` mit ETag); die signierte VLC-URL liefert ohne Cookie ab Byte 5 000 000 000 (curl, 206); API-Test mit
+  5-GiB-Sparse-Datei.
+- Handy: verifiziert in Chrome bei 390 px (Bibliothek inkl. ⓘ-Buttons in externen Modi, Watch-Seite, Light/Dark).
+- Wiedergabe im Browser: mp4 (H.264), mkv (VP9, AV1), webm (H.264/AAC) spielen; Hinweis bei nicht abspielbarem Format
+  mit simuliertem `canPlayType`; externe Modi über `/go/…` (Ziele per curl geprüft, VLC nicht gestartet). Safari/iOS:
+  nicht prüfbar (kein Gerät).

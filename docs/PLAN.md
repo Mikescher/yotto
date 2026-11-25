@@ -157,7 +157,8 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   VLC-Stream, YouTube. Default je Playlist, umschaltbar über einen Icon-Button in der Bibliothek. Bei externen Modi
   (Download, VLC, YouTube) öffnet ein Klick auf das Video direkt das Ziel; ein ⓘ-Button an der Karte führt zur Detailseite.
 - **Raw-seekable**: `ginext.Seekable` (http.ServeContent) → korrekte Ranges, auch > 2 GB.
-- **Medien-URLs** sind signiert (HMAC, Ablaufzeit), damit VLC-Links und Downloads ohne Cookie funktionieren.
+- **Medien-URLs** sind signiert (HMAC, Ablaufzeit 24 h), damit VLC-Links und Downloads ohne Cookie funktionieren. Sie entstehen erst
+  beim Klick über `/go/<videoID>/<modus>` (302 auf signierte URL, `vlc://…` oder die Originalseite); der Player nutzt das Session-Cookie.
 
 ### Cache-Layout (neu)
 
