@@ -13,9 +13,14 @@ import (
 // (gin.Context.Value only resolves non-string keys through the request context).
 func (mw *Middleware) Timing() gin.HandlerFunc {
 	return func(g *gin.Context) {
-		t := db.NewRequestTiming()
-		g.Set(db.TimingKey, t)
-		g.Request = g.Request.WithContext(context.WithValue(g.Request.Context(), db.TimingKey, t))
+		attachTiming(g)
 		g.Next()
 	}
+}
+
+func attachTiming(g *gin.Context) *db.RequestTiming {
+	t := db.NewRequestTiming()
+	g.Set(db.TimingKey, t)
+	g.Request = g.Request.WithContext(context.WithValue(g.Request.Context(), db.TimingKey, t))
+	return t
 }

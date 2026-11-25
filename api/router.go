@@ -16,6 +16,7 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/langext"
+	"github.com/gin-gonic/gin"
 )
 
 type Router struct {
@@ -29,13 +30,17 @@ type Router struct {
 }
 
 func NewRouter(app *application.Application) *Router {
+	mw := middleware.New(app)
+
 	r := &Router{
 		engine: ginext.NewEngine(ginext.Options{
-			AllowCors:       langext.PFalse,
-			GinDebug:        new(app.Conf.GinDebug),
-			SuppressGinLogs: langext.PTrue,
-			BufferBody:      langext.PFalse,
-			Timeout:         new(120 * time.Second),
+			AllowCors:             langext.PFalse,
+			GinDebug:              new(app.Conf.GinDebug),
+			SuppressGinLogs:       langext.PTrue,
+			BufferBody:            langext.PFalse,
+			Timeout:               new(120 * time.Second),
+			ListenerBeforeRequest: []func(g *gin.Context){mw.BeforeNoRoute},
+			ListenerAfterRequest:  []func(g *gin.Context, resp ginext.HTTPResponse){mw.AfterNoRoute},
 			DebugTrimHandlerPrefixes: []string{
 				"api.(*Router).init.",
 				"middleware.(*Middleware).",
@@ -44,7 +49,7 @@ func NewRouter(app *application.Application) *Router {
 		}),
 		app:     app,
 		handler: handler.New(app),
-		mw:      middleware.New(app),
+		mw:      mw,
 		address: net.JoinHostPort(app.Conf.Host, strconv.Itoa(app.Conf.Port)),
 	}
 

@@ -11,7 +11,7 @@ templ LoginPage(errMsg string, next string) {
 				<h1>Anmelden</h1>
 				@CSRFField()
 				<input type="hidden" name="next" value={ next }/>
-				<input type="text" autocomplete="username" value="yotto" hidden/>
+				<input id="username" type="text" autocomplete="username" value="yotto" hidden/>
 				<label class="sr-only" for="password">Passwort</label>
 				<input class="input" id="password" type="password" name="password" placeholder="Passwort" autocomplete="current-password" autofocus required/>
 				if errMsg != "" {

@@ -214,9 +214,10 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 }
 
 // Resolve returns the account of a valid session token, or nil if the token is unknown or expired.
-func (s *Service) Resolve(ctx context.Context, token string) (*models.Account, error) {
+// refreshed reports that the session's expiry was extended, so the cookie has to be sent again.
+func (s *Service) Resolve(ctx context.Context, token string) (acc *models.Account, refreshed bool, err error) {
 	if token == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	now := s.now()
@@ -224,27 +225,28 @@ func (s *Service) Resolve(ctx context.Context, token string) (*models.Account, e
 
 	sess, err := s.db.GetSession(ctx, hash, now)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if sess == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 
-	acc, err := s.db.GetAccount(ctx, sess.AccountID)
+	acc, err = s.db.GetAccount(ctx, sess.AccountID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if acc == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	if now.Sub(sess.LastSeenAt) > sessionTouchInterval {
 		if err := s.db.TouchSession(ctx, hash, now, now.Add(SessionLifetime)); err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		refreshed = true
 	}
 
-	return acc, nil
+	return acc, refreshed, nil
 }
 
 func HashToken(token string) string {

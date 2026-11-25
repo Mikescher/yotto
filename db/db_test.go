@@ -192,3 +192,56 @@ func TestTimingListener(t *testing.T) {
 		t.Fatalf("timing not recorded: count=%d time=%v", rt.DBCount(), rt.DBTime())
 	}
 }
+
+func TestPragmasOnEveryPoolConnection(t *testing.T) {
+	ctx := context.Background()
+	d, _ := openTestDB(t)
+
+	for i := range 3 {
+		conn, err := d.xdb.Connx(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+
+		var fk, busy int
+		if err := conn.GetContext(ctx, &fk, "PRAGMA foreign_keys"); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.GetContext(ctx, &busy, "PRAGMA busy_timeout"); err != nil {
+			t.Fatal(err)
+		}
+		if fk != 1 || busy != 15000 {
+			t.Errorf("connection %d: foreign_keys=%d busy_timeout=%d", i, fk, busy)
+		}
+	}
+}
+
+func TestFailedMigrationRollsBack(t *testing.T) {
+	ctx := context.Background()
+	d, _ := openTestDB(t)
+
+	before, err := d.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bad := migration{Version: before + 1, Name: "9999_bad.sql", SQL: "CREATE TABLE half_applied (a INTEGER); CREATE TABLE settings (a INTEGER);"}
+	if _, err := d.applyMigration(ctx, bad); err == nil {
+		t.Fatal("migration must fail")
+	}
+
+	after, err := d.SchemaVersion(ctx)
+	if err != nil || after != before {
+		t.Fatalf("user_version changed: %d -> %d (%v)", before, after, err)
+	}
+	n, err := d.queryInt(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'half_applied'", nil)
+	if err != nil || n != 0 {
+		t.Fatalf("first statement of the failed migration was kept: %d %v", n, err)
+	}
+
+	applied, err := d.applyMigration(ctx, migration{Version: before, Name: "already.sql", SQL: "CREATE TABLE settings (a INTEGER);"})
+	if err != nil || applied {
+		t.Fatalf("an applied version must be skipped: %v %v", applied, err)
+	}
+}

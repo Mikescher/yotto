@@ -208,7 +208,7 @@ Der nächste Library-Scan findet die Datei dann als normales Sidecar.
 - Rollen: `admin` (alles), `viewer` (nur Bibliothek, optional auf Playlists beschränkt).
   Optional "Bibliothek ohne Login" (anonymer Viewer mit konfigurierbaren Playlists).
 - Session-Cookie (HttpOnly, SameSite=Lax), CSRF-Token für mutierende Requests (Double-Submit-Cookie `yotto_csrf` +
-  Formularfeld `_csrf` bzw. Header `X-CSRF-Token`, fremde `Origin` abgelehnt), Login-Rate-Limit (je IP und global).
+  Formularfeld `_csrf` bzw. Header `X-CSRF-Token`, Cross-Site-Requests über `Sec-Fetch-Site`, ersatzweise `Origin`, abgelehnt), Login-Rate-Limit (je IP und global).
 
 ## 4. Frontend-Architektur
 

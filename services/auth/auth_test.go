@@ -44,11 +44,11 @@ func TestInitialAdminAndLogin(t *testing.T) {
 		t.Fatalf("login: %v %v", got, err)
 	}
 
-	resolved, err := s.Resolve(ctx, token)
+	resolved, _, err := s.Resolve(ctx, token)
 	if err != nil || resolved == nil || resolved.ID != acc.ID {
 		t.Fatalf("resolve: %v %v", resolved, err)
 	}
-	if r, _ := s.Resolve(ctx, token+"x"); r != nil {
+	if r, _, _ := s.Resolve(ctx, token+"x"); r != nil {
 		t.Fatal("unknown token must not resolve")
 	}
 
@@ -60,7 +60,7 @@ func TestInitialAdminAndLogin(t *testing.T) {
 	if err := s.Logout(ctx, token); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := s.Resolve(ctx, token); r != nil {
+	if r, _, _ := s.Resolve(ctx, token); r != nil {
 		t.Fatal("logged out token must not resolve")
 	}
 }
@@ -99,7 +99,7 @@ func TestResetPassword(t *testing.T) {
 	if err != nil || acc2.ID != acc.ID || pw2 == pw {
 		t.Fatalf("reset: %v %q %v", acc2, pw2, err)
 	}
-	if r, _ := s.Resolve(ctx, token); r != nil {
+	if r, _, _ := s.Resolve(ctx, token); r != nil {
 		t.Fatal("reset must end existing sessions")
 	}
 	if _, _, err := s.Login(ctx, pw, "", "1.1.1.1"); err == nil {
@@ -126,9 +126,13 @@ func TestSessionTouch(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, refreshed, _ := s.Resolve(ctx, token); refreshed {
+		t.Fatal("a fresh session must not be rewritten on every request")
+	}
+
 	s.now = func() time.Time { return base.Add(SessionLifetime - time.Minute) }
-	if r, _ := s.Resolve(ctx, token); r == nil {
-		t.Fatal("session must still be valid")
+	if r, refreshed, _ := s.Resolve(ctx, token); r == nil || !refreshed {
+		t.Fatalf("session must still be valid and be refreshed: %v %v", r, refreshed)
 	}
 
 	sess, err := d.GetSession(ctx, HashToken(token), base.Add(SessionLifetime+time.Hour))

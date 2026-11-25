@@ -27,10 +27,11 @@ func Open(ctx context.Context, path string) (*Database, error) {
 		return nil, exerr.Wrap(err, "failed to create db directory").WithType(yotto.ErrFilesystem).Str("path", path).Build()
 	}
 
+	// the driver runs these on every new pool connection, in this order; busy_timeout first so the others already wait on locks
 	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(15000)")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "foreign_keys(1)")
-	q.Add("_pragma", "busy_timeout(15000)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	// write transactions take the lock up front; deferred upgrades fail with SQLITE_BUSY instead of waiting
 	q.Add("_txlock", "immediate")

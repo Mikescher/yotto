@@ -76,10 +76,16 @@ func (h Handler) Logout(pctx ginext.PreContext) ginext.HTTPResponse {
 		WithCookie(auth.SessionCookieName, "", -1, "/", "", h.app.Conf.CookieSecure, true)
 }
 
-// safeNext only allows local absolute paths as redirect target.
+// safeNext only allows local absolute paths as redirect target. Browsers drop tabs and newlines from URLs and
+// read a backslash as "/", so either could turn the target into a protocol-relative URL ("//evil.example").
 func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
 		return "/"
+	}
+	for _, c := range next {
+		if c < 0x20 || c == 0x7f || c == '\\' {
+			return "/"
+		}
 	}
 	return next
 }

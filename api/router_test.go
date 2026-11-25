@@ -136,12 +136,62 @@ func TestLoginFlow(t *testing.T) {
 
 func TestOpenRedirectIsBlocked(t *testing.T) {
 	c, pw := setup(t)
+
+	for _, next := range []string{"//evil.example/x", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example", "evil.example"} {
+		delete(c.cookies, auth.SessionCookieName)
+		csrf := rexCSRF.FindStringSubmatch(c.get("/login").Body.String())[1]
+		rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}, "next": {next}}, nil)
+		if rec.Header().Get("Location") != "/" {
+			t.Errorf("next=%q: redirect target %q", next, rec.Header().Get("Location"))
+		}
+	}
+}
+
+func TestCrossSiteRequestsAreRejected(t *testing.T) {
+	c, pw := setup(t)
 	csrf := rexCSRF.FindStringSubmatch(c.get("/login").Body.String())[1]
 
-	rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}, "next": {"//evil.example/x"}}, nil)
-	if rec.Header().Get("Location") != "/" {
-		t.Fatalf("redirect target: %q", rec.Header().Get("Location"))
+	if rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}}, map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site: %d", rec.Code)
 	}
+	if rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}}, map[string]string{"Sec-Fetch-Site": "same-site"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("same-site: %d", rec.Code)
+	}
+	// behind a reverse proxy Origin and Host can differ; Sec-Fetch-Site decides
+	hdr := map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://yotto.example"}
+	if rec := c.post("/login", url.Values{"password": {pw}, "_csrf": {csrf}}, hdr); rec.Code != http.StatusSeeOther {
+		t.Fatalf("same-origin behind proxy: %d", rec.Code)
+	}
+}
+
+func TestSessionCookieSlides(t *testing.T) {
+	c, pw := setup(t)
+	login(t, c, pw)
+
+	if rec := c.get("/"); rec.Code != http.StatusOK || hasCookie(rec, auth.SessionCookieName) {
+		t.Fatalf("fresh session must not resend the cookie: %d", rec.Code)
+	}
+
+	if _, err := c.r.app.DB.SQ().Exec(context.Background(), "UPDATE sessions SET last_seen_at = 0", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec := c.get("/")
+	if rec.Code != http.StatusOK || !hasCookie(rec, auth.SessionCookieName) {
+		t.Fatalf("refreshed session must resend the cookie: %d", rec.Code)
+	}
+	ck := c.cookies[auth.SessionCookieName]
+	if ck.MaxAge != int(auth.SessionLifetime.Seconds()) || !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("refreshed cookie: %+v", ck)
+	}
+}
+
+func hasCookie(rec *httptest.ResponseRecorder, name string) bool {
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestGzipAndStatic(t *testing.T) {
@@ -173,12 +223,22 @@ func TestGzipAndStatic(t *testing.T) {
 }
 
 func TestNotFound(t *testing.T) {
-	c, _ := setup(t)
+	c, pw := setup(t)
 	if rec := c.get("/api/nope"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "ROUTE_NOT_FOUND") {
 		t.Fatalf("api 404: %d", rec.Code)
 	}
 	if rec := c.get("/nope"); rec.Code != http.StatusNotFound {
 		t.Fatalf("html 404: %d", rec.Code)
+	}
+
+	login(t, c, pw)
+	rec := c.get("/nope")
+	body := rec.Body.String()
+	if rec.Code != http.StatusNotFound || !strings.Contains(body, `action="/logout"`) || strings.Contains(body, `name="csrf-token" content=""`) {
+		t.Fatal("404 page must render the logged-in layout with a csrf token")
+	}
+	if strings.Contains(body, `DB-Abfragen: 0"`) {
+		t.Error("404 page footer lacks DB timing")
 	}
 }
 

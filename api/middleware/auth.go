@@ -14,26 +14,42 @@ import (
 // Session resolves the session cookie (if any) into the current account.
 func (mw *Middleware) Session() gin.HandlerFunc {
 	return func(g *gin.Context) {
-		g.SetSameSite(http.SameSiteLaxMode)
-
-		token, err := g.Cookie(auth.SessionCookieName)
-		if err != nil || token == "" {
-			g.Next()
-			return
-		}
-
-		acc, err := mw.app.Auth.Resolve(g.Request.Context(), token)
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to resolve session")
-			g.Next()
-			return
-		}
-		if acc != nil {
-			reqctx.SetAccount(g, acc)
-			reqctx.SetSessionToken(g, token)
-		}
-
+		mw.resolveSession(g)
 		g.Next()
+	}
+}
+
+func (mw *Middleware) resolveSession(g *gin.Context) {
+	g.SetSameSite(http.SameSiteLaxMode)
+
+	token, err := g.Cookie(auth.SessionCookieName)
+	if err != nil || token == "" {
+		return
+	}
+
+	acc, refreshed, err := mw.app.Auth.Resolve(g.Request.Context(), token)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to resolve session")
+		return
+	}
+	if acc == nil {
+		return
+	}
+
+	reqctx.SetAccount(g, acc)
+	reqctx.SetSessionToken(g, token)
+
+	// the cookie's Max-Age has to slide together with the session's expires_at
+	if refreshed {
+		http.SetCookie(g.Writer, &http.Cookie{
+			Name:     auth.SessionCookieName,
+			Value:    token,
+			Path:     "/",
+			MaxAge:   int(auth.SessionLifetime.Seconds()),
+			Secure:   mw.app.Conf.CookieSecure,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
 	}
 }
 

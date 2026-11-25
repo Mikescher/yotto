@@ -85,7 +85,7 @@
   html.js .shell.adm .rail {
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; width: 240px; overflow-y: auto;
     padding-top: calc(env(safe-area-inset-top, 0px) + 2px); padding-left: env(safe-area-inset-left, 0px);
-    transform: translateX(-105%); transition: transform .18s, visibility .18s; box-shadow: 0 0 24px rgba(0, 0, 0, .3); visibility: hidden;
+    transform: translateX(-105%); transition: transform .18s, visibility .18s; box-shadow: var(--pop-shadow); visibility: hidden;
   }
   html.js .shell.adm .rail-in { position: static; max-height: none; }
   html.js body.drawer .shell.adm .rail { transform: none; visibility: visible; }

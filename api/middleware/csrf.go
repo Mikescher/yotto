@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"yotto/api/reqctx"
 
@@ -23,23 +24,10 @@ const (
 
 // CSRF implements the double-submit pattern: an HttpOnly random cookie whose value every mutating request
 // must repeat in the X-CSRF-Token header or the _csrf form field. Pages expose the token via reqctx.CSRF.
-// A cross-site Origin header is rejected as well.
+// Cross-site requests are rejected as well.
 func (mw *Middleware) CSRF() gin.HandlerFunc {
 	return func(g *gin.Context) {
-		token, err := g.Cookie(CSRFCookieName)
-		if err != nil || len(token) < 32 {
-			token = newCSRFToken()
-			http.SetCookie(g.Writer, &http.Cookie{
-				Name:     CSRFCookieName,
-				Value:    token,
-				Path:     "/",
-				MaxAge:   csrfCookieMaxAge,
-				Secure:   mw.app.Conf.CookieSecure,
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-			})
-		}
-		reqctx.SetCSRF(g, token)
+		token := mw.ensureCSRFToken(g)
 
 		switch g.Request.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -47,7 +35,7 @@ func (mw *Middleware) CSRF() gin.HandlerFunc {
 			return
 		}
 
-		if !sameOrigin(g) {
+		if crossSite(g) {
 			rejectCSRF(g, "cross-origin request")
 			return
 		}
@@ -65,20 +53,49 @@ func (mw *Middleware) CSRF() gin.HandlerFunc {
 	}
 }
 
-func sameOrigin(g *gin.Context) bool {
+func (mw *Middleware) ensureCSRFToken(g *gin.Context) string {
+	token, err := g.Cookie(CSRFCookieName)
+	if err != nil || len(token) < 32 {
+		token = newCSRFToken()
+		http.SetCookie(g.Writer, &http.Cookie{
+			Name:     CSRFCookieName,
+			Value:    token,
+			Path:     "/",
+			MaxAge:   csrfCookieMaxAge,
+			Secure:   mw.app.Conf.CookieSecure,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+	reqctx.SetCSRF(g, token)
+	return token
+}
+
+// crossSite prefers Sec-Fetch-Site, which the browser derives from the page origin and is therefore independent
+// of the Host header a reverse proxy forwards. Origin vs. Host is only the fallback for browsers without it.
+func crossSite(g *gin.Context) bool {
+	switch g.GetHeader("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return false
+	case "":
+	default:
+		return true
+	}
+
 	origin := g.GetHeader("Origin")
-	if origin == "" || origin == "null" {
-		return origin == ""
+	if origin == "" {
+		return false
 	}
 	u, err := url.Parse(origin)
 	if err != nil {
-		return false
+		return true
 	}
 	host := g.Request.Host
 	if fwd := g.GetHeader("X-Forwarded-Host"); fwd != "" {
-		host = fwd
+		host, _, _ = strings.Cut(fwd, ",")
+		host = strings.TrimSpace(host)
 	}
-	return u.Host == host
+	return u.Host != host
 }
 
 func rejectCSRF(g *gin.Context, reason string) {

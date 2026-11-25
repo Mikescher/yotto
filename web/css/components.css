@@ -140,8 +140,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   display: flex; align-items: center; gap: 8px; background: var(--fg); color: var(--bg); padding: 7px 12px; border-radius: 5px;
   font-size: 12.5px; box-shadow: var(--pop-shadow); pointer-events: auto; animation: toast-in .15s ease-out;
 }
-.toast.bad { background: var(--bad); color: #fff; }
-.toast.ok { background: var(--ok); color: #fff; }
+.toast.bad { background: var(--bad); color: var(--on-accent); }
+.toast.ok { background: var(--ok); color: var(--on-accent); }
 .toast button { border: 0; background: none; color: inherit; opacity: .7; cursor: pointer; padding: 0 0 0 4px; font-size: 15px; line-height: 1; }
 .toast button:hover { opacity: 1; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
