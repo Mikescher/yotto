@@ -1,6 +1,6 @@
 # M0 – Fundament
 
-**Status:** offen · **Abhängigkeiten:** keine
+**Status:** in Arbeit · **Abhängigkeiten:** keine
 
 ## Ziel
 
@@ -10,40 +10,40 @@ und Light/Dark steht, CI baut und deployt das Image. Alle späteren Meilensteine
 ## Aufgaben
 
 ### Projekt & Build
-- [ ] `go.mod` (Modul `yotto`, goext v0.0.648, templ, gin, sqlx, glebarez/go-sqlite, zerolog, esbuild)
-- [ ] Struktur wie in PLAN §3, `cmd/yotto/main.go` mit Subcommands (`serve`, später weitere)
-- [ ] `config.go` / `configNamespaces.go` (`CONF_NS`: local-host, local-docker, production) mit confext-Overrides;
+- [x] `go.mod` (Modul `yotto`, goext v0.0.648, templ, gin, sqlx, glebarez/go-sqlite, zerolog, esbuild)
+- [x] Struktur wie in PLAN §3, `cmd/yotto/main.go` mit Subcommands (`serve`, später weitere)
+- [x] `config.go` / `configNamespaces.go` (`CONF_NS`: local-host, local-docker, production) mit confext-Overrides;
       Env nur für Infrastruktur: Port, `DATA_DIR` (/app), `CACHE_DIR` (/cache), `LOG_LEVEL`
-- [ ] `cmd/scripts/` als Ort für Einmal-Werkzeuge anlegen (eigene `main`-Pakete, teilen `db/` und `services/legacy`)
+- [x] `cmd/scripts/` als Ort für Einmal-Werkzeuge anlegen (eigene `main`-Pakete, teilen `db/` und `services/legacy`)
 - [x] goext auf die Version mit erweitertem `cmdext` heben (v0.0.648: Context, Dir, InheritEnv, Prozessgruppen-Kill, ungepuffert)
-- [ ] `init.go` (exerr, zerolog), `dgi.go` + `_data/dgi.sh`, `errorTypes.go`
-- [ ] Makefile nach Vorlage ebook-db-webview: `build`, `run`, `generate` (enums, ids, templ, assets), `fmt`, `lint`,
+- [x] `init.go` (exerr, zerolog), `dgi.go` + `_data/dgi.sh`, `errorTypes.go`
+- [x] Makefile nach Vorlage ebook-db-webview: `build`, `run`, `generate` (enums, ids, templ, assets), `fmt`, `lint`,
       `test`, `docker`, `push`, `test-output`
-- [ ] `_gen/assets`: esbuild-Go-API bündelt `web/ts/main.ts` → `webassets/dist/app.<hash>.js`, CSS → `app.<hash>.css`,
+- [x] `_gen/assets`: esbuild-Go-API bündelt `web/ts/main.ts` → `webassets/dist/app.<hash>.js`, CSS → `app.<hash>.css`,
       Manifest für templ (Asset-URLs mit Hash, `Cache-Control: immutable`)
-- [ ] `tsconfig.json` (strict), optional `make tscheck` via `npx tsc --noEmit`
-- [ ] `.gitignore` ergänzen (`*_templ.go`, `*_gen.go`, `webassets/dist`, `DOCKER_GIT_INFO`)
+- [x] `tsconfig.json` (strict), optional `make tscheck` via `npx tsc --noEmit`
+- [x] `.gitignore` ergänzen (`*_templ.go`, `*_gen.go`, `webassets/dist`, `DOCKER_GIT_INFO`)
 
 ### Docker & CI
-- [ ] Dockerfile: Builder `golang:1-trixie`, Runtime `debian:trixie-slim` + ffmpeg, python3, deno, git, openssh-client,
+- [x] Dockerfile: Builder `golang:1-trixie`, Runtime `debian:trixie-slim` + ffmpeg, python3, deno, git, openssh-client,
       ca-certificates, tzdata; `EXPOSE 80`, Volumes `/app` und `/cache`
-- [ ] Zugriff auf private goext-Abhängigkeit ohne Key im Repo (BuildKit-Secret bzw. CI-Secret)
-- [ ] `.gitea/workflows/build_and_deploy.yml` nach Vorlage (test, lint, build+push, deploy per SSH → `/var/docker/__run/yotto.sh`)
-- [ ] Beispiel-Startskript `_data/yotto.sh` (analog `youtube-dl-viewer.sh`, ro-Mounts für `/data/…`)
+- [x] Zugriff auf private goext-Abhängigkeit ohne Key im Repo (BuildKit-Secret bzw. CI-Secret)
+- [x] `.gitea/workflows/build_and_deploy.yml` nach Vorlage (test, lint, build+push, deploy per SSH → `/var/docker/__run/yotto.sh`)
+- [x] Beispiel-Startskript `_data/yotto.sh` (analog `youtube-dl-viewer.sh`, ro-Mounts für `/data/…`)
 
 ### Datenbank
-- [ ] `db/`: Öffnen mit WAL, `foreign_keys`, `busy_timeout`; `sq.NewDB` mit Default-Convertern
-- [ ] Migrationsrunner (embed `db/migrations/*.sql`, `PRAGMA user_version`, in Transaktion)
-- [ ] Migration 0001: `settings`, `accounts`, `sessions`, `events`
-- [ ] csid-IDs via bfcodegen (`_gen/id-generate.go`)
+- [x] `db/`: Öffnen mit WAL, `foreign_keys`, `busy_timeout`; `sq.NewDB` mit Default-Convertern
+- [x] Migrationsrunner (embed `db/migrations/*.sql`, `PRAGMA user_version`, in Transaktion)
+- [x] Migration 0001: `settings`, `accounts`, `sessions`, `events`
+- [x] csid-IDs via bfcodegen (`_gen/id-generate.go`)
 
 ### HTTP & Auth
-- [ ] Router mit Gruppen `/`, `/api`, `/media`, `/static`; Middleware: Logging, gzip (nicht für `/media`), Recovery
-- [ ] Erststart: Admin-Account mit generiertem Passwort (Klartext in DB), einmalige Log-Ausgabe
-- [ ] Login-Seite (nur Passwort), Session-Cookie, Logout, CSRF-Token, Login-Rate-Limit
-- [ ] `yotto reset-password` Subcommand
-- [ ] HMAC-Secret in `settings` für spätere signierte Medien-URLs
-- [ ] `/api/health` (Version, Commit, DB ok)
+- [x] Router mit Gruppen `/`, `/api`, `/media`, `/static`; Middleware: Logging, gzip (nicht für `/media`), Recovery
+- [x] Erststart: Admin-Account mit generiertem Passwort (Klartext in DB), einmalige Log-Ausgabe
+- [x] Login-Seite (nur Passwort), Session-Cookie, Logout, CSRF-Token, Login-Rate-Limit
+- [x] `yotto reset-password` Subcommand
+- [x] HMAC-Secret in `settings` für spätere signierte Medien-URLs
+- [x] `/api/health` (Version, Commit, DB ok)
 
 ### Frontend-Basis
 - [ ] `views/layout.templ`: Top-Bar (Logo, Platz für Playlist-Dropdown/Suche/Werkzeuge, Jobs-Pill, Theme, Verwaltung),
