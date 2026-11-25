@@ -1,0 +1,10 @@
+
+*.test
+
+_build
+_run-data
+
+.idea
+
+_references
+
