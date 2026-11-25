@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
 	"yotto/models"
@@ -74,4 +76,90 @@ func (d *Database) ListVideos(ctx context.Context, pid models.PlaylistID) ([]mod
 
 func (d *Database) CountVideoSidecarErrors(ctx context.Context, pid models.PlaylistID) (int64, error) {
 	return d.queryInt(ctx, "SELECT COUNT(*) FROM videos WHERE playlist_id = :pid AND sidecar_error IS NOT NULL AND missing_since IS NULL", sq.PP{"pid": pid})
+}
+
+const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.scan_sig, v.extractor_id, v.title, substr(v.description, 1, 240) AS desc_head,
+	v.upload_date, v.duration, v.uploader, v.view_count, v.width, v.height, v.thumb_path, v.first_seen_at`
+
+// ListLibraryVideos returns the videos of a playlist that are present on disk.
+func (d *Database) ListLibraryVideos(ctx context.Context, pid models.PlaylistID) ([]models.VideoListItem, error) {
+	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, "SELECT "+videoListColumns+" FROM videos v WHERE v.playlist_id = :pid AND v.missing_since IS NULL ORDER BY v.rel_path", sq.PP{"pid": pid}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query videos")
+	}
+	return r, nil
+}
+
+// SearchVideos finds present videos in the given playlists whose title, uploader, file path or extractor ID contain
+// every term (folded like Fold, so case and diacritics are ignored). It returns at most limit rows and whether more matched.
+func (d *Database) SearchVideos(ctx context.Context, terms []string, pids []models.PlaylistID, limit int) ([]models.VideoListItem, bool, error) {
+	if len(terms) == 0 || len(pids) == 0 {
+		return nil, false, nil
+	}
+	pp := sq.PP{"lim": limit + 1}
+	in := make([]string, 0, len(pids))
+	for i, pid := range pids {
+		k := "p" + strconv.Itoa(i)
+		pp[k] = pid
+		in = append(in, ":"+k)
+	}
+	where := []string{"v.missing_since IS NULL", "v.playlist_id IN (" + strings.Join(in, ", ") + ")"}
+	for i, t := range terms {
+		k := "t" + strconv.Itoa(i)
+		pp[k] = "%" + likeEscaper.Replace(Fold(t)) + "%"
+		where = append(where, "yotto_fold(v.title || ' ' || COALESCE(v.uploader, '') || ' ' || v.rel_path || ' ' || COALESCE(v.extractor_id, '')) LIKE :"+k+` ESCAPE '\'`)
+	}
+	sqlstr := "SELECT " + videoListColumns + " FROM videos v JOIN playlists p ON p.id = v.playlist_id WHERE " + strings.Join(where, " AND ") +
+		" ORDER BY v.upload_date DESC, p.sort, v.rel_path LIMIT :lim"
+	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, sqlstr, pp, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, false, dbErr(err, "failed to search videos")
+	}
+	if len(r) > limit {
+		return r[:limit], true, nil
+	}
+	return r, false, nil
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// VideoFile locates a video and its sidecars on disk.
+type VideoFile struct {
+	ID              models.VideoID    `db:"id"`
+	PlaylistID      models.PlaylistID `db:"playlist_id"`
+	RelPath         string            `db:"rel_path"`
+	ThumbPath       *string           `db:"thumb_path"`
+	ScanSig         string            `db:"scan_sig"`
+	MissingSince    *time.Time        `db:"missing_since"`
+	Root            string            `db:"root"`
+	PlaylistEnabled bool              `db:"playlist_enabled"`
+	LibraryEnabled  bool              `db:"library_enabled"`
+}
+
+func (d *Database) GetVideoFile(ctx context.Context, id models.VideoID) (*VideoFile, error) {
+	r, err := sq.QuerySingleOpt[VideoFile](ctx, d.sq, `
+		SELECT v.id, v.playlist_id, v.rel_path, v.thumb_path, v.scan_sig, v.missing_since, l.path AS root,
+		       p.enabled AS playlist_enabled, l.enabled AS library_enabled
+		FROM videos v
+		JOIN playlists p ON p.id = v.playlist_id
+		JOIN playlist_library l ON l.playlist_id = v.playlist_id
+		WHERE v.id = :id`, sq.PP{"id": id}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query video file")
+	}
+	return r, nil
+}
+
+type VideoDescHead struct {
+	ID       models.VideoID `db:"id"`
+	DescHead string         `db:"desc_head"`
+}
+
+// ListDescriptionHeads returns the description start of every present video that has one; the detailed view loads it on demand.
+func (d *Database) ListDescriptionHeads(ctx context.Context, pid models.PlaylistID) ([]VideoDescHead, error) {
+	r, err := sq.QueryAll[VideoDescHead](ctx, d.sq, "SELECT id, substr(description, 1, 240) AS desc_head FROM videos WHERE playlist_id = :pid AND missing_since IS NULL AND description IS NOT NULL AND description != ''", sq.PP{"pid": pid}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query descriptions")
+	}
+	return r, nil
 }

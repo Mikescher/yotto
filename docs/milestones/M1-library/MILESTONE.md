@@ -27,19 +27,19 @@ UI-Vorlage: `docs/prototype/yotto-ui.html`.
       (das Job-System kommt in M2)
 
 ### Bibliothek-UI
-- [ ] Top-Bar: Playlist-Dropdown (gruppiert, durchsuchbar, Anzahl + Status-Punkt), Suche ("Suche"), Icon-Buttons mit Dropdown
+- [x] Top-Bar: Playlist-Dropdown (gruppiert, durchsuchbar, Anzahl + Status-Punkt), Suche ("Suche"), Icon-Buttons mit Dropdown
       für Ansicht, Sortierung, Breite, Filter, Wiedergabemodus; keine Seitenleiste
-- [ ] Ansichten: Grid, Grid klein, Grid groß, Detailliert, Kompakt (Tabelle); Breite schmal/normal/breit/voll
+- [x] Ansichten: Grid, Grid klein, Grid groß, Detailliert, Kompakt (Tabelle); Breite schmal/normal/breit/voll
       (Timeline kommt mit den Previews in M2)
-- [ ] Sortierung: Datum ↑↓, Titel, Dauer, Uploader, Dateiname, Zufall (mit Seed); "Playlist-Reihenfolge" folgt in M3
-- [ ] Filter-Popover: Status (vorerst "Neu"; gelöscht/ausstehend kommen in M5), Dauer, Upload-Jahr von–bis, Uploader
-- [ ] Aktive Filter + Suchbegriff als Chips mit × über der Liste, "Alle zurücksetzen"
-- [ ] Clientseitiges Sortieren/Filtern/Suchen über `data-*` an den Karten; Präferenzen pro Playlist in localStorage,
+- [x] Sortierung: Datum ↑↓, Titel, Dauer, Uploader, Dateiname, Zufall (mit Seed); "Playlist-Reihenfolge" folgt in M3
+- [x] Filter-Popover: Status (vorerst "Neu"; gelöscht/ausstehend kommen in M5), Dauer, Upload-Jahr von–bis, Uploader
+- [x] Aktive Filter + Suchbegriff als Chips mit × über der Liste, "Alle zurücksetzen"
+- [x] Clientseitiges Sortieren/Filtern/Suchen über `data-*` an den Karten; Präferenzen pro Playlist in localStorage,
       teilbar über URL-Query
-- [ ] Globale Suche über alle Playlists (Server, SQLite LIKE bzw. FTS5)
-- [ ] Footer: Playlist, Anzahl (gefiltert/gesamt), Größe, letzter Scan
-- [ ] Thumbnails vorerst direkt aus der Sidecar-Datei (skalierte Varianten kommen in M2), `loading="lazy"`
-- [ ] Mobil: Top-Bar zweizeilig, Popover als Bottom-Sheet, 2-spaltiges Grid
+- [x] Globale Suche über alle Playlists (Server, SQLite LIKE bzw. FTS5)
+- [x] Footer: Playlist, Anzahl (gefiltert/gesamt), Größe, letzter Scan
+- [x] Thumbnails vorerst direkt aus der Sidecar-Datei (skalierte Varianten kommen in M2), `loading="lazy"`
+- [x] Mobil: Top-Bar zweizeilig, Popover als Bottom-Sheet, 2-spaltiges Grid
 
 ### Wiedergabe
 - [ ] Wiedergabemodus je Playlist (Default) + Umschalter in der Top-Bar; Modi: Automatisch, Datei (seekable via

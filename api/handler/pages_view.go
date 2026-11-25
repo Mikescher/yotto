@@ -9,16 +9,6 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
 )
 
-func (h Handler) LibraryPage(pctx ginext.PreContext) ginext.HTTPResponse {
-	ctx, _, errResp := pctx.Start()
-	if errResp != nil {
-		return *errResp
-	}
-	defer ctx.Cancel()
-
-	return views.Render(ctx, views.LibraryPage())
-}
-
 func (h Handler) AdminOverviewPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	ctx, _, errResp := pctx.Start()
 	if errResp != nil {

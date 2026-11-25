@@ -1,7 +1,7 @@
 import { isPhone } from "../core/dom";
 import { Controller } from "../core/registry";
 
-const ITEM = ".it:not(:disabled)";
+const ITEM = ".it:not(:disabled):not([hidden])";
 
 /** Enhances <details class="dd"> menus: one open at a time, outside click / Escape closes, viewport-aware placement, bottom sheet on phones. */
 export class Dropdown extends Controller<HTMLDetailsElement> {
@@ -105,6 +105,9 @@ export class Dropdown extends Controller<HTMLDetailsElement> {
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+    // keep caret movement and option switching inside form fields
+    const t = e.target as Element;
+    if (t.closest("select, textarea") || (t.closest("input") && (e.key === "Home" || e.key === "End"))) return;
     const items = Array.from(this.pop.querySelectorAll<HTMLElement>(ITEM));
     if (!items.length) return;
     e.preventDefault();

@@ -81,7 +81,10 @@ func (r *Router) init() {
 		html.POST("/logout").Handle(h.Logout)
 
 		user := html.Use(mw.RequireLogin())
-		user.GET("/").Handle(h.LibraryPage)
+		user.GET("/").Handle(h.LibraryIndex)
+		user.GET("/p/:id").Handle(h.PlaylistPage)
+		user.GET("/search").Handle(h.SearchPage)
+		user.GET("/watch/:id").Handle(h.WatchPage)
 
 		admin := html.Use(mw.RequireAdmin())
 		admin.GET("/admin").Handle(h.AdminOverviewPage)
@@ -118,11 +121,15 @@ func (r *Router) init() {
 	r.engine.NoRoute(h.NotFound)
 }
 
-// initAPI registers the session-authenticated JSON endpoints of later milestones.
-func (r *Router) initAPI(_ *ginext.GinRoutesWrapper) {}
+// initAPI registers the session-authenticated JSON endpoints.
+func (r *Router) initAPI(api *ginext.GinRoutesWrapper) {
+	api.GET("/playlists/:id/descriptions").Handle(r.handler.PlaylistDescriptions)
+}
 
-// initMedia registers the media routes (thumbnails, previews, raw and transcoded streams) once they exist.
-func (r *Router) initMedia(_ *ginext.GinRoutesWrapper) {}
+// initMedia registers the media routes; previews and streams follow in later milestones.
+func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
+	media.GET("/thumb/:id").Handle(r.handler.MediaThumb)
+}
 
 // ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.
 func (r *Router) ListenAndServe() (chan error, error) {

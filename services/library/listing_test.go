@@ -1,0 +1,72 @@
+package library
+
+import (
+	"testing"
+	"time"
+
+	"yotto/models"
+)
+
+func TestSortVideos(t *testing.T) {
+	s := func(v string) *string { return &v }
+	f := func(v float64) *float64 { return &v }
+	vids := []models.VideoListItem{
+		{ID: "VID1", Title: "b 10", RelPath: "c.mkv", UploadDate: s("20200101"), Duration: f(60), Uploader: s("Zed")},
+		{ID: "VID2", Title: "B 9", RelPath: "a.mkv", UploadDate: nil, Duration: nil, Uploader: nil},
+		{ID: "VID3", Title: "Ärger", RelPath: "b10.mkv", UploadDate: s("20210101"), Duration: f(600), Uploader: s("anna")},
+		{ID: "VID4", Title: "zebra", RelPath: "b9.mkv", UploadDate: s("20190101"), Duration: f(60), Uploader: s("Zed")},
+	}
+	order := func() string {
+		out := ""
+		for _, v := range vids {
+			out += string(v.ID[3:])
+		}
+		return out
+	}
+	for mode, want := range map[models.LibrarySort]string{
+		models.LibrarySortDateDesc: "3142",
+		models.LibrarySortDateAsc:  "4132",
+		models.LibrarySortTitle:    "3214",
+		models.LibrarySortDuration: "3142",
+		models.LibrarySortUploader: "3142",
+		models.LibrarySortFilename: "2431",
+	} {
+		SortVideos(vids, mode, "")
+		if got := order(); got != want {
+			t.Errorf("%s: got %s, want %s", mode, got, want)
+		}
+	}
+
+	SortVideos(vids, models.LibrarySortRandom, "seed")
+	first := order()
+	SortVideos(vids, models.LibrarySortTitle, "")
+	SortVideos(vids, models.LibrarySortRandom, "seed")
+	if order() != first {
+		t.Error("random sort is not deterministic for a seed")
+	}
+}
+
+func TestRandomKeyIsFNV1a(t *testing.T) {
+	// the client (web/ts/controllers/library.ts) hashes the same way
+	if got := RandomKey("a", ""); got != 0xe40c292c {
+		t.Fatalf("got %#x", got)
+	}
+}
+
+func TestIsNew(t *testing.T) {
+	now := time.Now()
+	old := now.Add(-400 * 24 * time.Hour)
+	if IsNew(models.VideoListItem{FirstSeenAt: now, MTime: old}, now) {
+		t.Error("first scan of an old file must not count as new")
+	}
+	if !IsNew(models.VideoListItem{FirstSeenAt: now.Add(-time.Hour), MTime: now}, now) {
+		t.Error("recent file should be new")
+	}
+}
+
+func TestListFallbacks(t *testing.T) {
+	if ListView(models.LibraryViewTimeline) != models.LibraryViewGrid || ListSort(models.LibrarySortOrderAsc) != models.LibrarySortDateDesc ||
+		ListPlayMode(models.PlayModeTranscode) != models.PlayModeAuto || ListWidth("x") != models.LibraryWidthNormal {
+		t.Error("fallbacks")
+	}
+}

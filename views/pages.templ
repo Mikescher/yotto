@@ -1,31 +1,5 @@
 package views
 
-templ LibraryPage() {
-	@Layout(Page{Title: "Bibliothek", TopMain: libraryTopMain(), Footer: libraryFooter()}) {
-		<div class="empty">
-			@LogoMark()
-			<b>Noch keine Playlists</b>
-			if acc := currentAccount(ctx); acc != nil && acc.IsAdmin() {
-				<p>Playlists mit Bibliotheksordner werden in der <a href="/admin/playlists">Verwaltung</a> angelegt.</p>
-			} else {
-				<p>Für diesen Zugang sind noch keine Playlists freigegeben.</p>
-			}
-		</div>
-	}
-}
-
-templ libraryTopMain() {
-	<button class="plsel" type="button" disabled>
-		<span class="t">Keine Playlist</span>
-		@iconChevron()
-	</button>
-}
-
-templ libraryFooter() {
-	<span><b>Bibliothek</b></span>
-	<span>0 Playlists</span>
-}
-
 type AdminOverviewData struct {
 	Version       string
 	Commit        string

@@ -46,3 +46,24 @@ type Video struct {
 	UpdatedAt    time.Time  `db:"updated_at"`
 	MissingSince *time.Time `db:"missing_since"`
 }
+
+// VideoListItem is the slice of a video the library list renders; DescHead is the start of the description.
+type VideoListItem struct {
+	ID          VideoID    `db:"id"`
+	PlaylistID  PlaylistID `db:"playlist_id"`
+	RelPath     string     `db:"rel_path"`
+	Size        int64      `db:"size"`
+	MTime       time.Time  `db:"mtime"`
+	ScanSig     string     `db:"scan_sig"`
+	ExtractorID *string    `db:"extractor_id"`
+	Title       string     `db:"title"`
+	DescHead    *string    `db:"desc_head"`
+	UploadDate  *string    `db:"upload_date"`
+	Duration    *float64   `db:"duration"`
+	Uploader    *string    `db:"uploader"`
+	ViewCount   *int64     `db:"view_count"`
+	Width       *int64     `db:"width"`
+	Height      *int64     `db:"height"`
+	ThumbPath   *string    `db:"thumb_path"`
+	FirstSeenAt time.Time  `db:"first_seen_at"`
+}

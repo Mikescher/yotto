@@ -226,8 +226,9 @@ Ziel: Server rendert die komplette Seite. JS ergänzt Interaktion, ohne selbst S
   `controllers/` (grid, hover-preview, player, timeline, filter-popover, playlist-picker, job-table, forms, …).
 - Benutzer-Präferenzen (Ansicht, Breite, Sortierung, Wiedergabemodus pro Playlist) in localStorage, Defaults vom Server;
   URL-Query für teilbare Zustände (`?sort=`, `?q=`, `?f=`, `/watch/<id>?t=`).
-- Lange Listen (Favorites ~945): alles server-gerendert (gzip ~100 KB), Thumbnails mit `loading="lazy"` und
-  `content-visibility: auto` auf Karten. Kein virtuelles Scrolling nötig.
+- Lange Listen (Favorites ~945): alles server-gerendert (gzip ~130 KB), Thumbnails mit `loading="lazy"` und
+  `content-visibility: auto` auf Karten. Kein virtuelles Scrolling nötig. Beschreibungsauszüge rendert der Server nur für
+  die Ansicht Detailliert; schaltet der Client dorthin, lädt er sie über `/api/playlists/<id>/descriptions` nach.
 - **Footer** auf jeder Seite (wie ebook-db-webview): links Kontext (Playlist, Anzahl Videos, Größe, gelöscht, letzter Sync),
   rechts DB-Zeit, Render-Zeit, Commit-Hash. Zeiten misst eine Middleware, eingesetzt über einen Platzhalter beim Rendern.
 
