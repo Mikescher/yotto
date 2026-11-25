@@ -4,14 +4,19 @@ import { swap } from "../core/swap";
 import { toast } from "../core/toast";
 
 /** modes the player handles itself; the external ones only change what a click in the library does */
-const INLINE = ["auto", "file"];
-const MODES = ["auto", "file", "download", "vlc", "youtube"];
+const INLINE = ["auto", "transcode", "file"];
+const MODES = ["auto", "transcode", "file", "download", "vlc", "youtube"];
 const EXTERNAL_HINT: Record<string, string> = {
   download: "lädt die Datei herunter",
   vlc: "öffnet VLC",
   youtube: "öffnet die Originalseite",
 };
 const SEEK_STEP = 5;
+/** arrow keys in a live transcode collect presses before the stream restarts */
+const LIVE_SEEK_DELAY = 400;
+
+/** what the <video> plays: the file, the cached transcode (seekable) or a live transcode from an offset */
+type Source = "file" | "cached" | "live";
 
 interface Props {
   key: string;
@@ -23,6 +28,14 @@ interface Props {
   sort: string;
   seed: string;
   missing: boolean;
+  start: number;
+  /** exact length in seconds (ffprobe); a live stream does not know it */
+  duration: number;
+  file: string;
+  cached: string;
+  cachedType: string;
+  live: string;
+  liveType: string;
 }
 
 interface LibPrefs {
@@ -35,26 +48,56 @@ interface LibPrefs {
 const isTyping = (t: EventTarget | null): boolean =>
   t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 
+const clock = (sec: number): string => {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+};
+
 /**
- * Watch page: picks file playback or the "not supported" hint (mode auto), switches the playlist's play mode
- * (stored in the same preference as the library), tabs, description timestamps and keyboard shortcuts.
+ * Watch page: picks the source per play mode (auto: file if the browser can play it, else the cached transcode,
+ * else a live transcode), switches the playlist's play mode (stored in the same preference as the library),
+ * drives the seek bar of live transcodes (a seek restarts the stream at ?t=), tabs, description timestamps
+ * and keyboard shortcuts.
  */
 export class Player extends Controller {
   private p!: Props;
   private video: HTMLVideoElement | null = null;
   private note: HTMLElement | null = null;
+  private bar: HTMLElement | null = null;
+  private seekInput: HTMLInputElement | null = null;
   private mode = "auto";
+  private source: Source = "file";
+  /** position of the live stream's first frame in the video */
+  private liveOffset = 0;
+  private dragging = false;
+  private pendingSeek: number | null = null;
+  private seekTimer = 0;
+  /** auto mode switched to a transcode after the file failed; a second failure does not loop */
+  private fellBack = false;
 
   connect(): void {
-    this.p = this.props<Props>({ key: "", defaultMode: "auto", types: [], format: "", back: "/", sort: "", seed: "", missing: false });
+    this.p = this.props<Props>({
+      key: "", defaultMode: "auto", types: [], format: "", back: "/", sort: "", seed: "", missing: false,
+      start: 0, duration: 0, file: "", cached: "", cachedType: "", live: "", liveType: "",
+    });
     this.video = this.el.querySelector("video");
     this.note = this.el.querySelector("[data-player-note]");
+    this.bar = document.querySelector("[data-player-bar]");
+    this.seekInput = this.bar?.querySelector<HTMLInputElement>("[data-player-seek]") ?? null;
     this.mode = this.storedMode();
 
     this.bind();
     this.renderMode();
-    if (this.video) this.start(this.inlineMode(), true);
+    if (this.video) this.play(this.choose(this.inlineMode()), this.p.start, true);
     void this.syncUpNext();
+  }
+
+  disconnect(): void {
+    window.clearTimeout(this.seekTimer);
+    this.stopLive();
   }
 
   // ---------- mode ----------
@@ -83,7 +126,11 @@ export class Player extends Controller {
     else prefs.remove(`lib.${this.p.key}`);
     this.renderMode();
     if (EXTERNAL_HINT[mode]) toast(`Ein Klick auf ein Video in der Bibliothek ${EXTERNAL_HINT[mode]} – ⓘ führt zur Detailseite`);
-    else if (this.video) this.start(mode, false);
+    else if (this.video) {
+      this.fellBack = false;
+      const next = this.choose(mode);
+      if (next !== this.source || this.video.error) this.play(next, this.position(), false);
+    }
   }
 
   private renderMode(): void {
@@ -105,21 +152,72 @@ export class Player extends Controller {
     return this.p.types.some((t) => v.canPlayType(t) !== "");
   }
 
-  private start(mode: string, initial: boolean): void {
+  private transcodeSource(): Source {
+    const v = this.video;
+    if (v && this.p.cached && (!this.p.cachedType || v.canPlayType(this.p.cachedType) !== "")) return "cached";
+    return "live";
+  }
+
+  private choose(mode: string): Source {
+    if (mode === "file") return "file";
+    if (mode === "transcode") return this.transcodeSource();
+    return this.canPlay() ? "file" : this.transcodeSource();
+  }
+
+  private live(): boolean {
+    return this.source === "live";
+  }
+
+  /** current position in the video (a live stream starts at liveOffset) */
+  private position(): number {
+    const v = this.video;
+    if (!v) return 0;
+    return this.live() ? this.liveOffset + v.currentTime : v.currentTime;
+  }
+
+  private play(source: Source, at: number, initial: boolean): void {
     const v = this.video;
     if (!v) return;
-    if (mode === "auto" && !this.canPlay()) {
-      this.showNote(`Dieser Browser kann ${this.p.format || "dieses Format"} wahrscheinlich nicht abspielen.`, "Format wird vermutlich nicht unterstützt");
-      v.preload = "none";
-      v.pause();
-      return;
-    }
     this.hideNote();
+    const t = Math.max(0, Math.floor(at));
+    this.source = source;
+    if (source === "live") {
+      this.liveOffset = this.p.duration > 0 ? Math.min(t, Math.max(0, Math.floor(this.p.duration) - 1)) : t;
+      v.src = `${this.p.live}?t=${this.liveOffset}`;
+    } else if (!(initial && source === "file")) {
+      // the server renders the file URL (with #t=) as src; anything else replaces it
+      const base = source === "cached" ? this.p.cached : this.p.file;
+      v.src = t > 0 ? `${base}#t=${t}` : base;
+    }
     v.preload = "auto";
-    if (!initial && v.error) v.load();
+    this.renderBar();
     v.play().catch(() => {
       /* autoplay refused; the native controls remain */
     });
+  }
+
+  /** ends the live request, so ffmpeg on the server stops right away */
+  private stopLive(): void {
+    const v = this.video;
+    if (!v || !this.live()) return;
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+  }
+
+  private renderBar(): void {
+    if (!this.bar) return;
+    const on = this.live();
+    this.bar.hidden = !on;
+    if (!on) return;
+    this.updateBar(this.pendingSeek ?? this.position());
+  }
+
+  private updateBar(pos: number): void {
+    if (!this.bar || this.bar.hidden) return;
+    const posEl = this.bar.querySelector("[data-player-pos]");
+    if (posEl) posEl.textContent = clock(pos);
+    if (this.seekInput && !this.dragging) this.seekInput.value = String(Math.floor(pos));
   }
 
   private showNote(text: string, title: string): void {
@@ -128,6 +226,10 @@ export class Player extends Controller {
     if (t) t.textContent = text;
     const h = this.note.querySelector("[data-player-note-title]");
     if (h) h.textContent = title;
+    const tc = this.note.querySelector<HTMLElement>("[data-player-transcode]");
+    if (tc) tc.hidden = this.source !== "file";
+    const fb = this.note.querySelector<HTMLElement>("[data-player-force]");
+    if (fb) fb.hidden = this.source === "file";
     this.note.hidden = false;
     this.el.classList.add("noted");
   }
@@ -140,9 +242,71 @@ export class Player extends Controller {
   private seekTo(sec: number): void {
     const v = this.video;
     if (!v) return;
-    v.currentTime = sec;
-    if (v.paused) v.play().catch(() => {});
+    if (this.live()) {
+      this.play("live", sec, false);
+    } else {
+      v.currentTime = sec;
+      if (v.paused) v.play().catch(() => {});
+    }
     this.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  /** arrow keys: in a live stream the restart waits until the presses stop */
+  private step(delta: number): void {
+    const v = this.video;
+    if (!v) return;
+    const dur = this.live() ? this.p.duration : v.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    const from = this.pendingSeek ?? this.position();
+    const to = Math.max(0, Math.min(dur, from + delta));
+    if (!this.live()) {
+      v.currentTime = to;
+      return;
+    }
+    this.pendingSeek = to;
+    this.updateBar(to);
+    window.clearTimeout(this.seekTimer);
+    this.seekTimer = window.setTimeout(() => {
+      const target = this.pendingSeek;
+      this.pendingSeek = null;
+      if (target !== null) this.play("live", target, false);
+    }, LIVE_SEEK_DELAY);
+  }
+
+  /** after a failed live request: the status says whether the server was busy or ffmpeg failed */
+  private async explainLiveError(): Promise<void> {
+    const url = `${this.p.live}?t=${this.liveOffset}`;
+    const ac = new AbortController();
+    let text = "Der Live-Transcode ließ sich nicht abspielen.";
+    try {
+      const r = await fetch(url, { signal: ac.signal, cache: "no-store" });
+      if (!r.ok) text = (await r.text()).trim() || `HTTP ${r.status}`;
+    } catch {
+      /* network error: keep the generic text */
+    } finally {
+      ac.abort();
+    }
+    if (this.live()) this.showNote(text, "Transcode fehlgeschlagen");
+  }
+
+  private onError(): void {
+    const v = this.video;
+    if (!v || !v.error || v.error.code === MediaError.MEDIA_ERR_ABORTED || !v.getAttribute("src")) return;
+    if (this.source === "file" && this.mode !== "file" && !this.fellBack) {
+      this.fellBack = true;
+      toast("Die Datei lässt sich hier nicht abspielen – weiter als Transcode");
+      this.play(this.transcodeSource(), this.position(), false);
+      return;
+    }
+    if (this.source === "cached") {
+      this.play("live", this.position(), false);
+      return;
+    }
+    if (this.live()) {
+      void this.explainLiveError();
+      return;
+    }
+    this.showNote(`Die Datei (${this.p.format || "unbekanntes Format"}) ließ sich nicht abspielen.`, "Wiedergabe fehlgeschlagen");
   }
 
   private toggleFullscreen(): void {
@@ -180,11 +344,25 @@ export class Player extends Controller {
   private bind(): void {
     const v = this.video;
     if (v) {
-      this.listen(v, "error", () => {
-        if (!v.error || v.error.code === MediaError.MEDIA_ERR_ABORTED) return;
-        this.showNote(`Die Datei (${this.p.format || "unbekanntes Format"}) ließ sich nicht abspielen.`, "Wiedergabe fehlgeschlagen");
+      this.listen(v, "error", () => this.onError());
+      this.listen(v, "timeupdate", () => {
+        if (this.live() && this.pendingSeek === null) this.updateBar(this.position());
       });
     }
+    const si = this.seekInput;
+    if (si) {
+      this.listen(si, "input", () => {
+        this.dragging = true;
+        const posEl = this.bar?.querySelector("[data-player-pos]");
+        if (posEl) posEl.textContent = clock(Number(si.value));
+      });
+      this.listen(si, "change", () => {
+        this.dragging = false;
+        this.play("live", Number(si.value), false);
+      });
+    }
+    // a page kept in the back/forward cache must not keep its transcode running
+    this.listen(window, "pagehide", () => this.stopLive());
 
     this.listen(document, "click", (e) => {
       const t = e.target as Element;
@@ -196,12 +374,13 @@ export class Player extends Controller {
       }
 
       if (t.closest("[data-player-force]")) {
-        this.hideNote();
-        if (v) {
-          v.preload = "auto";
-          if (v.error) v.load();
-          v.play().catch(() => {});
-        }
+        this.play("file", this.position(), false);
+        return;
+      }
+
+      if (t.closest("[data-player-transcode]")) {
+        this.fellBack = true;
+        this.play(this.transcodeSource(), this.position(), false);
         return;
       }
 
@@ -252,9 +431,9 @@ export class Player extends Controller {
         break;
       case "ArrowLeft":
       case "ArrowRight":
-        if (!v || !Number.isFinite(v.duration)) return;
+        if (!v) return;
         e.preventDefault();
-        v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + (e.key === "ArrowLeft" ? -SEEK_STEP : SEEK_STEP)));
+        this.step(e.key === "ArrowLeft" ? -SEEK_STEP : SEEK_STEP);
         break;
       case "f":
       case "F":

@@ -143,7 +143,7 @@ type playModeInfo struct {
 
 var libraryPlayModes = []playModeInfo{
 	{models.PlayModeAuto, "Datei, wenn der Browser sie abspielen kann", ""},
-	{models.PlayModeTranscode, "ffmpeg → H.264, seekbar", "M2"},
+	{models.PlayModeTranscode, "ffmpeg-Transcode, aus dem Cache oder live", ""},
 	{models.PlayModeFile, "Original, seekbar", ""},
 	{models.PlayModeDownload, "Datei herunterladen", ""},
 	{models.PlayModeVLC, "vlc://-Link öffnen", ""},

@@ -59,6 +59,10 @@ func isInt(f SettingField) bool {
 	return f.Kind == settings.KindInt
 }
 
+func isSelect(f SettingField) bool {
+	return f.Kind == settings.KindSelect
+}
+
 func maxAttr(n int) string {
 	if n <= 0 {
 		return ""

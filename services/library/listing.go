@@ -40,9 +40,9 @@ func ListSort(s models.LibrarySort) models.LibrarySort {
 	return s
 }
 
-// ListPlayMode is the mode the player uses; transcode falls back to auto until transcoding exists.
+// ListPlayMode is the mode the player uses; unknown values fall back to auto.
 func ListPlayMode(m models.PlayMode) models.PlayMode {
-	if m == models.PlayModeTranscode || !m.Valid() {
+	if !m.Valid() {
 		return models.PlayModeAuto
 	}
 	return m

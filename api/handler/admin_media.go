@@ -35,3 +35,21 @@ func (h Handler) AdminVideoMedia(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	return ginext.Redirect(http.StatusSeeOther, "/watch/"+u.ID+"?tab=timeline#tabs")
 }
+
+// AdminVideoTranscode queues a transcode of one video into the cache and returns to its metadata tab.
+func (h Handler) AdminVideoTranscode(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u idURI
+	ctx, _, errResp := pctx.URI(&u).Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.Media.EnqueueVideoTranscode(ctx, models.VideoID(u.ID), jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, "/watch/"+u.ID+"?tab=info#tabs")
+}

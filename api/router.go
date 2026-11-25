@@ -103,6 +103,7 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
 		admin.POST("/admin/playlists/:id/media").Handle(h.AdminPlaylistMedia)
 		admin.POST("/admin/videos/:id/media").Handle(h.AdminVideoMedia)
+		admin.POST("/admin/videos/:id/transcode").Handle(h.AdminVideoTranscode)
 		admin.GET("/admin/log").Handle(h.AdminLogPage)
 		admin.GET("/admin/jobs").Handle(h.AdminJobsPage)
 		admin.POST("/admin/jobs/start").Handle(h.AdminJobStart)
@@ -145,7 +146,7 @@ func (r *Router) initAPI(api *ginext.GinRoutesWrapper) {
 	api.GET("/playlists/:id/descriptions").Handle(r.handler.PlaylistDescriptions)
 }
 
-// initMedia registers the media routes (session or signed URL); transcodes follow.
+// initMedia registers the media routes (session or signed URL).
 func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 	media.GET("/thumb/:id").Handle(r.handler.MediaThumb)
 	media.GET("/thumb/:id/:variant").Handle(r.handler.MediaThumbVariant)
@@ -154,6 +155,9 @@ func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 	media.HEAD("/file/:id").Handle(r.handler.MediaFile)
 	media.GET("/download/:id").Handle(r.handler.MediaDownload)
 	media.HEAD("/download/:id").Handle(r.handler.MediaDownload)
+	media.GET("/transcode/:id").Handle(r.handler.MediaTranscode)
+	media.HEAD("/transcode/:id").Handle(r.handler.MediaTranscode)
+	media.GET("/live/:id").Handle(r.handler.MediaLive)
 }
 
 // ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.

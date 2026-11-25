@@ -191,3 +191,5 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 .nowrap { white-space: nowrap; }
 .only-m-inline { display: none; }
 @media (max-width: 760px) { .only-m-inline { display: inline; } }
+.btn.sm { height: 20px; padding: 0 7px; font-size: 11.5px; }
+form.inline { display: inline; margin-left: 6px; }

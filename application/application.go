@@ -118,6 +118,7 @@ const (
 	SectionGeneral     = "Allgemein"
 	SectionJobs        = "Jobs"
 	SectionParallelism = "Parallelität"
+	SectionTranscode   = "Transcode"
 )
 
 func (a *Application) registerSettings() {
@@ -140,6 +141,7 @@ func (a *Application) registerSettings() {
 		Max:     3650,
 		Unit:    "Tage",
 	})
+	a.Media.RegisterSettings(a.Settings, SectionTranscode)
 	for _, p := range a.Jobs.Pools() {
 		a.Settings.Register(settings.Field{
 			Key:     models.SettingJobParallelism(p.Name),

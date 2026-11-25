@@ -9,8 +9,7 @@ import { toastError } from "../core/toast";
 const VIEWS = ["grid", "grid-small", "grid-large", "detailed", "compact", "timeline"];
 const SORTS = ["date-desc", "date-asc", "title", "duration", "uploader", "filename", "random"];
 const WIDTHS = ["narrow", "normal", "wide", "full"];
-// transcode joins once the server can transcode
-const MODES = ["auto", "file", "download", "vlc", "youtube"];
+const MODES = ["auto", "transcode", "file", "download", "vlc", "youtube"];
 const DURATIONS: Record<string, string> = { s: "< 4 min", m: "4–20 min", l: "> 20 min" };
 /** modes in which a click on a video opens the target directly; ⓘ leads to the watch page */
 const EXTERNAL = ["download", "vlc", "youtube"];

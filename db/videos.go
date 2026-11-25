@@ -137,6 +137,8 @@ type VideoFile struct {
 	ID              models.VideoID    `db:"id"`
 	PlaylistID      models.PlaylistID `db:"playlist_id"`
 	RelPath         string            `db:"rel_path"`
+	Size            int64             `db:"size"`
+	MTime           time.Time         `db:"mtime"`
 	ThumbPath       *string           `db:"thumb_path"`
 	ScanSig         string            `db:"scan_sig"`
 	MissingSince    *time.Time        `db:"missing_since"`
@@ -147,7 +149,7 @@ type VideoFile struct {
 
 func (d *Database) GetVideoFile(ctx context.Context, id models.VideoID) (*VideoFile, error) {
 	r, err := sq.QuerySingleOpt[VideoFile](ctx, d.sq, `
-		SELECT v.id, v.playlist_id, v.rel_path, v.thumb_path, v.scan_sig, v.missing_since, l.path AS root,
+		SELECT v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.thumb_path, v.scan_sig, v.missing_since, l.path AS root,
 		       p.enabled AS playlist_enabled, l.enabled AS library_enabled
 		FROM videos v
 		JOIN playlists p ON p.id = v.playlist_id

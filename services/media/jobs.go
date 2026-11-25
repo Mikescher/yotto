@@ -101,8 +101,8 @@ func (s *Service) registerJobs(j *jobs.Service) {
 	j.DeclareSchedule(scheduleAll, TypeAll, AllParams{}, defaultAllCron, nil)
 }
 
-// loadStates reads the present videos of a playlist with their probe and cache entries.
-func (s *Service) loadStates(ctx context.Context, pid models.PlaylistID, root string) ([]*videoState, error) {
+// loadStates reads the present videos of a playlist with their probe and cache entries of the given kinds.
+func (s *Service) loadStates(ctx context.Context, pid models.PlaylistID, root string, kinds ...models.CacheKind) ([]*videoState, error) {
 	vids, err := s.db.ListVideos(ctx, pid)
 	if err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func (s *Service) loadStates(ctx context.Context, pid models.PlaylistID, root st
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.db.ListPlaylistCacheEntries(ctx, pid, []models.CacheKind{models.CacheKindThumb, models.CacheKindPreview})
+	entries, err := s.db.ListPlaylistCacheEntries(ctx, pid, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 	}
 
 	w := Want{Thumb: p.All || lib.PregenThumbs, Preview: p.All || lib.PregenPreviews, Retry: p.Retry}
-	states, err := s.loadStates(ctx, p.PlaylistID, lib.Path)
+	states, err := s.loadStates(ctx, p.PlaylistID, lib.Path, models.CacheKindThumb, models.CacheKindPreview)
 	if err != nil {
 		return err
 	}
@@ -197,6 +197,13 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 		return ctx.Err()
 	}
 	r.SetResult(stats.Summary())
+	// transcodes come last and run in their own pool: they take minutes per video
+	if lib.PregenTranscodes {
+		if _, err := s.EnqueueTranscodes(ctx, p.PlaylistID, p.Retry, jobs.Options{Parent: r}); err != nil {
+			return err
+		}
+		r.Logf("Transcodes eingereiht")
+	}
 	return stats.err()
 }
 

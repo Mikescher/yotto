@@ -108,8 +108,14 @@ templ settingField(f SettingField, d AdminSettingsData) {
 				<span class="muted">{ f.Unit }</span>
 			}
 		</div>
+	} else if isSelect(f) {
+		<select id={ f.ID() } class="input" name={ f.InputName() }>
+			for _, o := range f.Options {
+				<option value={ o.Value } selected?={ o.Value == f.Value }>{ o.Label }</option>
+			}
+		</select>
 	} else {
-		<input id={ f.ID() } type="text" name={ f.InputName() } value={ f.Value }/>
+		<input id={ f.ID() } class="input mono" type="text" name={ f.InputName() } value={ f.Value } autocomplete="off" spellcheck="false"/>
 	}
 	if isDryRun(f) && d.ForceDryRun {
 		<div class="hint warn-text">Diese Umgebung erzwingt Dry-Run unabhängig vom Schalter; wirksam wird er nur in production.</div>

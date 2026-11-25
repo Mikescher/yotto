@@ -8,6 +8,17 @@ const (
 	SettingSiteTitle  SettingKey = "site_title"
 	// days after which finished jobs and their logs are deleted
 	SettingJobRetentionDays SettingKey = "job_retention_days"
+
+	SettingTranscodeProfile      SettingKey = "transcode.profile"
+	SettingTranscodeMaxHeight    SettingKey = "transcode.max_height"
+	SettingTranscodePreset       SettingKey = "transcode.preset"
+	SettingTranscodeCRF          SettingKey = "transcode.crf"
+	SettingTranscodeVP9CRF       SettingKey = "transcode.vp9_crf"
+	SettingTranscodeCustomArgs   SettingKey = "transcode.custom_args"
+	SettingTranscodeCustomFormat SettingKey = "transcode.custom_format"
+	SettingTranscodeLiveLimit    SettingKey = "transcode.live_limit"
+	// GB of finished transcodes kept below /cache/transcode
+	SettingTranscodeCacheLimit SettingKey = "transcode.cache_limit_gb"
 )
 
 // SettingJobParallelism is the number of concurrent jobs in a worker pool.

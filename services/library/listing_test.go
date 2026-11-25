@@ -80,7 +80,7 @@ func TestIsNew(t *testing.T) {
 
 func TestListFallbacks(t *testing.T) {
 	if ListView(models.LibraryViewTimeline) != models.LibraryViewTimeline || ListView("x") != models.LibraryViewGrid || ListSort(models.LibrarySortOrderAsc) != models.LibrarySortDateDesc ||
-		ListPlayMode(models.PlayModeTranscode) != models.PlayModeAuto || ListWidth("x") != models.LibraryWidthNormal {
+		ListPlayMode(models.PlayModeTranscode) != models.PlayModeTranscode || ListPlayMode("x") != models.PlayModeAuto || ListWidth("x") != models.LibraryWidthNormal {
 		t.Error("fallbacks")
 	}
 }

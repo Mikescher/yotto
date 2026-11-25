@@ -105,11 +105,7 @@ func widthOptions() []selectOption {
 func playModeOptions() []selectOption {
 	res := []selectOption{}
 	for _, v := range models.PlayModeValues() {
-		l := v.Description()
-		if v == models.PlayModeTranscode {
-			l += " (ab M2)"
-		}
-		res = append(res, selectOption{string(v), l})
+		res = append(res, selectOption{string(v), v.Description()})
 	}
 	return res
 }

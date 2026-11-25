@@ -1,5 +1,6 @@
-// Package media generates everything derived from video files with ffmpeg/ffprobe: probe data, thumbnails and
-// preview sprites below the cache dir, indexed in cache_entries (transcodes follow). Library folders are only read.
+// Package media generates everything derived from video files with ffmpeg/ffprobe: probe data, thumbnails,
+// preview sprites and transcodes below the cache dir, indexed in cache_entries, and live transcodes.
+// Library folders are only read.
 package media
 
 import (
@@ -40,9 +41,14 @@ type Service struct {
 	// serialises generation per video between playlist and single-video jobs
 	locks sync.Map
 
-	playlistJob *jobs.Type[PlaylistParams]
-	videoJob    *jobs.Type[VideoParams]
-	allJob      *jobs.Type[AllParams]
+	// serialises evictions from the transcode cache
+	transcodeMu sync.Mutex
+	live        liveLimiter
+
+	playlistJob  *jobs.Type[PlaylistParams]
+	videoJob     *jobs.Type[VideoParams]
+	allJob       *jobs.Type[AllParams]
+	transcodeJob *jobs.Type[TranscodeParams]
 }
 
 func New(d *db.Database, j *jobs.Service, conf Config) *Service {
@@ -59,7 +65,9 @@ func New(d *db.Database, j *jobs.Service, conf Config) *Service {
 		}
 	}
 	s := &Service{db: d, jobs: j, conf: conf, now: time.Now}
+	s.live.changed = make(chan struct{})
 	s.registerJobs(j)
+	s.registerTranscodeJobs(j)
 	return s
 }
 

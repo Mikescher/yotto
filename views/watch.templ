@@ -79,19 +79,25 @@ templ watchPlayer(d WatchPageData) {
 		} else {
 			<video controls playsinline preload="none" src={ d.FileURL() } poster={ d.PosterURL() }></video>
 			<div class="pnote" data-player-note hidden>
-				<b data-player-note-title>Format wird vermutlich nicht unterstützt</b>
-				<p>
-					<span data-player-note-text>Dieser Browser kann { formatLabel(d.Effective()) } wahrscheinlich nicht abspielen.</span>
-					Transcode kommt mit M2.
-				</p>
+				<b data-player-note-title>Wiedergabe fehlgeschlagen</b>
+				<p data-player-note-text>Die Datei ({ formatLabel(d.Effective()) }) ließ sich nicht abspielen.</p>
 				<div class="acts">
-					<button class="btn pri" type="button" data-player-force>Trotzdem abspielen</button>
+					<button class="btn pri" type="button" data-player-transcode>Als Transcode abspielen</button>
+					<button class="btn" type="button" data-player-force>Datei abspielen</button>
 					<a class="btn" href={ templ.URL(goURL(d.Video.ID, models.PlayModeDownload)) }>Herunterladen</a>
 					<a class="btn" href={ templ.URL(goURL(d.Video.ID, models.PlayModeVLC)) }>In VLC öffnen</a>
 				</div>
 			</div>
 		}
 	</div>
+	if !d.Missing() {
+		<div class="pbar" data-player-bar hidden>
+			<span class="num" data-player-pos>0:00</span>
+			<input type="range" min="0" max={ fmtSec(d.Duration()) } step="1" value="0" data-player-seek aria-label="Position im Transcode"/>
+			<span class="num" data-player-dur>{ frameLabel(int(d.Duration())) }</span>
+			<span class="chip" data-player-kind title="Der Server transcodiert live; ein Sprung startet den Stream an der neuen Stelle neu.">Live-Transcode</span>
+		</div>
+	}
 }
 
 templ watchModeMenu(d WatchPageData) {
@@ -262,6 +268,33 @@ templ watchInfo(d WatchPageData) {
 			<dt>Sidecar-Fehler</dt>
 			<dd class="err-text">{ *v.SidecarError }</dd>
 		}
+		if !d.Missing() {
+			<dt>Transcode</dt>
+			<dd>
+				if e := d.TranscodeEntry(); e != nil && e.Path != nil {
+					<span>gecacht, { transcodeLabel(*e) }, { FormatBytes(e.Size) }</span>
+					<span class="faint">· { FormatTime(e.CreatedAt) }</span>
+				} else if e != nil && e.Error != nil {
+					<span class="err-text">{ *e.Error }</span>
+				} else {
+					<span class="faint">nicht gecacht, Wiedergabe live</span>
+				}
+				if d.Transcode.Job {
+					<span class="faint">· Transcode läuft oder ist geplant</span>
+				} else if d.IsAdmin {
+					<form class="inline" method="post" action={ templ.URL("/admin/videos/" + string(v.ID) + "/transcode") }>
+						@CSRFField()
+						<button class="btn sm" type="submit">
+							if d.Transcode.Cached != nil {
+								Neu erzeugen
+							} else {
+								In den Cache transcodieren
+							}
+						</button>
+					</form>
+				}
+			</dd>
+		}
 		<dt>Dateidatum</dt>
 		<dd class="num">{ FormatTime(v.MTime) }</dd>
 		<dt>Zuerst gesehen</dt>
@@ -278,6 +311,8 @@ templ watchInfo(d WatchPageData) {
 				<a href={ templ.URL(goURL(v.ID, models.PlayModeDownload)) }>Download</a>
 				<span class="faint">· </span>
 				<a href={ templ.URL(goURL(v.ID, models.PlayModeVLC)) }>VLC</a>
+				<span class="faint">· </span>
+				<a href={ templ.URL(goURL(v.ID, models.PlayModeTranscode)) } target="_blank">Transcode</a>
 				<span class="faint">(signiert, { signedLinkHours() } h gültig)</span>
 			</dd>
 		}

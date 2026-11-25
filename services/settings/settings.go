@@ -21,7 +21,13 @@ const (
 	KindBool Kind = iota
 	KindInt
 	KindText
+	KindSelect
 )
+
+type Option struct {
+	Value string
+	Label string
+}
 
 // Field is one editable setting. Sections are rendered in registration order.
 type Field struct {
@@ -34,6 +40,10 @@ type Field struct {
 	// KindInt bounds
 	Min, Max int
 	Unit     string
+	// KindSelect choices
+	Options []Option
+	// Validate checks a normalised value (KindText) before it is stored; its error text is shown on the page.
+	Validate func(value string) error
 	// Apply runs after the value was stored, e.g. to reconfigure a running service.
 	Apply func(ctx context.Context, value string) error
 }
@@ -114,7 +124,19 @@ func (f Field) Normalize(raw string) (string, error) {
 			return "", exerr.New(yotto.ErrValidation, msg+" erwartet.").Str("key", string(f.Key)).Build()
 		}
 		return strconv.Itoa(n), nil
+	case KindSelect:
+		for _, o := range f.Options {
+			if o.Value == raw {
+				return raw, nil
+			}
+		}
+		return "", exerr.New(yotto.ErrValidation, f.Label+": unbekannte Auswahl.").Str("key", string(f.Key)).Build()
 	default:
+		if f.Validate != nil {
+			if err := f.Validate(raw); err != nil {
+				return "", exerr.New(yotto.ErrValidation, f.Label+": "+err.Error()).Str("key", string(f.Key)).Build()
+			}
+		}
 		return raw, nil
 	}
 }

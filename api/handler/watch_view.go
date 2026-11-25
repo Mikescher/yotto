@@ -7,6 +7,7 @@ import (
 	"yotto/api/reqctx"
 	"yotto/models"
 	"yotto/services/library"
+	"yotto/services/media"
 	"yotto/views"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/ginext"
@@ -72,17 +73,30 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		return ginext.Error(err)
 	}
 	isAdmin := reqctx.Account(ctx).IsAdmin()
-	mediaJob := false
+	mediaJob, transcodeJob := false, false
 	if isAdmin {
 		if mediaJob, err = h.app.Media.VideoJobActive(ctx, v.ID); err != nil {
 			return ginext.Error(err)
 		}
+		if transcodeJob, err = h.app.Media.TranscodeJobActive(ctx, v.ID); err != nil {
+			return ginext.Error(err)
+		}
+	}
+	ts, err := h.app.Media.TranscodeSettings(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	prof := ts.Build()
+	tc := views.TranscodeInfo{Profile: prof.Variant, LiveType: prof.MimeType(), Job: transcodeJob}
+	if e := media.UsableTranscode(v.Size, v.MTime, entries, prof); e != nil {
+		tc.Cached, tc.CachedType = e, media.TranscodeMimeType(*e)
 	}
 
 	d := views.WatchPageData{
 		Probe:        probe,
 		CacheEntries: entries,
 		MediaJob:     mediaJob,
+		Transcode:    tc,
 		IsAdmin:      isAdmin,
 		Video:        *v,
 		Playlist:     *pl,
@@ -181,6 +195,16 @@ func (h Handler) Go(pctx ginext.PreContext) ginext.HTTPResponse {
 	switch models.PlayMode(u.Mode) {
 	case models.PlayModeFile:
 		target = h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), acc.ID)
+	case models.PlayModeTranscode:
+		e, err := h.app.Media.CachedTranscode(ctx, vf.ID, vf.Size, vf.MTime)
+		if err != nil {
+			return ginext.Error(err)
+		}
+		if e != nil {
+			target = h.app.MediaURLs.Sign("/media/transcode/"+string(vf.ID), acc.ID)
+		} else {
+			target = h.app.MediaURLs.Sign("/media/live/"+string(vf.ID), acc.ID)
+		}
 	case models.PlayModeDownload:
 		target = h.app.MediaURLs.Sign("/media/download/"+string(vf.ID), acc.ID)
 	case models.PlayModeVLC:

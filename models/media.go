@@ -94,3 +94,23 @@ func ParsePreviewMeta(raw *string) *PreviewMeta {
 	}
 	return &m
 }
+
+// TranscodeVariantLegacy marks a VP9/WebM transcode taken over from youtube-dl-viewer; it is used whatever the
+// current profile is, as long as the video file is unchanged.
+const TranscodeVariantLegacy = "legacy"
+
+// TranscodeMeta is the meta JSON of a transcode entry.
+type TranscodeMeta struct {
+	// Format is the container (mp4, webm).
+	Format string `json:"format"`
+	// Sig identifies the encoding settings the file was made with.
+	Sig string `json:"sig,omitempty"`
+}
+
+func ParseTranscodeMeta(raw *string) TranscodeMeta {
+	var m TranscodeMeta
+	if raw != nil {
+		_ = json.Unmarshal([]byte(*raw), &m)
+	}
+	return m
+}

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"yotto/models"
 
@@ -113,6 +114,48 @@ func (d *Database) ListMediaCoverage(ctx context.Context) ([]MediaCoverage, erro
 		GROUP BY v.playlist_id`, sq.PP{}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to query media coverage")
+	}
+	return r, nil
+}
+
+// TouchCacheEntry records an access for the LRU order.
+func (d *Database) TouchCacheEntry(ctx context.Context, id models.VideoID, kind models.CacheKind, variant string, at time.Time) error {
+	_, err := d.exec(ctx, "UPDATE cache_entries SET last_access_at = :at WHERE video_id = :id AND kind = :k AND variant = :v",
+		sq.PP{"id": id, "k": kind, "v": variant, "at": at.UnixMilli()})
+	return err
+}
+
+func (d *Database) DeleteCacheEntry(ctx context.Context, id models.VideoID, kind models.CacheKind, variant string) error {
+	_, err := d.exec(ctx, "DELETE FROM cache_entries WHERE video_id = :id AND kind = :k AND variant = :v",
+		sq.PP{"id": id, "k": kind, "v": variant})
+	return err
+}
+
+// TranscodeCacheRow is a transcode entry together with the current state of its video.
+type TranscodeCacheRow struct {
+	VideoID      models.VideoID `db:"video_id"`
+	Variant      string         `db:"variant"`
+	Path         *string        `db:"path"`
+	Size         int64          `db:"size"`
+	Meta         *string        `db:"meta"`
+	SourceSize   int64          `db:"source_size"`
+	SourceMTime  time.Time      `db:"source_mtime"`
+	Error        *string        `db:"error"`
+	CreatedAt    time.Time      `db:"created_at"`
+	LastAccessAt *time.Time     `db:"last_access_at"`
+	VideoSize    int64          `db:"video_size"`
+	VideoMTime   time.Time      `db:"video_mtime"`
+	VideoMissing *time.Time     `db:"video_missing"`
+}
+
+func (d *Database) ListTranscodeCache(ctx context.Context) ([]TranscodeCacheRow, error) {
+	r, err := sq.QueryAll[TranscodeCacheRow](ctx, d.sq, `
+		SELECT c.video_id, c.variant, c.path, c.size, c.meta, c.source_size, c.source_mtime, c.error, c.created_at, c.last_access_at,
+		       v.size AS video_size, v.mtime AS video_mtime, v.missing_since AS video_missing
+		FROM cache_entries c JOIN videos v ON v.id = c.video_id
+		WHERE c.kind = 'transcode'`, sq.PP{}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query transcode cache")
 	}
 	return r, nil
 }

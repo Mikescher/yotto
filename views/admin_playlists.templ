@@ -236,7 +236,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 							<label><input class="sw" type="checkbox" name="lib_pregen_transcodes" value="1" checked?={ f.Library.PregenTranscodes }/> Transcodes</label>
 						</div>
 						<div class="hint">
-							Erzeugt fehlende Medien nach jedem Scan mit neuen Videos und per Zeitplan; „Medien erzeugen“ oben erzeugt alles sofort, auch ausgeschaltete Arten und frühere Fehlversuche. Transcodes ab M2c.
+							Erzeugt fehlende Medien nach jedem Scan mit neuen Videos und per Zeitplan; „Medien erzeugen“ oben erzeugt alles sofort, auch ausgeschaltete Arten und frühere Fehlversuche. Transcodes laufen danach in eigener Warteschlange, nur mit Schalter, nur für Videos, die Browser nicht direkt abspielen, bis zum Cache-Limit.
 						</div>
 					</div>
 				</div>

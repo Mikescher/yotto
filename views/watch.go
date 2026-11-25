@@ -2,6 +2,7 @@ package views
 
 import (
 	"encoding/json"
+	"math"
 	"net/url"
 	"path"
 	"regexp"
@@ -55,6 +56,39 @@ type WatchPageData struct {
 	// MediaJob: a generation job for this video is queued or running.
 	MediaJob bool
 	IsAdmin  bool
+
+	Transcode TranscodeInfo
+}
+
+// TranscodeInfo is what the player needs for the transcode modes.
+type TranscodeInfo struct {
+	// Cached is the usable cached transcode, nil = live only.
+	Cached     *models.CacheEntry
+	CachedType string
+	// Profile is the current profile (variant) and LiveType its MIME type for canPlayType.
+	Profile  string
+	LiveType string
+	// Job: a transcode of this video into the cache is queued or running.
+	Job bool
+}
+
+// TranscodeEntry is the stored transcode of the current profile (also a failure), for the metadata tab.
+func (d WatchPageData) TranscodeEntry() *models.CacheEntry {
+	if d.Transcode.Cached != nil {
+		return d.Transcode.Cached
+	}
+	return d.cacheEntry(models.CacheKindTranscode, d.Transcode.Profile)
+}
+
+// Duration is the exact length for the transcode seek bar: ffprobe first, info.json otherwise.
+func (d WatchPageData) Duration() float64 {
+	if p := d.Probe; p != nil && p.Error == nil && p.Duration != nil && p.Fresh(d.Video.Size, d.Video.MTime) {
+		return *p.Duration
+	}
+	if d.Video.Duration != nil {
+		return *d.Video.Duration
+	}
+	return 0
 }
 
 func (d WatchPageData) cacheEntry(kind models.CacheKind, variant string) *models.CacheEntry {
@@ -182,6 +216,13 @@ type playerProps struct {
 	Sort        string          `json:"sort"`
 	Seed        string          `json:"seed"`
 	Missing     bool            `json:"missing"`
+	Start       int             `json:"start"`
+	Duration    float64         `json:"duration"`
+	File        string          `json:"file"`
+	Cached      string          `json:"cached"`
+	CachedType  string          `json:"cachedType"`
+	Live        string          `json:"live"`
+	LiveType    string          `json:"liveType"`
 }
 
 func (d WatchPageData) props() templ.Attributes {
@@ -194,6 +235,15 @@ func (d WatchPageData) props() templ.Attributes {
 		Sort:        string(d.UpNext.Sort),
 		Seed:        d.UpNext.Seed,
 		Missing:     d.Missing(),
+		Start:       d.StartAt,
+		Duration:    d.Duration(),
+		File:        "/media/file/" + string(d.Video.ID),
+		Live:        "/media/live/" + string(d.Video.ID),
+		LiveType:    d.Transcode.LiveType,
+	}
+	if e := d.Transcode.Cached; e != nil {
+		p.Cached = "/media/transcode/" + string(d.Video.ID) + "?v=" + e.Version()
+		p.CachedType = d.Transcode.CachedType
 	}
 	js, err := templ.JSONString(p)
 	if err != nil {
@@ -475,4 +525,21 @@ func sourceLabel(v models.Video) string {
 		return "Auf YouTube öffnen"
 	}
 	return "Originalseite öffnen"
+}
+
+func fmtSec(sec float64) string {
+	return strconv.Itoa(int(math.Ceil(sec)))
+}
+
+// transcodeLabel names the profile of a cached transcode.
+func transcodeLabel(e models.CacheEntry) string {
+	switch e.Variant {
+	case models.TranscodeVariantLegacy:
+		return "übernommen, VP9/WebM"
+	case "h264":
+		return "H.264/MP4"
+	case "vp9":
+		return "VP9/WebM"
+	}
+	return "eigenes Profil, " + strings.ToUpper(models.ParseTranscodeMeta(e.Meta).Format)
 }
