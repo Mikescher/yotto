@@ -87,7 +87,7 @@ func (s *Service) StartLive(ctx context.Context, src Source, offset float64) (*L
 	}
 	release, ok := s.live.acquire(ctx, max(ts.LiveLimit, 1), LiveWait)
 	if !ok {
-		return nil, exerr.Wrap(ErrLiveLimit, "too many live transcodes").WithType(yotto.ErrProcess).Int("limit", ts.LiveLimit).Build()
+		return nil, exerr.Wrap(ErrLiveLimit, "too many live transcodes").WithType(yotto.ErrProcess).Int("limit", ts.LiveLimit).NoLog().Build()
 	}
 	return &LiveStream{s: s, Profile: ts.Build(), root: src.Root, input: input, offset: max(offset, 0), release: release}, nil
 }
@@ -115,11 +115,12 @@ func (l *LiveStream) Run(ctx context.Context, w io.Writer) error {
 		return nil
 	}
 	if ctx.Err() != nil || errors.Is(err, cmdext.ErrCanceled) {
-		return exerr.Wrap(err, "live transcode cancelled").WithType(yotto.ErrProcess).Build()
+		return exerr.Wrap(err, "live transcode cancelled").WithType(yotto.ErrProcess).NoLog().Build()
 	}
 	msg := "live transcode failed"
 	if t := stderr.String(); t != "" {
 		msg += ": " + t
 	}
-	return exerr.Wrap(err, msg).WithType(yotto.ErrProcess).Build()
+	// the handler logs it with the request context
+	return exerr.Wrap(err, msg).WithType(yotto.ErrProcess).NoLog().Build()
 }

@@ -163,15 +163,17 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 - **Previews**: 8–32 Frames (alte Abstandsformel, je Keyframe an/vor der Zeit) als **ein Sprite-Bild** (JPEG, Zellen 320 × 180, max. 8 Spalten)
   + Frames/Raster/Zeiten in `cache_entries.meta`. Hover spielt die Frames per Timer ab (~400 ms je Frame, wie bisher), Timeline zeigt sie als Streifen.
   Ein Request pro Video statt N.
-- **Jobs**: `media.playlist` je Playlist (Probe → Thumbnails → Previews, Events gesammelt), Zeitplan `media.generate_all`, nach Scans mit
+- **Jobs**: `media.playlist` je Playlist (Probe → Thumbnails → Previews, dann `media.transcode` einreihen; Events gesammelt), Zeitplan `media.generate_all`, nach Scans mit
   Änderungen und manuell; `media.video` für ein einzelnes Video auf Anfrage. Fehlversuche werden gespeichert und erst nach Dateiänderung wiederholt.
 - **Transcode**: Profile konfigurierbar (Einstellungen). Standard **H.264/AAC als fragmentiertes MP4** (`libx264 -preset veryfast`,
   max. 720p), Alternativen VP9/Opus WebM und eigene ffmpeg-Argumente. Kein Hardware-Encoding (Server hat keins).
-  Live: ffmpeg schreibt nach stdout, direkt in den HTTP-Response. Seeking: der Player kennt die Dauer (ffprobe) und startet den
-  Stream bei einem Sprung mit `?t=<sek>` neu (`-ss` vor `-i`). Client-Abbruch beendet ffmpeg.
-  Pro Playlist optional **Vorab-Transcode in den Cache** (wie `cron-convert`); gecachte Dateien werden seekable ausgeliefert.
-  Größenlimit + LRU.
-- **Wiedergabemodi**: Automatisch (Datei, wenn der Browser den Codec kann, sonst Transcode), Transcode, Datei, Download,
+  Live (`/media/live/<id>?t=<sek>`): ffmpeg schreibt nach stdout, direkt in den HTTP-Response. Seeking: der Player kennt die Dauer
+  (ffprobe), zeigt eine eigene Leiste und startet den Stream bei einem Sprung mit `?t=<sek>` neu (`-ss` vor `-i`). Client-Abbruch
+  beendet ffmpeg; gleichzeitige Live-Transcodes sind begrenzt (Einstellung).
+  Pro Playlist optional **Vorab-Transcode in den Cache** (wie `cron-convert`) als Job `media.transcode` im eigenen Pool, nur für
+  Dateien, die Browser nicht direkt abspielen; gecachte Dateien werden seekable ausgeliefert (`/media/transcode/<id>`).
+  Gültig nur bei gleicher Quelle und gleichen Encode-Argumenten (Signatur in `meta`). Größenlimit + LRU (letzte Wiedergabe bzw. Download).
+- **Wiedergabemodi**: Automatisch (Datei, wenn der Browser den Codec kann, sonst gecachter, sonst Live-Transcode), Transcode, Datei, Download,
   VLC-Stream, YouTube. Default je Playlist, umschaltbar über einen Icon-Button in der Bibliothek. Bei externen Modi
   (Download, VLC, YouTube) öffnet ein Klick auf das Video direkt das Ziel; ein ⓘ-Button an der Karte führt zur Detailseite.
 - **Raw-seekable**: `ginext.Seekable` (http.ServeContent) → korrekte Ranges, auch > 2 GB.

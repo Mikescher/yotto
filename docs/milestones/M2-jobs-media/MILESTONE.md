@@ -36,14 +36,14 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 - [x] Previews: 8–32 Frames (alte Formel) → ein JPEG-Sprite + Metadaten (Frames, Raster, Zeitstempel)
 - [x] Hover-Preview: Frames per Timer abspielen (~400 ms je Frame, kurze Pause am Ende, Fortschrittsbalken), wie bisher
 - [x] Ansicht "Timeline" in der Bibliothek (Frame-Streifen je Video, Klick springt an die Stelle) und Tab "Timeline" auf der Watch-Seite
-- [ ] Transcode-Profile in den Einstellungen: H.264/AAC fMP4 (Standard, `veryfast`, CRF 23, max. 720p), VP9/Opus WebM,
+- [x] Transcode-Profile in den Einstellungen: H.264/AAC fMP4 (Standard, `veryfast`, CRF 23, max. 720p), VP9/Opus WebM,
       eigene ffmpeg-Argumente; Preset/CRF/Auflösung einstellbar
-- [ ] Live-Transcode nach stdout → HTTP, Neustart mit `?t=` beim Seeken, Player-Steuerung mit echter Gesamtdauer;
+- [x] Live-Transcode nach stdout → HTTP, Neustart mit `?t=` beim Seeken, Player-Steuerung mit echter Gesamtdauer;
       Prozess endet bei Client-Abbruch
-- [ ] Transcode-Cache: pro Playlist "vorab transcodieren", Größenlimit + LRU
-- [ ] Modus "Automatisch": Datei direkt, wenn der Browser den Codec kann (`canPlayType` + Codec-Info aus ffprobe), sonst Transcode
-- [ ] Cron: fehlende Thumbnails → Previews → Transcodes, pro Playlist abschaltbar
-      (Thumbnails/Previews: `media.generate_all` + `media.playlist`; Transcodes fehlen noch)
+- [x] Transcode-Cache: pro Playlist "vorab transcodieren", Größenlimit + LRU
+- [x] Modus "Automatisch": Datei direkt, wenn der Browser den Codec kann (`canPlayType` + Codec-Info aus ffprobe), sonst Transcode
+- [x] Cron: fehlende Thumbnails → Previews → Transcodes, pro Playlist abschaltbar
+      (`media.generate_all` → `media.playlist` → `media.transcode`, Schalter „Vorab erzeugen“ je Playlist)
 
 ### Cache-Verwaltung
 - [ ] Verwaltung → Cache: Kennzahlen + Tabelle pro Playlist **nur aus der DB** (Abdeckung, Größe, Fehler);
@@ -53,7 +53,7 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 ### Legacy-Cache-Migration
 - [ ] `cmd/scripts/migrate-cache --legacy-runconf … --legacy-cache … --db … [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
 - [ ] Hash-Berechnung mit echten Dateien aus `/media/youtube-dl-viewer-cache` gegenprüfen (Stichprobe)
-- [ ] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache (verschieben, gleiche Platte)
+- [ ] `prev_*.dat` → Sprite, `thumb_*.dat` → WebP s/m (Magic-Bytes), `stream_*.webm` → Transcode-Cache, Variante `legacy` (verschieben, gleiche Platte)
 - [ ] Bericht: zugeordnet / ohne Video / fehlerhaft
 
 ## Akzeptanzkriterien

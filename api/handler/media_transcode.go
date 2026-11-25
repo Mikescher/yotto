@@ -131,7 +131,7 @@ func (r *liveResponse) Write(g *gin.Context) {
 	switch {
 	case err == nil:
 		ev.Msg("Live transcode finished")
-	case ctx.Err() != nil:
+	case ctx.Err() != nil || w.err != nil:
 		ev.Msg("Live transcode ended by client")
 	case w.n == 0:
 		log.Warn().Err(err).Str("video", string(r.vf.ID)).Msg("Live transcode failed")
@@ -156,6 +156,8 @@ type firstByteWriter struct {
 	w     gin.ResponseWriter
 	n     int64
 	first time.Time
+	// err is the first failed write: the client is gone
+	err error
 }
 
 func (f *firstByteWriter) Write(p []byte) (int, error) {
@@ -166,6 +168,7 @@ func (f *firstByteWriter) Write(p []byte) (int, error) {
 	n, err := f.w.Write(p)
 	f.n += int64(n)
 	if err != nil {
+		f.err = err
 		return n, err
 	}
 	f.w.Flush()
