@@ -1,0 +1,2 @@
+.ph-page { max-width: 720px; }
+.ph-page .empty { border: 1px dashed var(--line); border-radius: var(--r); background: var(--surface); }
