@@ -64,3 +64,8 @@ Paketplan:
 - Echt geprüft: 1,4–2,2 s/Video. Browser Light/Dark/390px.
 - Offen: Schedule `media.generate_all` in der lokalen DB deaktiviert (sonst ~1.900 Videos) – muss in den Einstellungen wieder an. 8 DECISIONS-Einträge.
 
+### M2c2 – Transcode · aabd8c5
+- Profile (H.264 fMP4 Standard, VP9, eigene), Live-Transcode mit ?t=-Seeking und eigener Leiste, Live-Limit (503), Transcode-Cache mit Range/LRU/Invalidierung, Job `media.transcode` in der Cron-Kette, Modus Automatisch/Transcode. VLC bleibt bei der Originaldatei.
+- Echt geprüft: erstes Bild 0,59 s, Seeking 0,63–0,78 s (AV1/VP9), kein ffmpeg nach Abbruch.
+- Offen: **iOS-Safari spielt Live-Transcode vermutlich nicht** (braucht Ranges) → in M8 relevant (Akzeptanz "jedes Video am iPhone"). H.264-mkv-Messung fehlt. 8 DECISIONS-Einträge.
+
