@@ -85,6 +85,7 @@ func (r *Router) init() {
 		user.GET("/p/:id").Handle(h.PlaylistPage)
 		user.GET("/search").Handle(h.SearchPage)
 		user.GET("/watch/:id").Handle(h.WatchPage)
+		user.GET("/go/:id/:mode").Handle(h.Go)
 
 		admin := html.Use(mw.RequireAdmin())
 		admin.GET("/admin").Handle(h.AdminOverviewPage)
@@ -114,7 +115,7 @@ func (r *Router) init() {
 
 	// ==== /media : streams and images, never gzipped (range requests) ====
 	{
-		media := root.Use(mw.Session(), mw.RequireLogin()).Group("/media")
+		media := root.Use(mw.Session(), mw.MediaAuth()).Group("/media")
 		r.initMedia(media)
 	}
 
@@ -126,9 +127,13 @@ func (r *Router) initAPI(api *ginext.GinRoutesWrapper) {
 	api.GET("/playlists/:id/descriptions").Handle(r.handler.PlaylistDescriptions)
 }
 
-// initMedia registers the media routes; previews and streams follow in later milestones.
+// initMedia registers the media routes (session or signed URL); previews and transcodes follow in M2.
 func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 	media.GET("/thumb/:id").Handle(r.handler.MediaThumb)
+	media.GET("/file/:id").Handle(r.handler.MediaFile)
+	media.HEAD("/file/:id").Handle(r.handler.MediaFile)
+	media.GET("/download/:id").Handle(r.handler.MediaDownload)
+	media.HEAD("/download/:id").Handle(r.handler.MediaDownload)
 }
 
 // ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -46,17 +45,8 @@ func (h Handler) MediaThumb(pctx ginext.PreContext) ginext.HTTPResponse {
 		return notFound
 	}
 
-	root, err := os.OpenRoot(vf.Root)
+	f, err := openInRoot(vf.Root, rel)
 	if err != nil {
-		return notFound
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(filepath.FromSlash(rel))
-	if err != nil {
-		return notFound
-	}
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		_ = f.Close()
 		return notFound
 	}
 

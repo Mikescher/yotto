@@ -1,0 +1,381 @@
+package views
+
+import (
+	"encoding/json"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"yotto/models"
+	"yotto/services/auth"
+
+	"github.com/a-h/templ"
+)
+
+type WatchTab struct {
+	Key   string
+	Label string
+	// Soon names the milestone that fills the tab; such tabs are shown disabled.
+	Soon string
+}
+
+var WatchTabs = []WatchTab{
+	{"desc", "Beschreibung", ""},
+	{"timeline", "Timeline", "M2"},
+	{"info", "Datei & Metadaten", ""},
+	{"history", "Verlauf", "M5"},
+}
+
+// ValidWatchTab returns tab if it can be shown, else the description tab.
+func ValidWatchTab(tab string) string {
+	for _, t := range WatchTabs {
+		if t.Key == tab && t.Soon == "" {
+			return tab
+		}
+	}
+	return "desc"
+}
+
+type WatchPageData struct {
+	Video    models.Video
+	Playlist models.PlaylistOverview
+	Picker   []PickerSection
+	// DefaultMode is the playlist default; the browser preference may override it.
+	DefaultMode models.PlayMode
+	Tab         string
+	// StartAt is the ?t= offset in seconds.
+	StartAt int
+	UpNext  UpNextData
+}
+
+// UpNextData is the "Weiter in …" list: the videos after the current one in the playlist's sort order.
+type UpNextData struct {
+	VideoID  models.VideoID
+	Playlist models.PlaylistOverview
+	Sort     models.LibrarySort
+	Seed     string
+	// SortQuery is the sort part of the watch links ("" for the playlist default).
+	SortQuery string
+	Items     []models.VideoListItem
+	Position  int
+	Total     int
+}
+
+func (d WatchPageData) Missing() bool { return d.Video.MissingSince != nil }
+
+func (d WatchPageData) FileURL() string {
+	u := "/media/file/" + string(d.Video.ID)
+	if d.StartAt > 0 {
+		u += "#t=" + strconv.Itoa(d.StartAt)
+	}
+	return u
+}
+
+func (d WatchPageData) PosterURL() string {
+	if d.Video.ThumbPath == nil {
+		return ""
+	}
+	return thumbURL(models.VideoListItem{ID: d.Video.ID, ScanSig: d.Video.ScanSig})
+}
+
+func goURL(id models.VideoID, mode models.PlayMode) string {
+	return "/go/" + string(id) + "/" + string(mode)
+}
+
+type playerProps struct {
+	Key         string          `json:"key"`
+	DefaultMode models.PlayMode `json:"defaultMode"`
+	Types       []string        `json:"types"`
+	Format      string          `json:"format"`
+	Back        string          `json:"back"`
+	Sort        string          `json:"sort"`
+	Seed        string          `json:"seed"`
+	Missing     bool            `json:"missing"`
+}
+
+func (d WatchPageData) props() templ.Attributes {
+	p := playerProps{
+		Key:         string(d.Playlist.ID),
+		DefaultMode: d.DefaultMode,
+		Types:       PlaybackTypes(d.Video),
+		Format:      formatLabel(d.Video),
+		Back:        playlistURL(d.Playlist.ID),
+		Sort:        string(d.UpNext.Sort),
+		Seed:        d.UpNext.Seed,
+		Missing:     d.Missing(),
+	}
+	js, err := templ.JSONString(p)
+	if err != nil {
+		return templ.Attributes{}
+	}
+	return templ.Attributes{"data-props": js}
+}
+
+// codecID turns the codec names yt-dlp writes into RFC 6381 strings for canPlayType; "" = no stream, "?" = unknown.
+func codecID(c string) string {
+	c = strings.ToLower(strings.TrimSpace(c))
+	switch {
+	case c == "" || c == "none":
+		return ""
+	case c == "vp9" || c == "vp09":
+		return "vp09.00.10.08"
+	case c == "vp8" || strings.HasPrefix(c, "vp8."):
+		return "vp8"
+	case c == "h264" || c == "avc" || c == "avc1":
+		return "avc1.42E01E"
+	case c == "h265" || c == "hevc" || c == "hvc1" || c == "hev1":
+		return "hvc1.1.6.L93.B0"
+	case c == "av1" || c == "av01":
+		return "av01.0.05M.08"
+	case c == "aac" || c == "mp4a":
+		return "mp4a.40.2"
+	case c == "ac3":
+		return "ac-3"
+	case c == "eac3":
+		return "ec-3"
+	case strings.HasPrefix(c, "vp09."), strings.HasPrefix(c, "avc1."), strings.HasPrefix(c, "avc3."),
+		strings.HasPrefix(c, "hvc1."), strings.HasPrefix(c, "hev1."), strings.HasPrefix(c, "av01."), strings.HasPrefix(c, "mp4a."):
+		return c
+	case c == "opus" || c == "vorbis" || c == "flac" || c == "mp3" || c == "ac-3" || c == "ec-3":
+		return c
+	}
+	return "?"
+}
+
+// PlaybackTypes are the MIME types (with codecs where known) the player tests with canPlayType in mode "auto";
+// the file counts as playable when the browser accepts any of them.
+func PlaybackTypes(v models.Video) []string {
+	codecs := ""
+	var ids []string
+	unknown := false
+	for _, c := range []*string{v.VCodec, v.ACodec} {
+		if c == nil {
+			continue
+		}
+		switch id := codecID(*c); id {
+		case "":
+		case "?":
+			unknown = true
+		default:
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 && !unknown {
+		codecs = `; codecs="` + strings.Join(ids, ", ") + `"`
+	}
+
+	switch strings.ToLower(path.Ext(v.RelPath)) {
+	case ".mp4", ".m4v":
+		return []string{"video/mp4" + codecs}
+	case ".mov":
+		return []string{"video/quicktime" + codecs, "video/mp4" + codecs}
+	case ".mkv", ".webm":
+		// Chromium and Firefox demux Matroska and WebM with the same parser; yt-dlp also writes H.264 into .webm
+		return []string{"video/x-matroska" + codecs, "video/webm" + codecs}
+	}
+	return []string{videoMime(v.RelPath)}
+}
+
+func videoMime(rel string) string {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".avi":
+		return "video/x-msvideo"
+	case ".flv":
+		return "video/x-flv"
+	case ".wmv":
+		return "video/x-ms-wmv"
+	case ".mpg", ".mpeg":
+		return "video/mpeg"
+	}
+	return "application/octet-stream"
+}
+
+var containerNames = map[string]string{
+	".mkv": "Matroska", ".webm": "WebM", ".mp4": "MP4", ".m4v": "MP4", ".mov": "QuickTime", ".avi": "AVI",
+	".flv": "FLV", ".wmv": "WMV", ".mpg": "MPEG", ".mpeg": "MPEG",
+}
+
+func codecName(c *string) string {
+	if c == nil || *c == "" || *c == "none" {
+		return ""
+	}
+	id := strings.ToLower(*c)
+	switch {
+	case strings.HasPrefix(id, "avc") || id == "h264":
+		return "H.264"
+	case strings.HasPrefix(id, "hvc") || strings.HasPrefix(id, "hev") || id == "h265" || id == "hevc":
+		return "H.265"
+	case strings.HasPrefix(id, "vp09") || id == "vp9":
+		return "VP9"
+	case strings.HasPrefix(id, "vp8"):
+		return "VP8"
+	case strings.HasPrefix(id, "av01") || id == "av1":
+		return "AV1"
+	case strings.HasPrefix(id, "mp4a") || id == "aac":
+		return "AAC"
+	case id == "opus":
+		return "Opus"
+	case id == "vorbis":
+		return "Vorbis"
+	case id == "flac":
+		return "FLAC"
+	case id == "mp3":
+		return "MP3"
+	}
+	return *c
+}
+
+// formatLabel is "Matroska · VP9 · Opus" for the hints and the metadata tab.
+func formatLabel(v models.Video) string {
+	parts := []string{}
+	ext := strings.ToLower(path.Ext(v.RelPath))
+	if n, ok := containerNames[ext]; ok {
+		parts = append(parts, n)
+	} else if ext != "" {
+		parts = append(parts, strings.ToUpper(ext[1:]))
+	}
+	for _, c := range []*string{v.VCodec, v.ACodec} {
+		if n := codecName(c); n != "" {
+			parts = append(parts, n)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func videoResolution(v models.Video) string {
+	if v.Width == nil || v.Height == nil || *v.Width <= 0 || *v.Height <= 0 {
+		return ""
+	}
+	s := strconv.FormatInt(*v.Width, 10) + "×" + strconv.FormatInt(*v.Height, 10)
+	if v.FPS != nil && *v.FPS > 0 {
+		s += " @ " + strconv.FormatFloat(*v.FPS, 'f', -1, 64) + " fps"
+	}
+	return s
+}
+
+func jsonList(p *string) []string {
+	if p == nil || *p == "" {
+		return nil
+	}
+	var res []string
+	if err := json.Unmarshal([]byte(*p), &res); err != nil {
+		return nil
+	}
+	return res
+}
+
+func subtitleLangs(p *string) []string {
+	if p == nil || *p == "" {
+		return nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal([]byte(*p), &m); err != nil {
+		return nil
+	}
+	res := make([]string, 0, len(m))
+	for k := range m {
+		res = append(res, k)
+	}
+	slices.Sort(res)
+	return res
+}
+
+type sidecar struct {
+	Label string
+	Path  string
+}
+
+func sidecars(v models.Video) []sidecar {
+	var res []sidecar
+	add := func(label string, p *string) {
+		if p != nil && *p != "" {
+			res = append(res, sidecar{label, *p})
+		}
+	}
+	add("info.json", v.InfoJSONPath)
+	add("info.toml", v.InfoTOMLPath)
+	add("Beschreibung", v.DescPath)
+	add("Thumbnail", v.ThumbPath)
+	return res
+}
+
+func (d UpNextData) watchLink(id models.VideoID) string {
+	if d.SortQuery == "" {
+		return watchURL(id)
+	}
+	return watchURL(id) + "?" + d.SortQuery
+}
+
+// UpNextSortQuery is the query that keeps a non-default sort on the watch links.
+func UpNextSortQuery(sort models.LibrarySort, seed string, def models.LibrarySort) string {
+	if sort == def && sort != models.LibrarySortRandom {
+		return ""
+	}
+	q := url.Values{}
+	q.Set("sort", string(sort))
+	if sort == models.LibrarySortRandom && seed != "" {
+		q.Set("seed", seed)
+	}
+	return q.Encode()
+}
+
+// descPart is a piece of a description: plain text, a link or a timestamp that seeks the player.
+type descPart struct {
+	Text   string
+	Href   string
+	Seek   int
+	IsSeek bool
+}
+
+var rexDescToken = regexp.MustCompile(`https?://[^\s<>"]+|(?:^|[\s(\[])((?:\d{1,2}:)?\d{1,2}:\d{2})\b`)
+
+// DescriptionParts splits a description into text, http(s) links and timestamps (m:ss / h:mm:ss).
+func DescriptionParts(s string) []descPart {
+	var res []descPart
+	last := 0
+	for _, m := range rexDescToken.FindAllStringSubmatchIndex(s, -1) {
+		if m[2] >= 0 {
+			ts := s[m[2]:m[3]]
+			sec, ok := parseTimestamp(ts)
+			if !ok {
+				continue
+			}
+			res = append(res, descPart{Text: s[last:m[2]]}, descPart{Text: ts, Seek: sec, IsSeek: true})
+			last = m[3]
+			continue
+		}
+		u := strings.TrimRight(s[m[0]:m[1]], ".,;:!?)]'")
+		res = append(res, descPart{Text: s[last:m[0]]}, descPart{Text: u, Href: u})
+		last = m[0] + len(u)
+	}
+	res = append(res, descPart{Text: s[last:]})
+	return res
+}
+
+func parseTimestamp(ts string) (int, bool) {
+	parts := strings.Split(ts, ":")
+	total := 0
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || (i > 0 && n >= 60) {
+			return 0, false
+		}
+		total = total*60 + n
+	}
+	return total, true
+}
+
+func isHTTPURL(s string) bool {
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+}
+
+func joinComma(s []string) string {
+	return strings.Join(s, ", ")
+}
+
+func signedLinkHours() string {
+	return strconv.Itoa(int(auth.MediaURLLifetime.Hours()))
+}

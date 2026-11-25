@@ -42,7 +42,7 @@ templ libraryFooterEmpty() {
 }
 
 templ libraryTopMain(d LibraryPageData) {
-	@playlistPicker(d)
+	@playlistPicker(d.PickerLabel(), d.Picker)
 	<button class="icon-btn only-m js-only search-toggle" type="button" aria-label="Suche" title="Suche" aria-controls="lib-search" aria-expanded="false" data-lib-search-toggle>
 		@iconSearch()
 	</button>
@@ -59,10 +59,10 @@ func searchPlaceholder(d LibraryPageData) string {
 	return "Suche"
 }
 
-templ playlistPicker(d LibraryPageData) {
+templ playlistPicker(label string, sections []PickerSection) {
 	<details class="dd start plpick" data-ctrl="dropdown playlist-picker">
 		<summary class="plsel" aria-haspopup="menu" title="Playlist wählen">
-			<span class="t">{ d.PickerLabel() }</span>
+			<span class="t">{ label }</span>
 			@iconChevron()
 		</summary>
 		<div class="pop" role="menu" aria-label="Playlists">
@@ -70,7 +70,7 @@ templ playlistPicker(d LibraryPageData) {
 				<input id="pl-find" type="search" placeholder="Playlist suchen" autocomplete="off" aria-label="Playlist suchen" data-pl-find/>
 			</div>
 			<div class="scroll">
-				for i, sec := range d.Picker {
+				for i, sec := range sections {
 					if sec.Group != "" {
 						<h6 data-pl-group>{ sec.Group }</h6>
 					} else if i > 0 {
@@ -337,36 +337,4 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
-}
-
-// WatchPlaceholderPage stands in for the watch page until the player exists.
-templ WatchPlaceholderPage(v models.Video, p models.PlaylistOverview) {
-	@Layout(Page{Title: v.Title, Footer: watchFooter(p)}) {
-		<div class="watch-ph">
-			<a class="back" href={ templ.URL(playlistURL(p.ID)) }>
-				@iconBack()
-				<span>{ p.FullName() }</span>
-			</a>
-			<h1>{ v.Title }</h1>
-			<p class="muted">
-				if v.Uploader != nil {
-					{ *v.Uploader } ·
-				}
-				if v.UploadDate != nil {
-					{ FormatUploadDate(*v.UploadDate) } ·
-				}
-				<span class="mono">{ v.RelPath }</span>
-			</p>
-			<div class="empty">
-				<b>Wiedergabe folgt</b>
-				<p>Der Player kommt mit dem nächsten Ausbauschritt von M1.</p>
-			</div>
-		</div>
-	}
-}
-
-templ watchFooter(p models.PlaylistOverview) {
-	<span><b>{ p.FullName() }</b></span>
-	<span>{ FormatInt(p.VideoCount) } Videos</span>
-	<span>{ FormatBytes(p.TotalSize) }</span>
 }

@@ -1,0 +1,279 @@
+package views
+
+import (
+	"strconv"
+	"yotto/models"
+)
+
+templ WatchPage(d WatchPageData) {
+	@Layout(Page{Title: d.Video.Title, TopMain: watchTopMain(d), Footer: watchFooter(d.Playlist)}) {
+		<div class="watch">
+			<div class="wmain">
+				<a class="back" href={ templ.URL(playlistURL(d.Playlist.ID)) }>
+					@iconBack()
+					<span>{ d.Playlist.FullName() }</span>
+				</a>
+				@watchPlayer(d)
+				<div class="whead">
+					<div class="wtxt">
+						<h1 class="wtitle">{ d.Video.Title }</h1>
+						<div class="wmeta">
+							if d.Video.Uploader != nil {
+								if d.Video.UploaderURL != nil && isHTTPURL(*d.Video.UploaderURL) {
+									<a href={ templ.SafeURL(*d.Video.UploaderURL) } target="_blank" rel="noopener noreferrer">{ *d.Video.Uploader }</a>
+								} else {
+									<span>{ *d.Video.Uploader }</span>
+								}
+							}
+							if d.Video.UploadDate != nil {
+								<span class="num">{ FormatUploadDate(*d.Video.UploadDate) }</span>
+							}
+							if d.Video.ViewCount != nil {
+								<span class="num">{ viewsText(*d.Video.ViewCount) }</span>
+							}
+							if d.Video.Duration != nil {
+								<span class="num">{ FormatVideoDuration(*d.Video.Duration) }</span>
+							}
+							if d.Video.Height != nil && *d.Video.Height > 0 {
+								<span class="num">{ strconv.FormatInt(*d.Video.Height, 10) }p</span>
+							}
+							<span class="faint" data-player-mode-label>{ d.DefaultMode.Description() }</span>
+						</div>
+					</div>
+					<div class="wact">
+						@watchModeMenu(d)
+						<a class="icon-btn" href={ templ.URL(goURL(d.Video.ID, models.PlayModeDownload)) } title="Herunterladen" aria-label="Herunterladen">
+							@iconDownload()
+						</a>
+						if src := d.Video.SourceURL(); src != "" {
+							<a class="icon-btn" href={ templ.SafeURL(src) } target="_blank" rel="noopener noreferrer" title="Auf YouTube öffnen" aria-label="Auf YouTube öffnen">
+								@iconExternal()
+							</a>
+						}
+					</div>
+				</div>
+				@watchTabs(d)
+			</div>
+			@UpNext(d.UpNext)
+		</div>
+	}
+}
+
+templ watchTopMain(d WatchPageData) {
+	@playlistPicker(d.Playlist.FullName(), d.Picker)
+}
+
+templ watchFooter(p models.PlaylistOverview) {
+	<span><b>{ p.FullName() }</b></span>
+	<span>{ FormatInt(p.VideoCount) } Videos</span>
+	<span>{ FormatBytes(p.TotalSize) }</span>
+}
+
+templ watchPlayer(d WatchPageData) {
+	<div class="player" id="player" data-ctrl="player" { d.props()... }>
+		if d.Missing() {
+			<div class="pnote">
+				<b>Datei fehlt</b>
+				<p>Die Datei ist seit { FormatTime(*d.Video.MissingSince) } nicht mehr im Ordner.</p>
+			</div>
+		} else {
+			<video controls playsinline preload="none" src={ d.FileURL() } poster={ d.PosterURL() }></video>
+			<div class="pnote" data-player-note hidden>
+				<b data-player-note-title>Format wird vermutlich nicht unterstützt</b>
+				<p>
+					<span data-player-note-text>Dieser Browser kann { formatLabel(d.Video) } wahrscheinlich nicht abspielen.</span>
+					Transcode kommt mit M2.
+				</p>
+				<div class="acts">
+					<button class="btn pri" type="button" data-player-force>Trotzdem abspielen</button>
+					<a class="btn" href={ templ.URL(goURL(d.Video.ID, models.PlayModeDownload)) }>Herunterladen</a>
+					<a class="btn" href={ templ.URL(goURL(d.Video.ID, models.PlayModeVLC)) }>In VLC öffnen</a>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ watchModeMenu(d WatchPageData) {
+	@Dropdown("Wiedergabe", "js-only", iconPlayMode()) {
+		<h6>Wiedergabe in { d.Playlist.Name }</h6>
+		for _, m := range libraryPlayModes {
+			<button class="it" type="button" role="menuitemradio" aria-checked={ boolStr(d.DefaultMode == m.Mode) } data-player-mode={ string(m.Mode) } disabled?={ m.Soon != "" }>
+				<span class="ck">
+					@iconCheck()
+				</span>
+				<span class="lbl">
+					{ m.Mode.Description() }
+					if m.Mode == d.DefaultMode {
+						<span class="faint">(Standard)</span>
+					}
+					if m.Soon != "" {
+						<span class="faint">(ab { m.Soon })</span>
+					}
+					<br/>
+					<span class="d">{ m.Desc }</span>
+				</span>
+			</button>
+		}
+		if !d.Missing() {
+			<hr/>
+			<a class="it" role="menuitem" href={ templ.URL(goURL(d.Video.ID, models.PlayModeVLC)) }>
+				@iconCone()
+				<span>In VLC öffnen</span>
+			</a>
+			<a class="it" role="menuitem" href={ templ.URL(goURL(d.Video.ID, models.PlayModeFile)) } target="_blank">
+				@iconExternal()
+				<span>Datei in neuem Tab</span>
+			</a>
+		}
+	}
+}
+
+templ watchTabs(d WatchPageData) {
+	<div class="tabs" role="tablist" id="tabs">
+		for _, t := range WatchTabs {
+			if t.Soon != "" {
+				<span class="tab off" role="tab" aria-disabled="true" title={ "kommt mit " + t.Soon }>{ t.Label }</span>
+			} else {
+				<a class="tab" role="tab" href={ templ.URL("?tab=" + t.Key + "#tabs") } aria-selected={ boolStr(d.Tab == t.Key) } aria-controls={ "tab-" + t.Key } data-tab={ t.Key }>{ t.Label }</a>
+			}
+		}
+	</div>
+	<div class="panel" id="tab-desc" role="tabpanel" hidden?={ d.Tab != "desc" }>
+		if d.Video.Description != nil && *d.Video.Description != "" {
+			<div class="descr">
+				for _, p := range DescriptionParts(*d.Video.Description) {
+					if p.Href != "" {
+						<a href={ templ.SafeURL(p.Href) } target="_blank" rel="noopener noreferrer">{ p.Text }</a>
+					} else if p.IsSeek {
+						<a href={ templ.URL("?t=" + strconv.Itoa(p.Seek)) } data-seek={ strconv.Itoa(p.Seek) }>{ p.Text }</a>
+					} else {
+						{ p.Text }
+					}
+				}
+			</div>
+		} else {
+			<p class="faint">Keine Beschreibung vorhanden.</p>
+		}
+	</div>
+	<div class="panel" id="tab-info" role="tabpanel" hidden?={ d.Tab != "info" }>
+		@watchInfo(d)
+	</div>
+}
+
+templ watchInfo(d WatchPageData) {
+	{{ v := d.Video }}
+	<dl class="kv">
+		if v.ExtractorID != nil {
+			<dt>{ strOr(v.Extractor, "Video") }-ID</dt>
+			<dd class="mono">{ *v.ExtractorID }</dd>
+		}
+		<dt>Datei</dt>
+		<dd class="mono">{ v.RelPath }</dd>
+		<dt>Ordner</dt>
+		<dd class="mono">{ d.Playlist.Library.Path }</dd>
+		<dt>Größe</dt>
+		<dd class="num">{ FormatBytes(v.Size) } <span class="faint">({ FormatInt(v.Size) } Bytes)</span></dd>
+		<dt>Format</dt>
+		<dd>{ formatLabel(v) }</dd>
+		if r := videoResolution(v); r != "" {
+			<dt>Auflösung</dt>
+			<dd class="num">{ r }</dd>
+		}
+		if v.VCodec != nil || v.ACodec != nil {
+			<dt>Codecs</dt>
+			<dd class="mono">{ strOr(v.VCodec, "–") } / { strOr(v.ACodec, "–") }</dd>
+		}
+		if v.Duration != nil {
+			<dt>Dauer</dt>
+			<dd class="num">{ FormatVideoDuration(*v.Duration) }</dd>
+		}
+		if v.UploadDate != nil {
+			<dt>Hochgeladen</dt>
+			<dd class="num">{ FormatUploadDate(*v.UploadDate) }</dd>
+		}
+		if v.LikeCount != nil {
+			<dt>Likes</dt>
+			<dd class="num">{ FormatInt(*v.LikeCount) }</dd>
+		}
+		if cats := jsonList(v.Categories); len(cats) > 0 {
+			<dt>Kategorien</dt>
+			<dd>{ joinComma(cats) }</dd>
+		}
+		if tags := jsonList(v.Tags); len(tags) > 0 {
+			<dt>Tags</dt>
+			<dd>{ joinComma(tags) }</dd>
+		}
+		if subs := subtitleLangs(v.Subtitles); len(subs) > 0 {
+			<dt>Untertitel</dt>
+			<dd>{ joinComma(subs) }</dd>
+		}
+		<dt>Sidecars</dt>
+		<dd>
+			if scs := sidecars(v); len(scs) > 0 {
+				for i, s := range scs {
+					if i > 0 {
+						<span class="faint">· </span>
+					}
+					<span title={ s.Path }>{ s.Label }</span>
+				}
+			} else {
+				<span class="faint">keine</span>
+			}
+		</dd>
+		if v.SidecarError != nil {
+			<dt>Sidecar-Fehler</dt>
+			<dd class="err-text">{ *v.SidecarError }</dd>
+		}
+		<dt>Dateidatum</dt>
+		<dd class="num">{ FormatTime(v.MTime) }</dd>
+		<dt>Zuerst gesehen</dt>
+		<dd class="num">{ FormatTime(v.FirstSeenAt) }</dd>
+		if src := v.SourceURL(); src != "" {
+			<dt>Quelle</dt>
+			<dd class="mono"><a href={ templ.SafeURL(src) } target="_blank" rel="noopener noreferrer">{ src }</a></dd>
+		}
+		if !d.Missing() {
+			<dt>Links</dt>
+			<dd>
+				<a href={ templ.URL(goURL(v.ID, models.PlayModeFile)) } target="_blank">Datei</a>
+				<span class="faint">· </span>
+				<a href={ templ.URL(goURL(v.ID, models.PlayModeDownload)) }>Download</a>
+				<span class="faint">· </span>
+				<a href={ templ.URL(goURL(v.ID, models.PlayModeVLC)) }>VLC</a>
+				<span class="faint">(signiert, { signedLinkHours() } h gültig)</span>
+			</dd>
+		}
+	</dl>
+}
+
+// UpNext is also served alone as fragment "upnext" when the browser's sort preference differs from the URL.
+templ UpNext(u UpNextData) {
+	<aside class="upnext" id="upnext" data-sort={ string(u.Sort) } data-seed={ u.Seed }>
+		<h6>
+			Weiter in { u.Playlist.Name }
+			if u.Total > 0 {
+				<span class="pos">{ strconv.Itoa(u.Position) } / { FormatInt(int64(u.Total)) } · { u.Sort.Description() }</span>
+			}
+		</h6>
+		if len(u.Items) == 0 {
+			<p class="faint">Keine weiteren Videos.</p>
+		}
+		for _, v := range u.Items {
+			<a class="it" href={ templ.URL(u.watchLink(v.ID)) }>
+				<span class={ "th", templ.KV("nothumb", v.ThumbPath == nil) }>
+					if v.ThumbPath != nil {
+						<img src={ thumbURL(v) } loading="lazy" decoding="async" alt=""/>
+					}
+					if v.Duration != nil {
+						<span class="dur">{ FormatVideoDuration(*v.Duration) }</span>
+					}
+				</span>
+				<span class="txt">
+					<span class="ttl">{ v.Title }</span>
+					<span class="sub">{ strOr(v.Uploader, "") }</span>
+				</span>
+			</a>
+		}
+	</aside>
+}

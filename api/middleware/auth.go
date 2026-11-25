@@ -95,3 +95,41 @@ func denyUnauthenticated(g *gin.Context) {
 	g.Redirect(http.StatusSeeOther, target)
 	g.Abort()
 }
+
+// MediaAuth lets a request through with a session or with a valid media URL signature (see auth.MediaSigner).
+// A signature acts as the account it was issued for, so permission checks stay the same.
+func (mw *Middleware) MediaAuth() gin.HandlerFunc {
+	return func(g *gin.Context) {
+		if reqctx.Account(g) != nil {
+			g.Next()
+			return
+		}
+		q := g.Request.URL.Query()
+		if !auth.HasSignature(q) {
+			g.Data(http.StatusUnauthorized, "text/plain; charset=utf-8", []byte("401 - login or signed URL required"))
+			g.Abort()
+			return
+		}
+		accID, err := mw.app.MediaURLs.Verify(g.Request.URL.Path, q)
+		if err != nil {
+			log.Debug().Err(err).Str("path", g.Request.URL.Path).Msg("Rejected media signature")
+			g.Data(http.StatusForbidden, "text/plain; charset=utf-8", []byte("403 - invalid or expired link"))
+			g.Abort()
+			return
+		}
+		acc, err := mw.app.DB.GetAccount(g.Request.Context(), accID)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to load account of media signature")
+			g.Data(http.StatusInternalServerError, "text/plain; charset=utf-8", []byte("500 - internal error"))
+			g.Abort()
+			return
+		}
+		if acc == nil {
+			g.Data(http.StatusForbidden, "text/plain; charset=utf-8", []byte("403 - invalid or expired link"))
+			g.Abort()
+			return
+		}
+		reqctx.SetAccount(g, acc)
+		g.Next()
+	}
+}

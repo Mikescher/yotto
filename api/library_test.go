@@ -121,9 +121,6 @@ func TestLibraryPages(t *testing.T) {
 		}
 	}
 
-	if rec := c.get("/watch/" + string(v.ID)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Über Alles") {
-		t.Errorf("watch placeholder: %d", rec.Code)
-	}
 }
 
 func TestMediaThumb(t *testing.T) {

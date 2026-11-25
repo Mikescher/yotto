@@ -199,31 +199,3 @@ func (h Handler) SearchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	return views.Render(ctx, views.LibraryPage(d))
 }
-
-// WatchPage is a placeholder until the player exists.
-func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
-	var u idURI
-	ctx, _, errResp := pctx.URI(&u).Start()
-	if errResp != nil {
-		return *errResp
-	}
-	defer ctx.Cancel()
-
-	v, err := h.app.DB.GetVideo(ctx, models.VideoID(u.ID))
-	if err != nil {
-		return ginext.Error(err)
-	}
-	if v == nil {
-		return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
-	}
-	pls, err := h.visiblePlaylists(ctx)
-	if err != nil {
-		return ginext.Error(err)
-	}
-	for i := range pls {
-		if pls[i].ID == v.PlaylistID {
-			return views.Render(ctx, views.WatchPlaceholderPage(*v, pls[i]))
-		}
-	}
-	return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
-}

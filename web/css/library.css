@@ -120,10 +120,30 @@
 .lib[data-view="compact"] .c-dt { grid-area: dt; text-align: right; }
 .lib[data-view="compact"] .c-sz { grid-area: sz; text-align: right; }
 
-/* ---------- watch placeholder ---------- */
-.watch-ph { max-width: 1100px; margin-inline: auto; }
-.watch-ph h1 { margin: 4px 0 2px; font-size: 17px; overflow-wrap: anywhere; }
-.watch-ph .mono { overflow-wrap: anywhere; }
+/* ---------- external play modes: a click opens the target, ⓘ the watch page ---------- */
+.info-btn {
+  position: absolute; right: 4px; top: 4px; z-index: 2; width: 26px; height: 22px; border-radius: 3px; display: none; place-items: center;
+  border: 1px solid rgba(255, 255, 255, .22); background: rgba(0, 0, 0, .72); color: #fff;
+}
+.info-btn:hover { background: rgba(0, 0, 0, .92); border-color: rgba(255, 255, 255, .6); }
+.info-btn svg { width: 15px; height: 15px; }
+.lib:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .info-btn { display: grid; }
+.lib:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .th::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(0, 0, 0, .6) var(--ext-ico) center / 18px no-repeat; opacity: 0; transition: opacity .12s; pointer-events: none;
+  --ext-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E");
+}
+.lib[data-mode="download"] .th::after {
+  --ext-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14'/%3E%3C/svg%3E");
+}
+.lib .vc:hover .th::after { opacity: 1; }
+.lib[data-view="compact"] .th > .info-btn { display: none; }
+.lib[data-view="compact"]:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .th > .info-btn {
+  display: grid; right: auto; left: 6px; top: 50%; transform: translateY(-50%); width: 22px; height: 18px;
+}
+.lib[data-view="compact"]:is([data-mode="download"], [data-mode="vlc"], [data-mode="youtube"]) .vc::before { visibility: hidden; }
+.lib[data-view="compact"] .th::after { display: none; }
+
 .back { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); }
 .back svg { width: 14px; height: 14px; }
 

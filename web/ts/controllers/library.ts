@@ -11,6 +11,10 @@ const WIDTHS = ["narrow", "normal", "wide", "full"];
 // transcode joins once the server can transcode
 const MODES = ["auto", "file", "download", "vlc", "youtube"];
 const DURATIONS: Record<string, string> = { s: "< 4 min", m: "4–20 min", l: "> 20 min" };
+/** modes in which a click on a video opens the target directly; ⓘ leads to the watch page */
+const EXTERNAL = ["download", "vlc", "youtube"];
+const INFO_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.8" r="1.8"/><path d="M9.5 9.6h3.8v8h1.9v2.1H9.5v-2.1h1.6v-5.9H9.5z"/></svg>';
 
 interface State {
   view: string;
@@ -91,6 +95,8 @@ export class Library extends Controller {
   private collator = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
   private searchTimer = 0;
   private descLoading = false;
+  private watchQuery = "";
+  private infoButtons = false;
 
   connect(): void {
     this.p = this.props<Props>({ key: "", defaults: { view: "grid", sort: "date-desc", seed: "", width: "normal", mode: "auto" }, total: 0, global: false });
@@ -204,7 +210,7 @@ export class Library extends Controller {
       const du = el.dataset.du;
       return {
         el,
-        id: (ttl?.getAttribute("href") ?? "").replace(/^\/watch\//, ""),
+        id: (ttl?.getAttribute("href") ?? "").replace(/^\/watch\//, "").replace(/\?.*$/, ""),
         title,
         up,
         file,
@@ -317,7 +323,9 @@ export class Library extends Controller {
     if (modeReset) modeReset.hidden = s.mode === this.p.defaults.mode;
 
     if (s.view === "detailed") void this.loadDescriptions();
+    if (EXTERNAL.includes(s.mode)) this.addInfoButtons();
     this.applySort();
+    this.updateWatchLinks();
     const shown = this.applyFilter();
     this.renderChips();
 
@@ -332,6 +340,45 @@ export class Library extends Controller {
     const global = this.el.querySelector<HTMLAnchorElement>("[data-lib-global]");
     if (global) global.href = this.globalURL();
     if (this.list) this.list.hidden = shown === 0;
+  }
+
+  /** Watch links carry a non-default sort, so "Weiter in …" continues in the order shown here. */
+  private updateWatchLinks(): void {
+    const s = this.state;
+    let q = "";
+    if (s.sort !== this.p.defaults.sort || s.sort === "random") {
+      const u = new URLSearchParams({ sort: s.sort });
+      if (s.sort === "random") u.set("seed", s.seed);
+      q = `?${u.toString()}`;
+    }
+    if (q === this.watchQuery) return;
+    this.watchQuery = q;
+    for (const it of this.items) {
+      const href = `/watch/${it.id}${q}`;
+      for (const a of it.el.querySelectorAll<HTMLAnchorElement>("a.ttl, a.info-btn")) a.setAttribute("href", href);
+    }
+  }
+
+  /** ⓘ buttons exist only once an external mode was chosen; CSS shows them only in those modes. */
+  private addInfoButtons(): void {
+    if (this.infoButtons) return;
+    this.infoButtons = true;
+    for (const it of this.items) {
+      const a = document.createElement("a");
+      a.className = "info-btn";
+      a.href = `/watch/${it.id}${this.watchQuery}`;
+      a.title = "Details";
+      a.setAttribute("aria-label", "Details");
+      a.innerHTML = INFO_ICON;
+      it.el.querySelector(".th")?.append(a);
+    }
+  }
+
+  /** Opens a video in an external mode through /go, which redirects to the freshly signed target. */
+  private openExternal(id: string, mode: string): void {
+    const url = `/go/${encodeURIComponent(id)}/${mode}`;
+    if (mode === "youtube") window.open(url, "_blank", "noopener");
+    else location.href = url;
   }
 
   /** The server renders description snippets only when it renders the detailed view itself. */
@@ -461,6 +508,16 @@ export class Library extends Controller {
   private bind(): void {
     this.listen(document, "click", (e) => {
       const t = e.target as Element;
+
+      const ttl = t.closest<HTMLAnchorElement>(".vc a.ttl");
+      if (ttl && EXTERNAL.includes(this.state.mode) && !(e instanceof MouseEvent && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0))) {
+        const it = this.items.find((x) => x.el === ttl.closest(".vc"));
+        if (it) {
+          e.preventDefault();
+          this.openExternal(it.id, this.state.mode);
+          return;
+        }
+      }
 
       const set = t.closest<HTMLElement>("[data-lib-set]");
       if (set) {

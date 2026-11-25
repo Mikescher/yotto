@@ -1,6 +1,8 @@
 package models
 
 import (
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -66,4 +68,17 @@ type VideoListItem struct {
 	Height      *int64     `db:"height"`
 	ThumbPath   *string    `db:"thumb_path"`
 	FirstSeenAt time.Time  `db:"first_seen_at"`
+}
+
+// SourceURL is the page of the video at its origin (only http/https), or "".
+func (v Video) SourceURL() string {
+	if v.WebpageURL != nil {
+		if u := *v.WebpageURL; strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+			return u
+		}
+	}
+	if v.YoutubeID != nil && *v.YoutubeID != "" {
+		return "https://www.youtube.com/watch?v=" + url.QueryEscape(*v.YoutubeID)
+	}
+	return ""
 }

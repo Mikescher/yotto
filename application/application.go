@@ -25,6 +25,7 @@ type Application struct {
 	Auth      *auth.Service
 	Playlists *playlists.Service
 	Library   *library.Service
+	MediaURLs *auth.MediaSigner
 
 	hmacSecret []byte
 }
@@ -70,6 +71,7 @@ func (a *Application) initSettings(ctx context.Context) error {
 	if err != nil || len(a.hmacSecret) < 32 {
 		return exerr.New(yotto.ErrConfig, "invalid hmac secret in settings").Build()
 	}
+	a.MediaURLs = auth.NewMediaSigner(a.hmacSecret)
 
 	if _, err := a.DB.InitSetting(ctx, models.SettingDryRun, "false"); err != nil {
 		return err
@@ -82,7 +84,7 @@ func (a *Application) initSettings(ctx context.Context) error {
 	return nil
 }
 
-// HMACSecret signs media URLs (later milestones).
+// HMACSecret is the server secret for signatures.
 func (a *Application) HMACSecret() []byte {
 	return a.hmacSecret
 }
