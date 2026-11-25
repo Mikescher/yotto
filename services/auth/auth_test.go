@@ -20,7 +20,7 @@ func newTestService(t *testing.T) (*Service, *db.Database) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return New(d, events.New(d)), d
+	return New(d, events.New(d, nil)), d
 }
 
 func TestInitialAdminAndLogin(t *testing.T) {

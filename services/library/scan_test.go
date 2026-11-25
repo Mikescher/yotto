@@ -47,7 +47,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := d.CreatePlaylist(ctx, pl, &lib); err != nil {
 		t.Fatal(err)
 	}
-	ev := events.New(d)
+	ev := events.New(d, nil)
 	js := jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
 	return &fixture{t: t, db: d, svc: New(d, ev, js), jobs: js, root: root, pl: pl, lib: lib}
 }
@@ -427,7 +427,7 @@ func TestScanRecursionAndFilter(t *testing.T) {
 
 func TestScanBulkEvents(t *testing.T) {
 	f := newFixture(t)
-	for i := range bulkEventThreshold + 2 {
+	for i := range events.DefaultBatchThreshold + 2 {
 		f.write("v"+strconv.Itoa(i)+".mkv", "v")
 	}
 	f.scan()
@@ -437,6 +437,14 @@ func TestScanBulkEvents(t *testing.T) {
 	}
 	if evs[0].VideoID != nil || !strings.Contains(evs[0].Text, "12") {
 		t.Fatalf("summary event: %+v", evs[0])
+	}
+	vids, err := f.db.ListVideos(context.Background(), f.pl.ID)
+	if err != nil || len(vids) != 12 {
+		t.Fatalf("videos: %d %v", len(vids), err)
+	}
+	hist, err := f.db.ListVideoEvents(context.Background(), vids[0].ID, 10)
+	if err != nil || len(hist) != 1 || hist[0].ID != evs[0].ID {
+		t.Fatalf("history of a video in the summary: %+v %v", hist, err)
 	}
 }
 

@@ -50,7 +50,7 @@ func newHarness(t *testing.T, dbPath string, parallelism int) *harness {
 	t.Cleanup(func() { _ = d.Close() })
 
 	h := &harness{t: t, db: d, logs: t.TempDir(), release: make(chan struct{})}
-	h.svc = New(d, events.New(d), live.New(), Config{LogDir: h.logs})
+	h.svc = New(d, events.New(d, nil), live.New(), Config{LogDir: h.logs})
 	h.svc.RegisterPool(Pool{Name: "test", Label: "Test", DefaultParallelism: parallelism})
 	h.typ = Register(h.svc, Definition[testParams]{
 		Type:  "test.run",
@@ -482,5 +482,41 @@ func TestCleanup(t *testing.T) {
 	}
 	if j, _ := h.db.GetJob(ctx, fresh.ID); j == nil {
 		t.Fatal("fresh job deleted")
+	}
+}
+
+func TestRunEventsFlushedWhenJobEnds(t *testing.T) {
+	h := newHarness(t, "", 1)
+	h.runFn = func(ctx context.Context, r *Run, p testParams) error {
+		for i := range 15 {
+			r.Events().Add(events.Entry{Type: models.EventPreviewCreated, Text: "preview", PlaylistID: new("PL"), VideoID: new("V" + strconv.Itoa(i))})
+		}
+		if r.Events().Len() != 15 {
+			return errors.New("events written before the end")
+		}
+		return errors.New("boom")
+	}
+	h.start()
+
+	j := h.enqueue("e", "", models.JobTriggerManual)
+	h.waitState(j.ID, models.JobStateFailed)
+	evs, err := h.db.ListRecentEvents(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum *models.Event
+	for _, e := range evs {
+		if e.Type == models.EventPreviewCreated {
+			if sum != nil {
+				t.Fatalf("more than one preview event: %+v", evs)
+			}
+			sum = &e
+		}
+		if e.JobID == nil || *e.JobID != string(j.ID) {
+			t.Errorf("event without the job: %+v", e)
+		}
+	}
+	if sum == nil || sum.Text != "15 previews created" {
+		t.Fatalf("summary: %+v", evs)
 	}
 }

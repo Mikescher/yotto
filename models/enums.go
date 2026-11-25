@@ -12,18 +12,21 @@ const (
 type EventType string //@enum:type
 
 const (
-	EventAccountCreated       EventType = "account.created"
-	EventAccountPasswordReset EventType = "account.password_reset"
-	EventSettingChanged       EventType = "setting.changed"
-	EventPlaylistCreated      EventType = "playlist.created"
-	EventPlaylistUpdated      EventType = "playlist.updated"
-	EventPlaylistDeleted      EventType = "playlist.deleted"
-	EventVideoFound           EventType = "video.found"
-	EventVideoMissing         EventType = "video.missing"
-	EventVideoReturned        EventType = "video.returned"
-	EventVideoTitleChanged    EventType = "video.title_changed"
-	EventLibraryScanFailed    EventType = "library.scan_failed"
-	EventJobFailed            EventType = "job.failed"
+	EventAccountCreated       EventType = "account.created"        // Konto angelegt
+	EventAccountPasswordReset EventType = "account.password_reset" // Passwort zurückgesetzt
+	EventSettingChanged       EventType = "setting.changed"        // Einstellung geändert
+	EventPlaylistCreated      EventType = "playlist.created"       // Playlist angelegt
+	EventPlaylistUpdated      EventType = "playlist.updated"       // Playlist geändert
+	EventPlaylistDeleted      EventType = "playlist.deleted"       // Playlist gelöscht
+	EventVideoFound           EventType = "video.found"            // Neues Video
+	EventVideoMissing         EventType = "video.missing"          // Video verschwunden
+	EventVideoReturned        EventType = "video.returned"         // Video wieder da
+	EventVideoTitleChanged    EventType = "video.title_changed"    // Titel geändert
+	EventThumbCreated         EventType = "media.thumb_created"    // Thumbnail erzeugt
+	EventPreviewCreated       EventType = "media.preview_created"  // Preview erzeugt
+	EventTranscodeCached      EventType = "media.transcode_cached" // Transcode gecacht
+	EventLibraryScanFailed    EventType = "library.scan_failed"    // Scan fehlgeschlagen
+	EventJobFailed            EventType = "job.failed"             // Job fehlgeschlagen
 )
 
 type JobState string //@enum:type

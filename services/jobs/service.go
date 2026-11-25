@@ -586,6 +586,8 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 
 	stopTicker := r.startTicker()
 
+	ctx = events.WithJob(ctx, string(j.ID), j.AccountID)
+
 	var runErr error
 	p, err := te.decode(j.Params)
 	if err != nil {
@@ -594,6 +596,10 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 		runErr = safeRun(func() error { return te.run(ctx, r, p) })
 	}
 	stopTicker()
+
+	ectx, ecancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	r.flushEvents(ectx)
+	ecancel()
 
 	var skip *skipError
 	state := models.JobStateOK

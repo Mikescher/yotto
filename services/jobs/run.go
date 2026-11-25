@@ -13,6 +13,7 @@ import (
 
 	"yotto"
 	"yotto/models"
+	"yotto/services/events"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -56,6 +57,8 @@ type Run struct {
 	progressDB    bool
 	lastDBWrite   time.Time
 	result        *string
+
+	events *events.Batch
 }
 
 func newRun(s *Service, j models.Job) *Run {
@@ -65,6 +68,29 @@ func newRun(s *Service, j models.Job) *Run {
 func (r *Run) ID() models.JobID           { return r.job.ID }
 func (r *Run) Job() models.Job            { return r.job }
 func (r *Run) Trigger() models.JobTrigger { return r.job.Trigger }
+
+// Events collects change-log events of this run; they are written, summarised per type and playlist,
+// when the job ends (also when it fails or is cancelled).
+func (r *Run) Events() *events.Batch {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.events == nil {
+		r.events = r.svc.events.NewBatch()
+	}
+	return r.events
+}
+
+func (r *Run) flushEvents(ctx context.Context) {
+	r.mu.Lock()
+	b := r.events
+	r.mu.Unlock()
+	if b == nil {
+		return
+	}
+	if err := b.Flush(ctx); err != nil {
+		log.Error().Err(err).Str("job", string(r.job.ID)).Msg("Failed to write job events")
+	}
+}
 
 // DryRun reports the global dry-run flag; jobs with external effects must only log what they would do.
 func (r *Run) DryRun(ctx context.Context) bool {

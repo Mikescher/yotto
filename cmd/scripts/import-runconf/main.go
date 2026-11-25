@@ -76,7 +76,7 @@ func run(dbPath string, runconfPath string, maps []legacy.PathMapping) error {
 	}
 	defer func() { _ = d.Close() }()
 
-	ev := events.New(d)
+	ev := events.New(d, nil)
 	res, err := legacy.ImportRunconf(ctx, d, playlists.New(d, ev), rc, maps)
 	if err != nil {
 		return err

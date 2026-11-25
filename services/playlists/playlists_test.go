@@ -20,7 +20,7 @@ func setup(t *testing.T) (*db.Database, *Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return d, New(d, events.New(d))
+	return d, New(d, events.New(d, nil))
 }
 
 func input(name string, group string) Input {

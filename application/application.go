@@ -53,7 +53,8 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		return nil, err
 	}
 
-	ev := events.New(database)
+	lb := live.New()
+	ev := events.New(database, lb)
 
 	stopping, beginStop := context.WithCancel(context.Background())
 
@@ -63,7 +64,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		Conf:        conf,
 		DB:          database,
 		Events:      ev,
-		Live:        live.New(),
+		Live:        lb,
 		Settings:    settings.New(database, ev),
 		Auth:        auth.New(database, ev),
 		Playlists:   playlists.New(database, ev),

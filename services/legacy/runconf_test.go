@@ -168,7 +168,7 @@ func TestImportRunconfIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
-	ev := events.New(d)
+	ev := events.New(d, nil)
 	svc := playlists.New(d, ev)
 
 	rc, err := ParseRunconf(sampleRunconf)
