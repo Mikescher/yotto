@@ -118,7 +118,7 @@ func (d *Database) SearchVideos(ctx context.Context, terms []string, pids []mode
 		pp[k] = "%" + likeEscaper.Replace(Fold(t)) + "%"
 		where = append(where, "yotto_fold(v.title || ' ' || COALESCE(v.uploader, '') || ' ' || v.rel_path || ' ' || COALESCE(v.extractor_id, '')) LIKE :"+k+` ESCAPE '\'`)
 	}
-	sqlstr := "SELECT " + videoListColumns + " FROM "+videoListFrom+" JOIN playlists p ON p.id = v.playlist_id WHERE " + strings.Join(where, " AND ") +
+	sqlstr := "SELECT " + videoListColumns + " FROM " + videoListFrom + " JOIN playlists p ON p.id = v.playlist_id WHERE " + strings.Join(where, " AND ") +
 		" ORDER BY v.upload_date DESC, p.sort, v.rel_path LIMIT :lim"
 	r, err := sq.QueryAll[models.VideoListItem](ctx, d.sq, sqlstr, pp, sq.SModeExtended, sq.Safe)
 	if err != nil {

@@ -178,14 +178,15 @@ func (s *Service) renderPreview(ctx context.Context, lg Log, src Source, duratio
 	return meta, size, nil
 }
 
-// extractFrame writes one cell-sized PNG (seek before -i: fast, from the nearest keyframe) and decodes it.
+// extractFrame writes one cell-sized PNG and decodes it. The frame is the keyframe at or before t: decoding up to the
+// exact position costs seconds per frame for 4K VP9, and passthrough keeps image2 from waiting for further frames.
 func (s *Service) extractFrame(ctx context.Context, lg Log, dir string, input string, i int, t float64) (image.Image, error) {
 	out := filepath.Join(dir, strconv.Itoa(i)+".png")
 	w, h := strconv.Itoa(FrameW), strconv.Itoa(FrameH)
 	_, err := s.run(ctx, lg, dir, frameTimeout, s.conf.FFmpeg,
 		"-v", "error", "-nostdin", "-y",
-		"-ss", strconv.FormatFloat(t, 'f', 3, 64), "-i", input,
-		"-frames:v", "1", "-an", "-sn", "-dn",
+		"-noaccurate_seek", "-ss", strconv.FormatFloat(t, 'f', 3, 64), "-i", input,
+		"-map", "0:v:0", "-frames:v", "1", "-fps_mode", "passthrough",
 		"-vf", "scale="+w+":"+h+":force_original_aspect_ratio=decrease,pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2:color=black,setsar=1",
 		"-c:v", "png", "-f", "image2", out)
 	if err != nil {

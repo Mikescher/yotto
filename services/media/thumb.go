@@ -157,7 +157,7 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 
 	args := []string{"-v", "error", "-nostdin", "-y"}
 	if meta.Source == "" && meta.At > 0 {
-		args = append(args, "-ss", strconv.FormatFloat(meta.At, 'f', 3, 64))
+		args = append(args, "-noaccurate_seek", "-ss", strconv.FormatFloat(meta.At, 'f', 3, 64))
 	}
 	args = append(args, "-i", input, "-filter_complex",
 		"[0:v]split=2[a][b];"+
@@ -170,7 +170,7 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 			return nil, err
 		}
 		tmps[i] = filepath.Join(dir, string(src.ID)+"-"+v.name+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp.webp")
-		args = append(args, "-map", "["+v.name+"]", "-frames:v", "1", "-c:v", "libwebp", "-quality", strconv.Itoa(v.q), tmps[i])
+		args = append(args, "-map", "["+v.name+"]", "-frames:v", "1", "-fps_mode", "passthrough", "-c:v", "libwebp", "-quality", strconv.Itoa(v.q), tmps[i])
 	}
 
 	if _, err := s.run(ctx, lg, s.conf.CacheDir, thumbTimeout, s.conf.FFmpeg, args...); err != nil {

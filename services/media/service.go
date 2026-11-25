@@ -52,6 +52,12 @@ func New(d *db.Database, j *jobs.Service, conf Config) *Service {
 	if conf.FFprobe == "" {
 		conf.FFprobe = "ffprobe"
 	}
+	// ffmpeg runs with other working directories; relative dirs (local config) would resolve against those
+	for _, d := range []*string{&conf.CacheDir, &conf.TmpDir} {
+		if abs, err := filepath.Abs(*d); err == nil {
+			*d = abs
+		}
+	}
 	s := &Service{db: d, jobs: j, conf: conf, now: time.Now}
 	s.registerJobs(j)
 	return s
