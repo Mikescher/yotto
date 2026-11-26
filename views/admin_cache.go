@@ -107,6 +107,9 @@ func cacheDiskText(d overview.Disk) string {
 	if d.Missing {
 		return "fehlt"
 	}
+	if d.Unknown != "" {
+		return d.Unknown
+	}
 	return FormatBytes(int64(min(d.Free, 1<<62))) + " frei" //nolint:gosec
 }
 

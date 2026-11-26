@@ -236,6 +236,9 @@ templ systemBox(d AdminOverviewData) {
 						if disk.Missing {
 							<span class="muted">fehlt</span>
 							<span class="mono faint ov-path">{ disk.Path }</span>
+						} else if disk.Unknown != "" {
+							<span class="muted">{ disk.Unknown }</span>
+							<span class="mono faint ov-path">{ disk.Path }</span>
 						} else {
 							<div class="disk">
 								<div class="bar2"><i class={ diskBarClass(disk) } style={ diskBarWidth(disk) }></i></div>

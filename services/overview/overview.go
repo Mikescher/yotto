@@ -10,6 +10,7 @@ import (
 	"yotto"
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/fsprobe"
 	"yotto/services/jobs"
 )
 
@@ -65,10 +66,22 @@ type Service struct {
 	mu      sync.Mutex
 	modules []Module
 	tools   *toolCache
+
+	disks     *fsprobe.Cached[[]Disk]
+	cacheDisk *fsprobe.Cached[Disk]
 }
 
 func New(d *db.Database, j *jobs.Service, conf yotto.Config) *Service {
-	return &Service{db: d, jobs: j, conf: conf, started: time.Now(), tools: newToolCache(conf.DataDir)}
+	s := &Service{db: d, jobs: j, conf: conf, started: time.Now(), tools: newToolCache(conf.DataDir)}
+	s.disks = fsprobe.NewCached(func() []Disk {
+		return []Disk{
+			diskInfo("Daten", conf.DataDir, false),
+			diskInfo("Cache", conf.CacheDir, false),
+			diskInfo("Temp", conf.TmpDir(), true),
+		}
+	}, diskProbeTTL, diskProbeWait)
+	s.cacheDisk = fsprobe.NewCached(func() Disk { return diskInfo("Cache", conf.CacheDir, false) }, diskProbeTTL, diskProbeWait)
+	return s
 }
 
 // RegisterModule appends a column to the health matrix (in registration order).

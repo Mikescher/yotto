@@ -2,7 +2,7 @@ package library
 
 import (
 	"context"
-	"os"
+	"time"
 
 	"yotto/models"
 	"yotto/services/overview"
@@ -19,9 +19,17 @@ func (s *Service) HealthModule() overview.Module {
 	}
 }
 
+const (
+	dirProbeTTL  = 30 * time.Second
+	dirProbeWait = 100 * time.Millisecond
+	// a folder whose stat has not returned after this long counts as unreachable (hung network mount)
+	dirProbeHung = 5 * time.Second
+)
+
 type libHealth struct {
 	lib     models.PlaylistLibrary
 	missing bool
+	hung    bool
 	state   string
 }
 
@@ -34,12 +42,20 @@ func (s *Service) libHealth(ctx context.Context) ([]libHealth, error) {
 	if err != nil {
 		return nil, err
 	}
+	var paths []string
+	for _, l := range libs {
+		if l.Enabled {
+			paths = append(paths, l.Path)
+		}
+	}
+	stats := s.dirs.StatAll(paths)
 	res := make([]libHealth, 0, len(libs))
 	for _, l := range libs {
 		h := libHealth{lib: l, state: states[l.PlaylistID]}
 		if l.Enabled {
-			fi, err := os.Stat(l.Path)
-			h.missing = err != nil || !fi.IsDir()
+			st := stats[l.Path]
+			h.hung = st.Busy >= dirProbeHung
+			h.missing = h.hung || (!st.Pending && !(st.Value.Exists && st.Value.IsDir))
 		}
 		res = append(res, h)
 	}
@@ -58,6 +74,8 @@ func (s *Service) healthCells(ctx context.Context) (map[models.PlaylistID]overvi
 		switch {
 		case !l.Enabled:
 			c.State, c.Text = overview.CellOff, "aus"
+		case h.hung:
+			c.State, c.Text, c.Title = overview.CellBad, "Ordner hängt", "Ordner reagiert nicht: "+l.Path
 		case h.missing:
 			c.State, c.Text, c.Title = overview.CellBad, "Ordner fehlt", "Ordner fehlt: "+l.Path
 		case h.state == "running":
@@ -93,6 +111,8 @@ func (s *Service) healthProblems(ctx context.Context) ([]overview.Problem, error
 			Href:       "/admin/playlists/" + string(l.PlaylistID) + "#detail",
 		}
 		switch {
+		case h.hung:
+			p.Kind, p.Title, p.Detail, p.At = "Ordner hängt", "Bibliotheksordner reagiert nicht", l.Path, l.LastScanAt
 		case h.missing:
 			p.Kind, p.Title, p.Detail, p.At = "Ordner fehlt", "Bibliotheksordner nicht erreichbar", l.Path, l.LastScanAt
 		case l.LastScanError != nil:

@@ -28,7 +28,7 @@ func (h Handler) AdminLogPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	defer ctx.Cancel()
 
 	f := views.LogFilter{Type: q.Type, Playlist: q.Playlist, Range: q.Range, Page: max(q.Page, 1)}
-	if f.Range == "" {
+	if !views.ValidLogRange(f.Range) {
 		f.Range = views.DefaultLogRange
 	}
 	if f.Type != "" && !models.EventType(f.Type).Valid() {

@@ -168,6 +168,15 @@ var LogRanges = []selectOption{
 	{"all", "Alles"},
 }
 
+func ValidLogRange(r string) bool {
+	for _, o := range LogRanges {
+		if o.Value == r {
+			return true
+		}
+	}
+	return false
+}
+
 // Since is the start of the selected range; nil = everything.
 func (f LogFilter) Since(now time.Time) *time.Time {
 	var d time.Duration

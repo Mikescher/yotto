@@ -22,6 +22,9 @@ export class LiveRegion extends Controller {
   private p: Props = { url: "", kinds: [] };
   private timer = 0;
   private pending = false;
+  /** a reload is in flight; further triggers queue exactly one follow-up instead of piling up requests */
+  private loading = false;
+  private again = false;
 
   connect(): void {
     this.p = this.props(this.p);
@@ -44,8 +47,13 @@ export class LiveRegion extends Controller {
   }
 
   private reload(): void {
+    if (this.loading) {
+      this.again = true;
+      return;
+    }
     const el = this.el.querySelector("[data-live]");
     if (!el) return;
+    this.loading = true;
     const open = new Set([...el.querySelectorAll<HTMLElement>("details[data-keep][open]")].map((d) => d.dataset.keep));
     swap(el, this.p.url)
       .then((next) => {
@@ -53,6 +61,13 @@ export class LiveRegion extends Controller {
           if (open.has(d.dataset.keep)) d.open = true;
         }
       })
-      .catch((err) => toastError(err, "Aktualisieren"));
+      .catch((err) => toastError(err, "Aktualisieren"))
+      .finally(() => {
+        this.loading = false;
+        if (this.again) {
+          this.again = false;
+          this.schedule();
+        }
+      });
   }
 }

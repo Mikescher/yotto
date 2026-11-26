@@ -103,28 +103,31 @@ func (b *Batch) Len() int {
 	return n
 }
 
-// Flush writes the collected entries and empties the batch; it stops at the first failing write.
+// Flush writes the collected entries and empties the batch; a failing write does not stop the others,
+// the first error is returned.
 func (b *Batch) Flush(ctx context.Context) error {
 	b.mu.Lock()
 	groups, order, threshold, maxItems := b.groups, b.order, b.threshold, b.maxItems
 	b.groups, b.order = map[batchKey]*batchGroup{}, nil
 	b.mu.Unlock()
 
+	var first error
+	write := func(e Entry) {
+		if err := b.svc.Write(ctx, e); err != nil && first == nil {
+			first = err
+		}
+	}
 	for _, k := range order {
 		g := groups[k]
 		if len(g.entries) <= threshold {
 			for _, e := range g.entries {
-				if err := b.svc.Write(ctx, e); err != nil {
-					return err
-				}
+				write(e)
 			}
 			continue
 		}
-		if err := b.svc.Write(ctx, summarize(k.typ, g, maxItems)); err != nil {
-			return err
-		}
+		write(summarize(k.typ, g, maxItems))
 	}
-	return nil
+	return first
 }
 
 func summarize(typ models.EventType, g *batchGroup, maxItems int) Entry {

@@ -13,6 +13,7 @@ import (
 	"yotto/services/events"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"github.com/rs/zerolog/log"
 )
 
 type Kind int
@@ -167,23 +168,29 @@ func (s *Service) Save(ctx context.Context, values map[models.SettingKey]string,
 		}
 	}
 
+	// a client that disconnects mid-save must not leave a stored value without its event
+	wctx := context.WithoutCancel(ctx)
 	var changes []Change
+	var applyErr error
 	for _, p := range todo {
-		if err := s.db.SetSetting(ctx, p.f.Key, p.val); err != nil {
+		if err := s.db.SetSetting(wctx, p.f.Key, p.val); err != nil {
 			return changes, err
 		}
-		if p.f.Apply != nil {
-			if err := p.f.Apply(ctx, p.val); err != nil {
-				return changes, err
-			}
-		}
 		c := Change{Key: string(p.f.Key), Label: p.f.Label, Old: current[p.f.Key], New: p.val}
-		if err := s.WriteChangeEvent(ctx, c, actor); err != nil {
+		if err := s.WriteChangeEvent(wctx, c, actor); err != nil {
 			return changes, err
 		}
 		changes = append(changes, c)
+		if p.f.Apply != nil {
+			if err := p.f.Apply(wctx, p.val); err != nil {
+				log.Error().Err(err).Str("key", string(p.f.Key)).Msg("Failed to apply setting")
+				if applyErr == nil {
+					applyErr = err
+				}
+			}
+		}
 	}
-	return changes, nil
+	return changes, applyErr
 }
 
 // WriteChangeEvent records a setting change in the change log (also used for changes stored elsewhere, e.g. schedules).

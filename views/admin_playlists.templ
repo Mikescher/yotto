@@ -274,6 +274,8 @@ templ pathHint(f PlaylistForm) {
 			<div class="hint err-text">Ordner nicht gefunden</div>
 		case "notdir":
 			<div class="hint err-text">Pfad ist kein Ordner</div>
+		case "hung":
+			<div class="hint err-text">Ordner reagiert nicht</div>
 		default:
 			<div class="hint">Absoluter Pfad im Container; wird nur gelesen.</div>
 	}

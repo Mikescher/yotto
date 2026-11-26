@@ -40,5 +40,6 @@ func (s *Service) writeScanEvents(ctx context.Context, pl models.Playlist, found
 			})
 		}
 	}
-	return b.Flush(ctx)
+	// the scan is committed; its events must be written even if the job is being cancelled
+	return b.Flush(context.WithoutCancel(ctx))
 }

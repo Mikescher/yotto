@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"yotto/services/fsprobe"
+
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 )
 
@@ -18,6 +20,8 @@ const (
 	toolMissingTTL  = time.Minute
 	toolProbeLimit  = 5 * time.Second
 	tmpWalkMaxFiles = 10000
+	diskProbeTTL    = 30 * time.Second
+	diskProbeWait   = 100 * time.Millisecond
 )
 
 // Tools whose version the overview shows; the first line of "<tool> -version" is parsed.
@@ -128,6 +132,8 @@ type Disk struct {
 	Path  string
 	// Missing: the path does not exist; the other fields are zero.
 	Missing bool
+	// Unknown: not measured yet or the file system does not answer (text for the page); the other fields are zero.
+	Unknown string
 	Total   uint64
 	Free    uint64
 	// Content is the size of the files below Path; -1 = not measured.
@@ -162,10 +168,14 @@ func (s *Service) System(ctx context.Context) SystemInfo {
 			info.DBSize += fi.Size()
 		}
 	}
-	info.Disks = []Disk{
-		diskInfo("Daten", s.conf.DataDir, false),
-		diskInfo("Cache", s.conf.CacheDir, false),
-		diskInfo("Temp", s.conf.TmpDir(), true),
+	r := s.disks.Get()
+	info.Disks = r.Value
+	if r.Pending {
+		info.Disks = []Disk{
+			unknownDisk("Daten", s.conf.DataDir, r),
+			unknownDisk("Cache", s.conf.CacheDir, r),
+			unknownDisk("Temp", s.conf.TmpDir(), r),
+		}
 	}
 	return info
 }
@@ -215,5 +225,17 @@ func absPath(p string) string {
 
 // CacheDisk is the free space of the cache volume (one statfs, no walk).
 func (s *Service) CacheDisk() Disk {
-	return diskInfo("Cache", s.conf.CacheDir, false)
+	r := s.cacheDisk.Get()
+	if r.Pending {
+		return unknownDisk("Cache", s.conf.CacheDir, r)
+	}
+	return r.Value
+}
+
+func unknownDisk[T any](label string, path string, r fsprobe.Result[T]) Disk {
+	d := Disk{Label: label, Path: absPath(path), Content: -1, Unknown: "wird geprüft"}
+	if r.Busy >= time.Second {
+		d.Unknown = "reagiert nicht"
+	}
+	return d
 }

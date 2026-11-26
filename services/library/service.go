@@ -11,6 +11,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+	"yotto/services/fsprobe"
 	"yotto/services/jobs"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -32,10 +33,12 @@ type Service struct {
 
 	// AfterChanges runs after a scan job found new, changed or returned videos (queues media generation).
 	AfterChanges func(ctx context.Context, r *jobs.Run, pid models.PlaylistID) error
+
+	dirs *fsprobe.Paths
 }
 
 func New(d *db.Database, ev *events.Service, j *jobs.Service) *Service {
-	s := &Service{db: d, events: ev, jobs: j}
+	s := &Service{db: d, events: ev, jobs: j, dirs: fsprobe.NewPaths(dirProbeTTL, dirProbeWait)}
 	s.registerJobs(j)
 	return s
 }

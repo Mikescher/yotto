@@ -4,12 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
+	"time"
 
 	"yotto"
 	"yotto/api/reqctx"
 	"yotto/models"
+	"yotto/services/fsprobe"
 	"yotto/services/jobs"
 	"yotto/services/playlists"
 	"yotto/views"
@@ -142,11 +143,13 @@ func pathState(p string) string {
 	if p == "" {
 		return ""
 	}
-	fi, err := os.Stat(p)
+	st, ok := fsprobe.StatTimeout(p, 500*time.Millisecond)
 	switch {
-	case err != nil:
+	case !ok:
+		return "hung"
+	case !st.Exists:
 		return "missing"
-	case !fi.IsDir():
+	case !st.IsDir:
 		return "notdir"
 	default:
 		return "ok"
