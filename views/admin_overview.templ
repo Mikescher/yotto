@@ -230,6 +230,16 @@ templ systemBox(d AdminOverviewData) {
 					<span class="faint">· Schema { FormatInt(int64(d.SchemaVersion)) } · </span>
 					<span class="mono faint ov-path">{ d.System.DBPath }</span>
 				</dd>
+				<dt title={ d.System.JobLogs.Path }>Job-Logs</dt>
+				<dd>
+					if d.System.JobLogs.Pending {
+						<span class="muted">wird geprüft</span>
+					} else {
+						<span class="num">{ FormatBytes(d.System.JobLogs.Bytes) }</span>
+						<span class="muted">· { FormatInt(int64(d.System.JobLogs.Files)) } Dateien · Grenze { FormatBytes(d.System.JobLogLimit) }</span>
+					}
+					<span class="mono faint ov-path">{ d.System.JobLogs.Path }</span>
+				</dd>
 				for _, disk := range d.System.Disks {
 					<dt title={ disk.Path }>{ disk.Label }</dt>
 					<dd>

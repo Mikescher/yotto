@@ -272,6 +272,8 @@ func TestCancel(t *testing.T) {
 	h.start()
 	running := h.enqueue("running", "", models.JobTriggerManual)
 	h.waitState(running.ID, models.JobStateRunning)
+	// the state turns "running" before the run function records its start
+	h.waitFor("running job started", func() bool { return len(h.started()) == 1 })
 	queued := h.enqueue("queued", "", models.JobTriggerManual)
 
 	ctx := context.Background()
@@ -639,5 +641,64 @@ func TestCancelRightAfterClaim(t *testing.T) {
 			t.Fatalf("iteration %d: cancel after claim: %v %v", i, ok, err)
 		}
 		h.waitState(j.ID, models.JobStateCancelled)
+	}
+}
+
+func TestLogRotation(t *testing.T) {
+	h := newHarness(t, "", 1)
+	ctx := context.Background()
+	close(h.release)
+	h.start()
+
+	var done []models.JobID
+	for i := range 3 {
+		j := h.enqueue("rot"+strconv.Itoa(i), "", models.JobTriggerManual)
+		h.waitState(j.ID, models.JobStateOK)
+		if err := os.WriteFile(h.svc.LogPath(j.ID), make([]byte, 600<<10), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(time.Duration(i-10) * time.Minute)
+		if err := os.Chtimes(h.svc.LogPath(j.ID), at, at); err != nil {
+			t.Fatal(err)
+		}
+		done = append(done, j.ID)
+	}
+	orphan := h.svc.LogPath("JOBorphanorphanorphanorp")
+	fresh := h.svc.LogPath("JOBfreshfreshfreshfreshf")
+	for _, p := range []string{orphan, fresh} {
+		if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(orphan, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.SetSetting(ctx, models.SettingJobLogLimitMB, "1"); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := h.svc.StartManual(ctx, TypeJobsCleanup, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := h.waitState(c.ID, models.JobStateOK); j.Result == nil || *j.Result != "0 Jobs gelöscht, 3 Logs rotiert" {
+		t.Fatalf("cleanup: %v", j.Result)
+	}
+	exists := func(p string) bool {
+		_, err := os.Stat(p)
+		return err == nil
+	}
+	if exists(orphan) || !exists(fresh) {
+		t.Errorf("orphan logs: old kept=%v, fresh kept=%v", exists(orphan), exists(fresh))
+	}
+	if exists(h.svc.LogPath(done[0])) || exists(h.svc.LogPath(done[1])) || !exists(h.svc.LogPath(done[2])) {
+		t.Error("the oldest logs must go first, until the folder fits the limit")
+	}
+	if j, _ := h.db.GetJob(ctx, done[0]); j == nil {
+		t.Error("rotation must keep the job row")
+	}
+	if !exists(h.svc.LogPath(c.ID)) {
+		t.Error("the running cleanup's own log was deleted")
 	}
 }

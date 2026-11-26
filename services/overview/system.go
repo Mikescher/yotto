@@ -177,7 +177,37 @@ type SystemInfo struct {
 	DBPath  string
 	DBSize  int64
 	Disks   []Disk
-	Started time.Time
+	JobLogs LogFolder
+	// JobLogLimit is the total size above which the daily cleanup deletes the oldest logs (bytes).
+	JobLogLimit int64
+	Started     time.Time
+}
+
+// LogFolder sums the job logs (one flat folder).
+type LogFolder struct {
+	Path  string
+	Files int
+	Bytes int64
+	// Pending: not measured yet
+	Pending bool
+}
+
+func logFolder(dir string) LogFolder {
+	lf := LogFolder{Path: absPath(dir)}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return lf
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		if fi, err := e.Info(); err == nil {
+			lf.Files++
+			lf.Bytes += fi.Size()
+		}
+	}
+	return lf
 }
 
 func (s *Service) System(ctx context.Context) SystemInfo {
@@ -191,6 +221,12 @@ func (s *Service) System(ctx context.Context) SystemInfo {
 			info.DBSize += fi.Size()
 		}
 	}
+	if lr := s.jobLogs.Get(); lr.Pending {
+		info.JobLogs = LogFolder{Path: absPath(s.conf.JobLogDir()), Pending: true}
+	} else {
+		info.JobLogs = lr.Value
+	}
+	info.JobLogLimit = s.jobs.LogLimitBytes(ctx)
 	r := s.disks.Get()
 	info.Disks = r.Value
 	if r.Pending {

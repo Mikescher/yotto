@@ -235,3 +235,24 @@ func inList[T any](pp sq.PP, prefix string, vals []T) string {
 	}
 	return strings.Join(keys, ", ")
 }
+
+// JobStatesOf returns the state of each existing job among ids; deleted jobs are missing from the map.
+func (d *Database) JobStatesOf(ctx context.Context, ids []models.JobID) (map[models.JobID]models.JobState, error) {
+	type row struct {
+		ID    models.JobID    `db:"id"`
+		State models.JobState `db:"state"`
+	}
+	res := make(map[models.JobID]models.JobState, len(ids))
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		pp := sq.PP{}
+		r, err := sq.QueryAll[row](ctx, d.sq, "SELECT id, state FROM jobs WHERE id IN ("+inList(pp, "id", chunk)+")", pp, sq.SModeExtended, sq.Safe)
+		if err != nil {
+			return nil, dbErr(err, "failed to query job states")
+		}
+		for _, x := range r {
+			res[x.ID] = x.State
+		}
+	}
+	return res, nil
+}

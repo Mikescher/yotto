@@ -187,6 +187,17 @@ func (a *Application) registerSettings() {
 		Max:     3650,
 		Unit:    "Tage",
 	})
+	a.Settings.Register(settings.Field{
+		Key:     models.SettingJobLogLimitMB,
+		Section: SectionJobs,
+		Label:   "Job-Logs gesamt",
+		Hint:    "Liegen die Logs darüber, löscht „Alte Jobs löschen“ (täglich) die ältesten Logs beendeter Jobs; ein einzelnes Log endet bei 20 MB.",
+		Kind:    settings.KindInt,
+		Default: strconv.Itoa(jobs.DefaultJobLogLimitMB),
+		Min:     50,
+		Max:     1_000_000,
+		Unit:    "MB",
+	})
 	a.Media.RegisterSettings(a.Settings, SectionTranscode)
 	a.Notify.RegisterSettings(a.Settings, SectionNotify)
 	a.Order.RegisterSettings(a.Settings, SectionOrder)

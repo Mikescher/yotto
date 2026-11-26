@@ -72,6 +72,7 @@ type Service struct {
 
 	disks     *fsprobe.Cached[[]Disk]
 	cacheDisk *fsprobe.Cached[Disk]
+	jobLogs   *fsprobe.Cached[LogFolder]
 }
 
 func New(d *db.Database, j *jobs.Service, conf yotto.Config) *Service {
@@ -84,6 +85,7 @@ func New(d *db.Database, j *jobs.Service, conf yotto.Config) *Service {
 		}
 	}, diskProbeTTL, diskProbeWait)
 	s.cacheDisk = fsprobe.NewCached(func() Disk { return diskInfo("Cache", conf.CacheDir, false) }, diskProbeTTL, diskProbeWait)
+	s.jobLogs = fsprobe.NewCached(func() LogFolder { return logFolder(conf.JobLogDir()) }, diskProbeTTL, diskProbeWait)
 	return s
 }
 
