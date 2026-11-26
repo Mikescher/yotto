@@ -287,3 +287,6 @@ Paketplan:
 ### Tests · Netz-Schutz & flaky TestAdminLog · f568079
 - Ursache: Events derselben Millisekunde wurden nach zufälliger ID sortiert (~30 Inserts/ms); jetzt `created_at DESC, rowid DESC` (Einfügereihenfolge, nutzt die vorhandenen Indizes). Hintergrundjobs laufen in API-Tests nicht (`StartBackground` wird nie aufgerufen).
 - Schutz: `internal/nonet` (`nonet.Main` in jedem TestMain, Meta-Test erzwingt das) lässt nur Loopback durch: DefaultTransport, Resolver, `GIT_ALLOW_PROTOCOL=file` und Proxy-Variablen für Subprozesse; strace über `make test`: nur 127.0.0.1.
+
+### M5 · Sperre bei vielen Entfernungen entfernt · 697f38e
+- Fehlerfreie API-Antwort gilt (Schwelle, Freigabe-Button, Job-Parameter weg); Fehler, Antwort ohne `items` und leere Liste bei bekanntem Stand übernehmen weiter nichts.
