@@ -56,7 +56,7 @@ func searchPlaceholder(d LibraryPageData) string {
 	return "Suche"
 }
 
-templ playlistPicker(label string, sections []PickerSection) {
+templ playlistPicker(label string, items []PickerItem) {
 	<details class="dd start plpick" data-ctrl="dropdown playlist-picker">
 		<summary class="plsel" aria-haspopup="menu" title="Playlist wählen">
 			<span class="t">{ label }</span>
@@ -67,26 +67,19 @@ templ playlistPicker(label string, sections []PickerSection) {
 				<input id="pl-find" type="search" placeholder="Playlist suchen" autocomplete="off" aria-label="Playlist suchen" data-pl-find/>
 			</div>
 			<div class="scroll">
-				for i, sec := range sections {
-					if sec.Group != "" {
-						<h6 data-pl-group>{ sec.Group }</h6>
-					} else if i > 0 {
-						<hr data-pl-group/>
-					}
-					for _, it := range sec.Items {
-						<a class={ "it", templ.KV("sub", it.Group != "") } role="menuitemradio" aria-checked={ boolStr(it.Current) } href={ templ.URL(playlistURL(it.ID)) } data-name={ it.search() }>
-							<span class="ck">
-								@iconCheck()
-							</span>
-							if it.Dot == "" {
-								<span class="spin" title="Scan läuft"></span>
-							} else {
-								<span class={ "dot", it.Dot }></span>
-							}
-							<span class="t">{ it.Name }</span>
-							<span class="n">{ FormatInt(it.Count) }</span>
-						</a>
-					}
+				for _, it := range items {
+					<a class="it" role="menuitemradio" aria-checked={ boolStr(it.Current) } href={ templ.URL(playlistURL(it.ID)) } data-name={ it.search() }>
+						<span class="ck">
+							@iconCheck()
+						</span>
+						if it.Dot == "" {
+							<span class="spin" title="Scan läuft"></span>
+						} else {
+							<span class={ "dot", it.Dot }></span>
+						}
+						<span class="t"><span class="grp">{ it.groupPrefix() }</span>{ it.Name }</span>
+						<span class="n">{ FormatInt(it.Count) }</span>
+					</a>
 				}
 				<p class="info faint" data-pl-none hidden>Keine Playlist gefunden</p>
 			</div>

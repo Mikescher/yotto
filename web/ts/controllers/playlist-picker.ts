@@ -25,27 +25,12 @@ export class PlaylistPicker extends Controller<HTMLDetailsElement> {
   private filter(raw: string): void {
     const terms = fold(raw).split(/\s+/).filter(Boolean);
     let any = false;
-    let sectionHead: HTMLElement | null = null;
-    let sectionVisible = false;
-    const closeSection = () => {
-      if (sectionHead) sectionHead.hidden = !sectionVisible || (terms.length > 0 && sectionHead.tagName === "HR");
-    };
-    for (const el of this.el.querySelectorAll<HTMLElement>("[data-pl-group], a.it")) {
-      if (el.hasAttribute("data-pl-group")) {
-        closeSection();
-        sectionHead = el;
-        sectionVisible = false;
-        continue;
-      }
+    for (const el of this.el.querySelectorAll<HTMLElement>("a.it")) {
       const name = el.dataset.name ?? "";
       const show = terms.every((t) => name.includes(t));
       el.hidden = !show;
-      if (show) {
-        sectionVisible = true;
-        any = true;
-      }
+      any ||= show;
     }
-    closeSection();
     const none = this.el.querySelector<HTMLElement>("[data-pl-none]");
     if (none) none.hidden = any;
   }

@@ -4,7 +4,7 @@
 .plpick > .pop { width: 300px; }
 .pop .pfind { padding: 4px; }
 .pop .pfind input { width: 100%; height: 28px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); padding: 0 8px; }
-.pop .it.sub { padding-left: 22px; }
+.pop .it .grp { color: var(--fg-3); }
 .pop .it .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pop .it .dot, .pop .it .spin { flex: none; }
 .pop .it:disabled { cursor: default; color: var(--fg-3); }

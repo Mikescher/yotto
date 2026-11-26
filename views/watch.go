@@ -45,7 +45,7 @@ func ValidWatchTab(tab string) string {
 type WatchPageData struct {
 	Video    models.Video
 	Playlist models.PlaylistOverview
-	Picker   []PickerSection
+	Picker   []PickerItem
 	// DefaultMode is the playlist default; the browser preference may override it.
 	DefaultMode models.PlayMode
 	Tab         string

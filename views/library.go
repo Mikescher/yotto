@@ -33,14 +33,8 @@ type PickerItem struct {
 	YT bool
 }
 
-// PickerSection is a run of playlists under one group header; Group "" has no header.
-type PickerSection struct {
-	Group string
-	Items []PickerItem
-}
-
 type LibraryPageData struct {
-	Picker []PickerSection
+	Picker []PickerItem
 	// Key namespaces the browser preferences: the playlist ID, or "search".
 	Key      string
 	Base     string
@@ -213,30 +207,25 @@ func pickerDot(p models.PlaylistOverview, state string) string {
 	}
 }
 
-// BuildPicker groups playlists (already in display order); a group sits where its first playlist is.
-func BuildPicker(pls []models.PlaylistOverview, states map[models.PlaylistID]string, current models.PlaylistID) []PickerSection {
-	var res []PickerSection
-	groupIdx := map[string]int{}
+// BuildPicker lists the playlists in display order.
+func BuildPicker(pls []models.PlaylistOverview, states map[models.PlaylistID]string, current models.PlaylistID) []PickerItem {
+	res := make([]PickerItem, 0, len(pls))
 	for _, p := range pls {
 		it := PickerItem{ID: p.ID, Name: p.Name, Group: p.Group, Count: p.VideoCount, Dot: pickerDot(p, states[p.ID]), Current: p.ID == current, YT: p.APIOnly()}
 		if it.YT {
 			it.Count = p.YTListed
 		}
-		if p.Group == "" {
-			if len(res) == 0 || res[len(res)-1].Group != "" {
-				res = append(res, PickerSection{})
-			}
-			res[len(res)-1].Items = append(res[len(res)-1].Items, it)
-			continue
-		}
-		if i, ok := groupIdx[p.Group]; ok {
-			res[i].Items = append(res[i].Items, it)
-			continue
-		}
-		groupIdx[p.Group] = len(res)
-		res = append(res, PickerSection{Group: p.Group, Items: []PickerItem{it}})
+		res = append(res, it)
 	}
 	return res
+}
+
+// groupPrefix is "Group/" (as in FullName) or "".
+func (it PickerItem) groupPrefix() string {
+	if it.Group == "" {
+		return ""
+	}
+	return it.Group + "/"
 }
 
 func (it PickerItem) search() string {
