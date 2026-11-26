@@ -15,7 +15,9 @@ templ Document(title string) {
 			<meta name="theme-color" content="#191c22" media="(prefers-color-scheme: dark)"/>
 			<title>{ pageTitle(title) }</title>
 			@templ.Raw("<script>" + themeInitJS + "</script>")
-			<link rel="icon" type="image/svg+xml" href={ asset("favicon.svg") }/>
+			<link rel="icon" href="/favicon.ico" sizes="32x32"/>
+			<link rel="icon" type="image/svg+xml" href={ asset("favicon.svg") } sizes="any"/>
+			<link rel="apple-touch-icon" href={ asset("apple-touch-icon.png") }/>
 			<link rel="stylesheet" href={ asset("app.css") }/>
 			<script src={ asset("app.js") } defer></script>
 		</head>

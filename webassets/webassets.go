@@ -81,6 +81,24 @@ func Handle(pctx ginext.PreContext) ginext.HTTPResponse {
 	return ginext.Data(http.StatusOK, contentType(fn), data).WithHeader("Cache-Control", cc)
 }
 
+// Root serves a static file under a fixed root path such as /favicon.ico, where clients (KeePassXC, iOS) look
+// for it without reading the HTML.
+func Root(name string) func(pctx ginext.PreContext) ginext.HTTPResponse {
+	return func(pctx ginext.PreContext) ginext.HTTPResponse {
+		ctx, _, errResp := pctx.Start()
+		if errResp != nil {
+			return *errResp
+		}
+		defer ctx.Cancel()
+
+		data, err := distFS.ReadFile("dist/" + manifest[name])
+		if err != nil {
+			return ginext.Text(http.StatusNotFound, "asset not found")
+		}
+		return ginext.Data(http.StatusOK, contentType(name), data).WithHeader("Cache-Control", "public, max-age=86400")
+	}
+}
+
 func contentType(fn string) string {
 	switch strings.ToLower(path.Ext(fn)) {
 	case ".js":
@@ -91,6 +109,8 @@ func contentType(fn string) string {
 		return "application/json"
 	case ".svg":
 		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
 	}
 	if ct := mime.TypeByExtension(path.Ext(fn)); ct != "" {
 		return ct

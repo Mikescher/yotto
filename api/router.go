@@ -72,6 +72,8 @@ func (r *Router) init() {
 	{
 		static := root.Use(mw.Gzip())
 		static.GET("/static/*sub").Handle(webassets.Handle)
+		static.GET("/favicon.ico").Handle(webassets.Root("favicon.ico"))
+		static.GET("/apple-touch-icon.png").Handle(webassets.Root("apple-touch-icon.png"))
 	}
 
 	withSession := root.Use(mw.Gzip(), mw.Session(), mw.CSRF())

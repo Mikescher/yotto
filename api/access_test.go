@@ -236,7 +236,7 @@ func TestRestrictedViewerAcceptance(t *testing.T) {
 // added here with its access rule.
 func routeKind(method, path string) string {
 	switch {
-	case path == "/static/*sub", path == "/api/health", path == "/login", path == "/logout":
+	case path == "/static/*sub", path == "/favicon.ico", path == "/apple-touch-icon.png", path == "/api/health", path == "/login", path == "/logout":
 		return "public"
 	case path == "/api/events", strings.HasPrefix(path, "/admin"):
 		return "admin"
