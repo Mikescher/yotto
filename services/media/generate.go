@@ -113,6 +113,9 @@ func (s *Service) stepProbeThumb(ctx context.Context, lg Log, b *events.Batch, s
 		return
 	}
 	defer unlock()
+	if !s.stillNeeded(ctx, st, func() bool { return st.needThumb(w) }) {
+		return
+	}
 	start := time.Now()
 	res, err := s.thumb(ctx, lg, st.src, effectiveDuration(st.src, st.probe))
 	if ctx.Err() != nil {
@@ -147,6 +150,9 @@ func (s *Service) stepPreview(ctx context.Context, lg Log, b *events.Batch, st *
 		return
 	}
 	defer unlock()
+	if !s.stillNeeded(ctx, st, func() bool { return st.needPreview(w) }) {
+		return
+	}
 
 	start := time.Now()
 	meta, size, err := s.preview(ctx, lg, st.src, effectiveDuration(st.src, st.probe))
@@ -167,6 +173,17 @@ func (s *Service) stepPreview(ctx context.Context, lg Log, b *events.Batch, st *
 		VideoID:    new(string(st.src.ID)),
 		Details:    map[string]any{"id": st.src.ID, "title": st.src.Title, "frames": meta.Frames, "size": size},
 	})
+}
+
+// stillNeeded re-reads the entries under the content lock: another video with the same file may have generated them
+// since the run loaded its state.
+func (s *Service) stillNeeded(ctx context.Context, st *videoState, need func() bool) bool {
+	entries, err := s.db.ListCacheEntries(ctx, st.src.Hash)
+	if err != nil {
+		return true
+	}
+	st.entries = entries
+	return need()
 }
 
 func fmtDur(d time.Duration) string {
