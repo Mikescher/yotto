@@ -6,7 +6,7 @@ set -o nounset
 
 name="yotto_dckr"
 
-image="registry.blackforestbytes.com/mikescher/yotto:latest"
+image="mikescher/yotto:latest"
 
 docker pull "$image" || exit 1
 

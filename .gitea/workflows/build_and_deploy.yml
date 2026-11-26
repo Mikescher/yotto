@@ -9,7 +9,7 @@ on:
 
 # Secrets:
 #   GOEXT_DEPS_KEY          private ssh key with read access to BlackForestBytes/goext
-#   DOCKER_REG_PASS         password for registry.blackforestbytes.com
+#   DOCKERHUB_TOKEN         Docker Hub access token (read/write) of user mikescher
 #   SSH_KEY_MSCOMDEPLOYBOT  ssh key of the deploy bot
 
 jobs:
@@ -75,7 +75,7 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v4
 
-      - run: echo -n "${{ secrets.DOCKER_REG_PASS }}" | docker login registry.blackforestbytes.com -u docker --password-stdin
+      - run: echo -n "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u mikescher --password-stdin
 
       - name: Write goext deploy key
         env:

@@ -1,4 +1,4 @@
-DOCKER_REPO=registry.blackforestbytes.com
+# Docker Hub
 DOCKER_NAME=mikescher/yotto
 
 NAMESPACE=$(shell git rev-parse --abbrev-ref HEAD)
@@ -77,15 +77,12 @@ docker: dgi
 		-t "$(DOCKER_NAME):$(HASH)" \
 		-t "$(DOCKER_NAME):$(NAMESPACE)-latest" \
 		-t "$(DOCKER_NAME):latest" \
-		-t "$(DOCKER_REPO)/$(DOCKER_NAME):$(HASH)" \
-		-t "$(DOCKER_REPO)/$(DOCKER_NAME):$(NAMESPACE)-latest" \
-		-t "$(DOCKER_REPO)/$(DOCKER_NAME):latest" \
 		.
 
 push:
-	docker image push "$(DOCKER_REPO)/$(DOCKER_NAME):$(HASH)"
-	docker image push "$(DOCKER_REPO)/$(DOCKER_NAME):$(NAMESPACE)-latest"
-	docker image push "$(DOCKER_REPO)/$(DOCKER_NAME):latest"
+	docker image push "$(DOCKER_NAME):$(HASH)"
+	docker image push "$(DOCKER_NAME):$(NAMESPACE)-latest"
+	docker image push "$(DOCKER_NAME):latest"
 
 run-docker-local: docker
 	mkdir -p _run-data/docker/app _run-data/docker/cache
