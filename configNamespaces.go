@@ -11,7 +11,7 @@ var configLocHost = func() Config {
 		Host:         "127.0.0.1",
 		Port:         8080,
 		DataDir:      "./_run-data/app",
-		CacheDir:     "./_run-data/cache",
+		CacheDir:     "/tmp/yotto-local/cache",
 		LogLevel:     "debug",
 		GinDebug:     true,
 		CookieSecure: false,
