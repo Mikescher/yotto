@@ -132,3 +132,8 @@ Paketplan:
 - Akzeptanz (Dedup) ✓ per Tests gegen Fakes; echter LLM-Call nicht prüfbar. Vorfilter echt: 152 synthetische Re-Uploads 100 % gefunden, 5 % mit Zusatzkandidat (andere Staffel), 0 LLM-Anfragen bei 2.019 Fremdvideos.
 - **Fail-open** bei LLM-Fehler (lieber doppelt laden). Offen: yt_items-Quelle übersieht Einträge seit dem letzten Sync. 9 DECISIONS-Einträge.
 
+### M7b – Thumbnail-Export · 8ed4746
+- Migration 0013 (`playlist_thumbexport`, `thumbexport_items`), Export in Originalauflösung (≤ 1280 px) als png/jpg lokal/WebDAV ohne Überschreiben, Job `thumbexport.playlist` automatisch/manuell, Rescan, Event, Matrix-Spalte.
+- Akzeptanz: Export → Sidecar in der Bibliothek ✓ (Browser mit Kopie von Kids im Scratchpad); Dedup-Kriterien per Tests ✓; echter LLM/Nextcloud-WebDAV nicht prüfbar. M7 fertig.
+- Kontrolle Orchestrator: keine neuen Dateien in /home/mike/Nextcloud seit Laufbeginn.
+
