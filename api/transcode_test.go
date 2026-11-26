@@ -89,7 +89,7 @@ func TestLiveTranscode(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = r.httpServer.Close() })
 	base := "http://127.0.0.1:" + r.Port()
-	liveURL := base + app.MediaURLs.Sign("/media/live/"+string(v.ID), acc.ID)
+	liveURL := base + app.MediaURLs.Sign("/media/live/"+string(v.ID), *acc)
 
 	open := func(offset string) (*http.Response, context.CancelFunc) {
 		t.Helper()

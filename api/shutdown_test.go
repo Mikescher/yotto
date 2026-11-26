@@ -49,7 +49,7 @@ func TestShutdownEndsMediaStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, err := io.WriteString(conn, "GET "+app.MediaURLs.Sign("/media/file/"+string(v.ID), acc.ID)+" HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(conn, "GET "+app.MediaURLs.Sign("/media/file/"+string(v.ID), *acc)+" HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	br := bufio.NewReader(conn)

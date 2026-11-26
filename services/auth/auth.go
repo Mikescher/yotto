@@ -231,7 +231,7 @@ func (s *Service) Resolve(ctx context.Context, token string) (acc *models.Accoun
 		return nil, false, nil
 	}
 
-	acc, err = s.db.GetAccount(ctx, sess.AccountID)
+	acc, err = s.LoadAccount(ctx, sess.AccountID)
 	if err != nil {
 		return nil, false, err
 	}

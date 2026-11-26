@@ -65,7 +65,7 @@ func (h Handler) playableVideo(ctx *ginext.AppContext, id string) (*db.VideoFile
 	if err != nil || vf == nil {
 		return nil, err
 	}
-	if vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistEnabled, vf.LibraryEnabled) {
+	if vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistID, vf.PlaylistEnabled, vf.LibraryEnabled) {
 		return nil, nil
 	}
 	return vf, nil

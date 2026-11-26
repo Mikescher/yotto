@@ -208,3 +208,16 @@ a.hc:hover .ct { color: var(--fg); }
   .ddc-pair { grid-template-columns: minmax(0, 1fr); }
   .ddc > header .act { margin-left: 0; }
 }
+
+/* Zugang */
+.pw-reveal > summary { list-style: none; cursor: pointer; white-space: nowrap; }
+.pw-reveal > summary::-webkit-details-marker { display: none; }
+.pw-reveal > summary .lnk { color: var(--accent); font-size: 12px; }
+.pw-reveal[open] > summary { display: none; }
+.pw-reveal > .mono { user-select: all; }
+.acc-tbl td.acc-pls .chip { margin: 1px 4px 1px 0; }
+.acc-role { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.acc-role label, .acc-checks label { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; cursor: pointer; }
+.acc-scope { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.acc-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 12px; max-width: 640px; }
+.acc-scope:has(input[value="all"]:checked) .acc-checks { opacity: .45; }

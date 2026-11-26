@@ -35,7 +35,7 @@ func (h Handler) MediaThumb(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
-	if vf == nil || vf.ThumbPath == nil || vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistEnabled, vf.LibraryEnabled) {
+	if vf == nil || vf.ThumbPath == nil || vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistID, vf.PlaylistEnabled, vf.LibraryEnabled) {
 		return notFound
 	}
 

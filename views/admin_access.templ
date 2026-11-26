@@ -1,0 +1,222 @@
+package views
+
+import (
+	"strconv"
+
+	"yotto/models"
+)
+
+templ AdminAccessPage(d AdminAccessData) {
+	@AdminLayout("Zugang", "access") {
+		<div class="lhead">
+			<h1>Zugang</h1>
+			<div class="stats">
+				<span>{ strconv.Itoa(len(d.Rows)) } Zugänge</span>
+			</div>
+			<div class="act">
+				<a class="btn pri" href="/admin/access/new#detail">
+					@iconPlus()
+					<span>Zugang</span>
+				</a>
+			</div>
+		</div>
+		<div class="note">Login nur per Passwort, ohne Benutzernamen. Passwörter müssen eindeutig sein – das Passwort bestimmt den Zugang.</div>
+		if d.Flash != "" && d.Selected == nil {
+			<div class="note" role="status">{ d.Flash }</div>
+		}
+		@accessTable(d.Rows)
+		if d.Selected != nil {
+			@accountDetail(*d.Selected, d.Playlists, d.Flash)
+		}
+		@anonymousBox(d.Anonymous, d.Playlists)
+	}
+}
+
+templ accessTable(rows []AccessRow) {
+	<div class="tbl-wrap pl-list">
+		<table class="tbl click acc-tbl">
+			<thead>
+				<tr>
+					<th>Name</th>
+					<th>Passwort</th>
+					<th>Rechte</th>
+					<th>Playlists</th>
+					<th class="hide-m">Zuletzt</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr class={ templ.KV("sel", r.Selected) } data-ctrl="row-link" data-href={ r.href() }>
+						<td>
+							<a href={ templ.URL(r.href()) }>
+								if r.IsAdmin() {
+									<b>{ r.Name }</b>
+								} else {
+									{ r.Name }
+								}
+							</a>
+							if r.Self {
+								<span class="faint">(du)</span>
+							}
+						</td>
+						<td>
+							<details class="pw-reveal">
+								<summary><span class="mono faint" aria-hidden="true">••••••••</span> <span class="lnk">anzeigen</span></summary>
+								<span class="mono">{ r.Password }</span>
+							</details>
+						</td>
+						<td>
+							{{ label, cls := roleChip(r.Role) }}
+							<span class={ cls }>{ label }</span>
+						</td>
+						<td class="acc-pls">
+							if r.IsAdmin() || r.AllPlaylists {
+								<span class="muted">alle</span>
+							} else if len(r.PlaylistNames) == 0 {
+								<span class="chip warn" title="Dieser Zugang sieht keine Playlist">keine</span>
+							} else {
+								for _, n := range r.PlaylistNames {
+									<span class="chip">{ n }</span>
+								}
+							}
+						</td>
+						<td class="muted num hide-m">
+							if r.LastLoginAt != nil {
+								<span title={ FormatTime(*r.LastLoginAt) }>{ RelTime(*r.LastLoginAt) }</span>
+							} else {
+								<span class="faint">nie</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ accountDetail(f AccountForm, pls []models.Playlist, flash string) {
+	<div class="box pl-detail" id="detail">
+		<header>
+			<span>{ f.Title() }</span>
+			<div class="act">
+				if !f.IsNew() {
+					<button class="btn danger" type="submit" form="acc-delete" disabled?={ f.Self } title={ deleteAccountTitle(f) }>Löschen</button>
+				}
+				<button class="btn pri" type="submit" form="acc-form">Speichern</button>
+			</div>
+		</header>
+		if f.Error != "" {
+			<div class="bd conn-head">
+				<div class="note bad" role="alert">{ f.Error }</div>
+			</div>
+		} else if flash != "" {
+			<div class="bd conn-head">
+				<div class="note" role="status">{ flash }</div>
+			</div>
+		}
+		if !f.IsNew() {
+			<form id="acc-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Zugang „" + f.Name + "“ löschen? Angemeldete Geräte werden abgemeldet." }>
+				@CSRFField()
+			</form>
+			<form id="acc-pw" method="post" action={ templ.URL(f.path("password")) } data-ctrl="confirm" data-confirm={ "Neues Passwort für „" + f.Name + "“ erzeugen? Das alte gilt sofort nicht mehr." }>
+				@CSRFField()
+			</form>
+		}
+		<form id="acc-form" method="post" action={ templ.URL(f.action()) } autocomplete="off">
+			@CSRFField()
+			<div class="bd">
+				<div class="form">
+					<label for="af-name">Name</label>
+					<input id="af-name" name="name" type="text" value={ f.Name } required maxlength="64" autocomplete="off" placeholder="z. B. Kinder"/>
+					<label for="af-pw">Passwort</label>
+					<input id="af-pw" name="password" type="text" class="mono" value={ f.Password } required minlength="6" autocomplete="off" spellcheck="false"/>
+					<div class="hint">
+						Im Klartext gespeichert und hier sichtbar; mindestens 6 Zeichen, eindeutig.
+						if !f.IsNew() {
+							Ein neues Passwort meldet alle anderen Geräte dieses Zugangs ab und macht seine VLC-/Download-Links ungültig.
+						}
+					</div>
+					if !f.IsNew() {
+						<div class="actions">
+							<button class="btn" type="submit" form="acc-pw">Neu generieren</button>
+						</div>
+					}
+					<span class="lbl">Rechte</span>
+					<div class="acc-role" role="radiogroup" aria-label="Rechte">
+						<label><input type="radio" name="role" value="viewer" checked?={ f.Role != models.AccountRoleAdmin }/> Ansehen <span class="faint">– nur Bibliothek</span></label>
+						<label><input type="radio" name="role" value="admin" checked?={ f.Role == models.AccountRoleAdmin }/> Admin <span class="faint">– alles, auch Verwaltung</span></label>
+					</div>
+					@playlistScope(f.AllPlaylists, f.Playlists, pls, "Für Admins ohne Wirkung; sie sehen immer alle Playlists.")
+					if !f.IsNew() {
+						<span class="lbl">Zuletzt angemeldet</span>
+						<div class="muted">
+							if f.LastLoginAt != nil {
+								{ FormatTime(*f.LastLoginAt) }
+							} else {
+								nie
+							}
+							<span class="faint">· { strconv.FormatInt(f.Sessions, 10) } aktive Sitzungen</span>
+							if f.CreatedAt != nil {
+								<span class="faint">· angelegt { FormatTime(*f.CreatedAt) }</span>
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</form>
+	</div>
+}
+
+// playlistScope renders "alle / Auswahl" plus one checkbox per playlist; the checkboxes count only for "Auswahl".
+templ playlistScope(all bool, sel map[models.PlaylistID]bool, pls []models.Playlist, hint string) {
+	<span class="lbl">Playlists</span>
+	<div class="acc-scope">
+		<div class="acc-role">
+			<label><input type="radio" name="scope" value="all" checked?={ all }/> alle</label>
+			<label><input type="radio" name="scope" value="some" checked?={ !all }/> nur Auswahl</label>
+		</div>
+		if len(pls) == 0 {
+			<span class="faint">Noch keine Playlists angelegt.</span>
+		} else {
+			<div class="acc-checks">
+				for _, p := range pls {
+					<label>
+						<input type="checkbox" name="playlist" value={ string(p.ID) } checked?={ sel[p.ID] }/>
+						<span>{ p.FullName() }</span>
+						if !p.Enabled {
+							<span class="faint">(aus)</span>
+						}
+					</label>
+				}
+			</div>
+		}
+	</div>
+	if hint != "" {
+		<div class="hint">{ hint }</div>
+	}
+}
+
+templ anonymousBox(a AnonymousForm, pls []models.Playlist) {
+	<form class="box" id="anonymous" method="post" action="/admin/access/anonymous">
+		@CSRFField()
+		<header>
+			<span>Bibliothek ohne Login</span>
+			if a.Enabled {
+				<span class="chip warn">aktiv</span>
+			}
+			<div class="act">
+				<button class="btn" type="submit">Speichern</button>
+			</div>
+		</header>
+		<div class="bd">
+			if a.Error != "" {
+				<div class="note bad" role="alert">{ a.Error }</div>
+			}
+			<div class="form">
+				<label for="an-en">Öffentlich ansehen</label>
+				<div><label><input id="an-en" class="sw" type="checkbox" name="enabled" value="1" checked?={ a.Enabled }/> <span class="muted">ohne Passwort nur Bibliothek der gewählten Playlists, keine Verwaltung</span></label></div>
+				@playlistScope(a.AllPlaylists, a.Playlists, pls, "Wer sich anmeldet, sieht die Playlists seines Zugangs.")
+			</div>
+		</div>
+	</form>
+}

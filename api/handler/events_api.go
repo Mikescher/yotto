@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"yotto/api/reqctx"
 	"yotto/services/jobs"
 	"yotto/services/live"
 
@@ -25,8 +26,12 @@ func (h Handler) Events(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	defer ctx.Cancel()
 
+	token := reqctx.SessionToken(ctx)
 	return &sseResponse{broker: h.app.Live, stopping: h.app.Stopping(), initial: func() (string, any) {
 		return jobs.LiveSummary, h.app.Jobs.Summary()
+	}, stillAllowed: func(c context.Context) bool {
+		acc, _, err := h.app.Auth.Resolve(c, token)
+		return err == nil && acc != nil && acc.IsAdmin()
 	}}
 }
 
@@ -34,6 +39,8 @@ type sseResponse struct {
 	broker   *live.Broker
 	stopping context.Context
 	initial  func() (string, any)
+	// re-checked on every ping, so a logout, a demotion or a deleted account ends an open stream
+	stillAllowed func(ctx context.Context) bool
 }
 
 func (r *sseResponse) Write(g *gin.Context) {
@@ -74,6 +81,9 @@ func (r *sseResponse) Write(g *gin.Context) {
 		case <-r.stopping.Done():
 			return
 		case <-ping.C:
+			if r.stillAllowed != nil && !r.stillAllowed(g.Request.Context()) {
+				return
+			}
 			if _, err := io.WriteString(w, ": ping "+strconv.FormatInt(time.Now().Unix(), 10)+"\n\n"); err != nil {
 				return
 			}

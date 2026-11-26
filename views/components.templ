@@ -55,7 +55,11 @@ templ themeItem(value string, label string, icon templ.Component) {
 }
 
 templ accountMenu() {
-	if acc := currentAccount(ctx); acc != nil {
+	if acc := currentAccount(ctx); acc != nil && acc.IsAnonymous() {
+		<a class="icon-btn" href="/login" aria-label="Anmelden" title="Anmelden">
+			@iconUser()
+		</a>
+	} else if acc != nil {
 		@Dropdown("Konto", "", iconUser()) {
 			<div class="info">
 				<b>{ acc.Name }</b>

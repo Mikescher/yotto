@@ -8,6 +8,11 @@ const (
 	SettingSiteTitle  SettingKey = "site_title"
 	// days after which finished jobs and their logs are deleted
 	SettingJobRetentionDays SettingKey = "job_retention_days"
+	SettingJobLogLimitMB    SettingKey = "job_log_limit_mb"
+
+	// Zugang page (services/auth); the playlist list is comma-separated, "*" = all
+	SettingAnonymousEnabled   SettingKey = "access.anonymous"
+	SettingAnonymousPlaylists SettingKey = "access.anonymous_playlists"
 
 	SettingTranscodeProfile      SettingKey = "transcode.profile"
 	SettingTranscodeMaxHeight    SettingKey = "transcode.max_height"

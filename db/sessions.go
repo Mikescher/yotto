@@ -42,3 +42,12 @@ func (d *Database) DeleteSessionsOfAccount(ctx context.Context, id models.Accoun
 func (d *Database) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
 	return d.exec(ctx, "DELETE FROM sessions WHERE expires_at <= :now", sq.PP{"now": now.UnixMilli()})
 }
+
+// DeleteOtherSessionsOfAccount ends all sessions of the account except the one with keepHash.
+func (d *Database) DeleteOtherSessionsOfAccount(ctx context.Context, id models.AccountID, keepHash string) (int64, error) {
+	return d.exec(ctx, "DELETE FROM sessions WHERE account_id = :id AND token_hash != :keep", sq.PP{"id": id, "keep": keepHash})
+}
+
+func (d *Database) CountSessionsOfAccount(ctx context.Context, id models.AccountID, now time.Time) (int64, error) {
+	return d.queryInt(ctx, "SELECT COUNT(*) FROM sessions WHERE account_id = :id AND expires_at > :now", sq.PP{"id": id, "now": now.UnixMilli()})
+}

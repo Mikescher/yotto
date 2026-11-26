@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"yotto/api/reqctx"
@@ -133,6 +134,11 @@ func (h Handler) watchHistory(ctx *ginext.AppContext, v models.Video) (views.Wat
 	if err != nil {
 		return views.WatchHistory{}, err
 	}
+	// e.g. a duplicate skipped in another playlist names that playlist's video
+	acc := reqctx.Account(ctx)
+	evs = slices.DeleteFunc(evs, func(e models.Event) bool {
+		return e.PlaylistID != nil && !acc.CanSee(models.PlaylistID(*e.PlaylistID))
+	})
 	return views.BuildWatchHistory(item, titles, evs), nil
 }
 
@@ -224,21 +230,21 @@ func (h Handler) Go(pctx ginext.PreContext) ginext.HTTPResponse {
 	var target string
 	switch models.PlayMode(u.Mode) {
 	case models.PlayModeFile:
-		target = h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), acc.ID)
+		target = h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), *acc)
 	case models.PlayModeTranscode:
 		e, err := h.app.Media.CachedTranscode(ctx, vf.ID, vf.Size, vf.MTime)
 		if err != nil {
 			return ginext.Error(err)
 		}
 		if e != nil {
-			target = h.app.MediaURLs.Sign("/media/transcode/"+string(vf.ID), acc.ID)
+			target = h.app.MediaURLs.Sign("/media/transcode/"+string(vf.ID), *acc)
 		} else {
-			target = h.app.MediaURLs.Sign("/media/live/"+string(vf.ID), acc.ID)
+			target = h.app.MediaURLs.Sign("/media/live/"+string(vf.ID), *acc)
 		}
 	case models.PlayModeDownload:
-		target = h.app.MediaURLs.Sign("/media/download/"+string(vf.ID), acc.ID)
+		target = h.app.MediaURLs.Sign("/media/download/"+string(vf.ID), *acc)
 	case models.PlayModeVLC:
-		target = "vlc://" + requestOrigin(g) + h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), acc.ID)
+		target = "vlc://" + requestOrigin(g) + h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), *acc)
 	case models.PlayModeYouTube:
 		v, err := h.app.DB.GetVideo(ctx, vf.ID)
 		if err != nil {

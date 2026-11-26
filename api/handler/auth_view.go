@@ -25,7 +25,7 @@ func (h Handler) LoginPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	defer ctx.Cancel()
 
-	if reqctx.Account(ctx) != nil {
+	if acc := reqctx.Account(ctx); acc != nil && !acc.IsAnonymous() {
 		return ginext.Redirect(http.StatusSeeOther, safeNext(q.Next))
 	}
 

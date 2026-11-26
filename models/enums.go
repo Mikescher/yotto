@@ -14,6 +14,9 @@ type EventType string //@enum:type
 const (
 	EventAccountCreated       EventType = "account.created"        // Konto angelegt
 	EventAccountPasswordReset EventType = "account.password_reset" // Passwort zurückgesetzt
+	EventAccountUpdated       EventType = "account.updated"        // Konto geändert
+	EventAccountDeleted       EventType = "account.deleted"        // Konto gelöscht
+	EventAnonymousAccess      EventType = "account.anonymous"      // Bibliothek ohne Login geändert
 	EventSettingChanged       EventType = "setting.changed"        // Einstellung geändert
 	EventPlaylistCreated      EventType = "playlist.created"       // Playlist angelegt
 	EventPlaylistUpdated      EventType = "playlist.updated"       // Playlist geändert

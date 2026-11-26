@@ -26,7 +26,6 @@ type idURI struct {
 }
 
 // visiblePlaylists are the playlists the current account may browse, in display order.
-// Per-account restrictions arrive with M8; until then a non-admin needs all_playlists.
 func (h Handler) visiblePlaylists(ctx context.Context) ([]models.PlaylistOverview, error) {
 	acc := reqctx.Account(ctx)
 	if acc == nil {
@@ -38,15 +37,16 @@ func (h Handler) visiblePlaylists(ctx context.Context) ([]models.PlaylistOvervie
 	}
 	res := make([]models.PlaylistOverview, 0, len(all))
 	for _, p := range all {
-		if p.Browsable() && canBrowse(acc, p.Enabled, true) {
+		if p.Browsable() && canBrowse(acc, p.ID, p.Enabled, true) {
 			res = append(res, p)
 		}
 	}
 	return res, nil
 }
 
-func canBrowse(acc *models.Account, playlistEnabled bool, libraryEnabled bool) bool {
-	return acc != nil && playlistEnabled && libraryEnabled && (acc.IsAdmin() || acc.AllPlaylists)
+// canBrowse is the one visibility rule for pages, fragments, JSON and media of a playlist.
+func canBrowse(acc *models.Account, pid models.PlaylistID, playlistEnabled bool, libraryEnabled bool) bool {
+	return acc != nil && playlistEnabled && libraryEnabled && acc.CanSee(pid)
 }
 
 // libraryState applies the shareable query parameters (view, sort, seed, width) on top of the defaults.

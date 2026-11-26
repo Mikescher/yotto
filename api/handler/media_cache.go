@@ -49,7 +49,7 @@ func (h Handler) serveCacheEntry(ctx *ginext.AppContext, version string, id stri
 	if err != nil {
 		return ginext.Error(err)
 	}
-	if vf == nil || vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistEnabled, vf.LibraryEnabled) {
+	if vf == nil || vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistID, vf.PlaylistEnabled, vf.LibraryEnabled) {
 		return notFound
 	}
 	e, err := h.app.DB.GetCacheEntry(ctx, vf.ID, kind, variant)
