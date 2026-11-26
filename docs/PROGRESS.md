@@ -118,3 +118,8 @@ Paketplan:
 - `ytdlp.update` (GitHub-Release + Checksumme, täglich), yt-dlp-Seite (Presets, globale Args, Rate/Sleep, Proxy als Secret, Cookie-Upload mit Ablaufwarnung), Download-Abschnitt im Formular, Argument-Bau mit Golden-Tests gegen yt-backup, `import-ytbackup` (Kopie: 21 Tasks / 18 Playlists, idempotent), Matrix-Spalte.
 - Hinweis: Audio-Tasks sind zweite Tasks derselben Playlist (PLAN §2); Import aktiviert Module nur mit `-enable`. deno lokal nicht installiert (im Image vorhanden). 10 DECISIONS-Einträge.
 
+### M6b – Download-Job · a2aa0d1
+- Job je Playlist (Tasks ältester Erfolg zuerst), Archive nur bei 404 leer, yt-dlp mit Fortschritt/Fehlerklassen, Teil-Dateien verworfen, Ablage ohne Überschreiben (WebDAV Part+MOVE, lokal Hardlink), Archive nur um Abgelegtes ergänzt, SCN YT-DL, Rescan, Temp immer leer, Jetzt ausführen, Dry-Run.
+- Akzeptanz: alle 3 Kriterien per Tests mit Fake-yt-dlp (`cmd/scripts/fake-ytdlp`) + WebDAV/SCN-Fakes und im Browser ✓; echter YouTube-Download nicht prüfbar. M6 fertig.
+- M7-Hook: `download.Service.SetBeforeDownload(fn)`, `tr.Archive.Add(download.YouTubeEntry(id))`. 11 DECISIONS-Einträge.
+
