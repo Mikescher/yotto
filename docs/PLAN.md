@@ -65,12 +65,12 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `connections` | type, name, config (JSON), last_test_result |
 | `ytdlp_presets` | name, args (Text), description |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error) |
 | `download_tasks` | playlist, preset, output_template, target_connection, target_path, archive_path, last_success |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position, title, channel, duration, published_at, first_seen, last_seen, removed_at, unavailable_since |
 | `yt_item_titles` | Titelhistorie (video_id, title, seen_from, seen_to) |
-| `order_entries` | playlist, position, key (`youtube <id>` / `filename <x>`), added_at, comment |
+| `order_entries` | jede Zeile der Order-Datei: playlist, line, kind (entry/comment/error), extractor, entry_id, date, comment, raw (importierter Text; NULL = von yotto angehängt), added_at |
 | `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
 | `video_probes` | ffprobe je Video: source_size/mtime, Dauer, Container, Video-/Audio-Codec, Auflösung, fps, Bitrate, Fehler |
 | `dedup_decisions` | playlist, kandidat (yt id, titel, dauer), match-video, score, begründung, entscheidung, overridden |
@@ -123,7 +123,8 @@ services/
   youtube/                   Data-API-Client (playlistItems, videos), Diff, Lösch-Erkennung
   webdav/                    PROPFIND/GET/PUT/MKCOL
   notify/                    SCN-Wrapper mit Dedupe und Fehler/Recovery-Logik
-  ordersync/                 Order-Datei lesen/schreiben, git commit/pull --rebase/push
+  ordersync/                 Order-Datei lesen/schreiben (Format + Padding des alten Viewers), Rang für die Sortierung,
+                             Anhängen nach Scans, Job `order.push` (git commit/pull --rebase/push, Repo bis M4 in den Einstellungen)
   thumbexport/               Thumbnails als Datei neben die Videos schreiben (lokal/WebDAV)
   legacy/                    Parser + Logik, die die cmd/scripts-Werkzeuge nutzen
 views/                       layout.templ, components/*.templ, pages/*.templ
