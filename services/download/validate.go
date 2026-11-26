@@ -237,7 +237,7 @@ func validateDedup(ctx context.Context, d *db.Database, c *models.PlaylistDownlo
 	if !c.DedupScope.Valid() {
 		return validationErr("Auto-Dedup: unbekannte Vergleichsmenge.")
 	}
-	if c.DedupThreshold < 0.5 || c.DedupThreshold > 1 {
+	if !(c.DedupThreshold >= 0.5 && c.DedupThreshold <= 1) {
 		return validationErr("Auto-Dedup: Schwelle zwischen 50 und 100 %.")
 	}
 	if c.DedupConnectionID == nil {

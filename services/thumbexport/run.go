@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"yotto/services/download"
 	"yotto/services/events"
 	"yotto/services/jobs"
+	"yotto/services/library"
 	"yotto/services/webdav"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
@@ -110,7 +112,7 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 			break
 		}
 		rel := exportRel(c.RelPath, m.Format)
-		res, err := s.exportOne(ctx, r, pc, lib.Path, tmp, c, rel, m.Format)
+		res, at, err := s.exportOne(ctx, r, pc, lib.Path, tmp, c, rel, m.Format)
 		switch {
 		case ctx.Err() != nil:
 		case errors.Is(err, errPlace):
@@ -122,12 +124,12 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 			}
 			r.Errorf("%s: %s", rel, jobs.ErrorText(err))
 		default:
-			if err := s.db.RecordThumbExport(ctx, c, m.TargetKey(), rel, res, s.now()); err != nil {
+			if err := s.db.RecordThumbExport(ctx, c, m.TargetKey(), at, res, s.now()); err != nil {
 				return err
 			}
 			if res == resultExists {
 				existed++
-				r.Warnf("%s ist schon vorhanden: nicht überschrieben", rel)
+				r.Warnf("%s ist schon vorhanden: nicht überschrieben", at)
 			} else {
 				exported++
 				r.Logf("Exportiert: %s", rel)
@@ -215,28 +217,35 @@ func exportRel(videoRel string, f models.ThumbExportFormat) string {
 // errPlace marks a failure of the target itself (not of one video): the run stops.
 var errPlace = errors.New("placing failed")
 
-// exportOne renders the thumbnail of c and places it at rel, unless a file of that name exists.
-func (s *Service) exportOne(ctx context.Context, r *jobs.Run, pc placer, root string, tmp string, c models.ThumbExportCandidate, rel string, f models.ThumbExportFormat) (string, error) {
-	there, err := pc.exists(ctx, rel)
-	if err != nil {
-		return "", errors.Join(errPlace, err)
+// exportOne renders the thumbnail of c and places it at rel, unless a thumbnail file of the video exists in any
+// format (the scanner would see two sidecars); it returns the result and the path of the file.
+func (s *Service) exportOne(ctx context.Context, r *jobs.Run, pc placer, root string, tmp string, c models.ThumbExportCandidate, rel string, f models.ThumbExportFormat) (string, string, error) {
+	if !fs.ValidPath(rel) {
+		return "", rel, exerr.New(yotto.ErrFilesystem, "path leaves the target folder").Str("path", rel).Build()
 	}
-	if there {
-		return resultExists, nil
+	base := strings.TrimSuffix(rel, path.Ext(rel))
+	for _, ext := range library.ThumbExts() {
+		there, err := pc.exists(ctx, base+"."+ext)
+		if err != nil {
+			return "", rel, errors.Join(errPlace, err)
+		}
+		if there {
+			return resultExists, base + "." + ext, nil
+		}
 	}
 	local := filepath.Join(tmp, string(c.VideoID)+"."+string(f))
 	defer func() { _ = os.Remove(local) }()
 	if err := s.render(ctx, r, root, tmp, c, local, f); err != nil {
-		return "", err
+		return "", rel, err
 	}
 	placed, err := pc.put(ctx, rel, local)
 	if err != nil {
-		return "", errors.Join(errPlace, err)
+		return "", rel, errors.Join(errPlace, err)
 	}
 	if !placed {
-		return resultExists, nil
+		return resultExists, rel, nil
 	}
-	return resultExported, nil
+	return resultExported, rel, nil
 }
 
 // render writes the frame the cache thumbnail was made of in up to MaxWidth; if the video cannot be read, the cached
@@ -326,7 +335,7 @@ func (s *Service) openTarget(ctx context.Context, r *jobs.Run, m models.Playlist
 		if err != nil {
 			return nil, nil, exerr.Wrap(err, "Zielordner nicht lesbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("dir", m.TargetPath).Build()
 		}
-		return &localPlacer{root: root}, func() { _ = root.Close() }, nil
+		return &localPlacer{root: root, logf: r.Logf, cleaned: map[string]bool{}}, func() { _ = root.Close() }, nil
 	}
 	c, err := s.conns.WebDAV(ctx, *m.ConnectionID, webdav.Options{Logf: r.Logf, Retry: s.conf.WebDAVRetry})
 	if err != nil {
@@ -337,9 +346,16 @@ func (s *Service) openTarget(ctx context.Context, r *jobs.Run, m models.Playlist
 
 type localPlacer struct {
 	root *os.Root
+	logf func(string, ...any)
+	// folders whose leftover part files were removed
+	cleaned map[string]bool
 }
 
 func (p *localPlacer) exists(_ context.Context, rel string) (bool, error) {
+	if dir := path.Dir(rel); !p.cleaned[dir] {
+		p.cleaned[dir] = true
+		p.removeParts(dir)
+	}
 	_, err := p.root.Lstat(rel)
 	switch {
 	case err == nil:
@@ -348,6 +364,25 @@ func (p *localPlacer) exists(_ context.Context, rel string) (bool, error) {
 		return false, nil
 	}
 	return false, exerr.Wrap(err, err.Error()).WithType(yotto.ErrFilesystem).Build()
+}
+
+// removeParts deletes part files of image exports a killed run left in dir.
+func (p *localPlacer) removeParts(dir string) {
+	d, err := p.root.Open(dir)
+	if err != nil {
+		return
+	}
+	names, _ := d.Readdirnames(-1)
+	_ = d.Close()
+	for _, n := range names {
+		img := strings.TrimSuffix(n, download.PartSuffix)
+		if !strings.HasPrefix(n, ".") || img == n || !slices.Contains(library.ThumbExts(), strings.TrimPrefix(path.Ext(img), ".")) {
+			continue
+		}
+		if err := p.root.Remove(path.Join(dir, n)); err == nil {
+			p.logf("Rest eines abgebrochenen Exports gelöscht: %s", path.Join(dir, n))
+		}
+	}
 }
 
 // put writes a hidden part file next to rel and links it into place (atomic, fails on an existing name); without

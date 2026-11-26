@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"yotto"
@@ -24,9 +25,18 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
 
-// apiFreshness: the API-sync state is used as the list of entries when its last successful sync is at most this old;
-// older, yt-dlp lists the playlist.
-const apiFreshness = 12 * time.Hour
+const (
+	// apiFreshness: when yt-dlp cannot list the playlist, an API-sync state at most this old is used instead.
+	apiFreshness = 12 * time.Hour
+	// listingTTL bounds how long a job's playlist listing is kept for its other tasks.
+	listingTTL = time.Hour
+)
+
+type listing struct {
+	at      time.Time
+	entries []Entry
+	err     error
+}
 
 type Service struct {
 	db       *db.Database
@@ -36,11 +46,14 @@ type Service struct {
 	notify   *notify.Service
 	download *download.Service
 	now      func() time.Time
+
+	mu       sync.Mutex
+	listings map[string]listing
 }
 
 // New installs the dedup step as the download module's before-download hook.
 func New(d *db.Database, ev *events.Service, j *jobs.Service, conns *connections.Service, nt *notify.Service, dl *download.Service) *Service {
-	s := &Service{db: d, events: ev, jobs: j, conns: conns, notify: nt, download: dl, now: time.Now}
+	s := &Service{db: d, events: ev, jobs: j, conns: conns, notify: nt, download: dl, now: time.Now, listings: map[string]listing{}}
 	dl.SetBeforeDownload(s.beforeDownload)
 	return s
 }
@@ -126,7 +139,8 @@ func (s *Service) beforeDownload(ctx context.Context, r *jobs.Run, tr *download.
 }
 
 // restoreOverridden takes overridden duplicates of this task out of the archive again ("trotzdem herunterladen");
-// they count as restored once the archive is written.
+// they count as restored once the archive is written. A real (not dry-run) duplicate decision is the only way dedup
+// adds an id, so it is removed even when archived_at was not recorded.
 func (s *Service) restoreOverridden(ctx context.Context, r *jobs.Run, tr *download.TaskRun, decisions []models.DedupDecision) {
 	var ids []models.DedupDecisionID
 	var nothing []models.DedupDecisionID
@@ -134,7 +148,7 @@ func (s *Service) restoreOverridden(ctx context.Context, r *jobs.Run, tr *downlo
 		if d.TaskID != tr.Task.ID || !d.Overridden || d.RestoredAt != nil {
 			continue
 		}
-		if d.ArchivedAt != nil && tr.Archive.Remove(download.YouTubeEntry(d.VideoID)) {
+		if d.Decision == models.DedupDuplicate && !d.DryRun && tr.Archive.Remove(download.YouTubeEntry(d.VideoID)) {
 			r.Logf("Freigegebenes Duplikat %s aus dem Archive genommen, es wird geladen", d.VideoID)
 			ids = append(ids, d.ID)
 			continue
@@ -184,41 +198,93 @@ func (s *Service) newEntries(ctx context.Context, r *jobs.Run, tr *download.Task
 	return res, source
 }
 
+// listEntries lists the playlist with yt-dlp, once per download job (all tasks share the listing); dates and missing
+// durations come from the API-sync state. Only when yt-dlp cannot list it, a fresh API-sync state stands in.
 func (s *Service) listEntries(ctx context.Context, r *jobs.Run, tr *download.TaskRun) ([]Entry, string, error) {
+	key := string(r.ID()) + "|" + string(tr.Playlist.ID)
+	s.mu.Lock()
+	for k, l := range s.listings {
+		if s.now().Sub(l.at) > listingTTL {
+			delete(s.listings, k)
+		}
+	}
+	l, ok := s.listings[key]
+	s.mu.Unlock()
+	if !ok {
+		l = listing{at: s.now()}
+		l.entries, l.err = s.listFlat(ctx, r, tr)
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		if r.ID() != "" {
+			s.mu.Lock()
+			s.listings[key] = l
+			s.mu.Unlock()
+		}
+	}
+	if l.err == nil {
+		return l.entries, models.DedupSourceYtdlp, nil
+	}
 	api, err := s.db.GetPlaylistAPISync(ctx, tr.Playlist.ID)
 	if err != nil {
 		return nil, "", err
 	}
-	if api != nil && api.Enabled && api.LastSuccessAt != nil && s.now().Sub(*api.LastSuccessAt) <= apiFreshness {
-		items, err := s.db.ListYTItems(ctx, tr.Playlist.ID)
-		if err != nil {
-			return nil, "", err
-		}
-		var res []Entry
-		for _, it := range items {
-			if it.RemovedAt != nil || it.UnavailableSince != nil {
-				continue
-			}
-			e := Entry{ID: it.VideoID, Title: it.Title, Uploader: it.ChannelTitle, Source: models.DedupSourceAPI}
-			if it.DurationMS != nil {
-				e.Duration = float64(*it.DurationMS) / 1000
-			}
-			if it.PublishedAt != nil {
-				e.UploadDate = it.PublishedAt.Format("20060102")
-			}
-			res = append(res, e)
-		}
-		return res, models.DedupSourceAPI, nil
+	if api == nil || !api.Enabled || api.LastSuccessAt == nil || s.now().Sub(*api.LastSuccessAt) > apiFreshness {
+		return nil, "", l.err
 	}
-	flat, err := s.download.FlatPlaylist(ctx, r, tr.Dir, tr.Playlist)
+	r.Warnf("Playlist per yt-dlp nicht lesbar (%s), Einträge aus dem API-Sync vom %s; später hinzugefügte werden nicht geprüft",
+		jobs.ErrorText(l.err), api.LastSuccessAt.Local().Format("02.01.2006 15:04"))
+	items, err := s.db.ListYTItems(ctx, tr.Playlist.ID)
 	if err != nil {
 		return nil, "", err
 	}
+	var res []Entry
+	for _, it := range items {
+		if it.RemovedAt != nil || it.UnavailableSince != nil {
+			continue
+		}
+		e := Entry{ID: it.VideoID, Title: it.Title, Uploader: it.ChannelTitle, Source: models.DedupSourceAPI}
+		enrich(&e, it)
+		res = append(res, e)
+	}
+	return res, models.DedupSourceAPI, nil
+}
+
+func (s *Service) listFlat(ctx context.Context, r *jobs.Run, tr *download.TaskRun) ([]Entry, error) {
+	flat, err := s.download.FlatPlaylist(ctx, r, tr.Dir, tr.Playlist)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.db.ListYTItems(ctx, tr.Playlist.ID)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]models.YTItem, len(items))
+	for _, it := range items {
+		known[it.VideoID] = it
+	}
 	res := make([]Entry, 0, len(flat))
 	for _, f := range flat {
-		res = append(res, Entry{ID: f.ID, Title: f.Title, Uploader: f.Author(), Duration: f.Duration, Source: models.DedupSourceYtdlp})
+		e := Entry{ID: f.ID, Title: f.Title, Uploader: f.Author(), Duration: f.Duration, Source: models.DedupSourceYtdlp}
+		if it, ok := known[f.ID]; ok {
+			enrich(&e, it)
+		}
+		res = append(res, e)
 	}
-	return res, models.DedupSourceYtdlp, nil
+	return res, nil
+}
+
+// enrich fills what a listing lacks from the API-sync state.
+func enrich(e *Entry, it models.YTItem) {
+	if e.Duration <= 0 && it.DurationMS != nil {
+		e.Duration = float64(*it.DurationMS) / 1000
+	}
+	if e.Uploader == "" {
+		e.Uploader = it.ChannelTitle
+	}
+	if e.UploadDate == "" && it.PublishedAt != nil {
+		e.UploadDate = it.PublishedAt.Format("20060102")
+	}
 }
 
 func sourceLabel(source string) string {
@@ -325,7 +391,7 @@ func (s *Service) decide(ctx context.Context, ev *evaluator, tr *download.TaskRu
 	}
 	setMatch(&d, cands[0])
 
-	if prev := reusable(decisions, e.ID); prev != nil {
+	if prev := reusable(decisions, e.ID, cands); prev != nil {
 		st.reused++
 		d.LLMDuplicate, d.LLMConfidence, d.LLMReason, d.LLMModel = prev.LLMDuplicate, prev.LLMConfidence, prev.LLMReason, prev.LLMModel
 		d.MatchVideoID, d.MatchYoutubeID, d.MatchTitle, d.MatchUploader = prev.MatchVideoID, prev.MatchYoutubeID, prev.MatchTitle, prev.MatchUploader
@@ -353,14 +419,39 @@ func (s *Service) decide(ctx context.Context, ev *evaluator, tr *download.TaskRu
 	return d
 }
 
-// reusable is an earlier decision on the same video in the playlist with an LLM answer.
-func reusable(decisions []models.DedupDecision, videoID string) *models.DedupDecision {
+// reusable is an earlier decision on the same video in the playlist with an LLM answer about the same candidates;
+// with other candidates (a match deleted, another scope or archive) the LLM is asked again.
+func reusable(decisions []models.DedupDecision, videoID string, cands []Candidate) *models.DedupDecision {
+	want := make([]string, 0, len(cands))
+	for _, c := range cands {
+		want = append(want, refKey(string(c.Ref.VideoID), c.Ref.YoutubeID))
+	}
+	slices.Sort(want)
 	for i, d := range decisions {
-		if d.VideoID == videoID && d.LLMDuplicate != nil && d.LLMConfidence != nil {
+		if d.VideoID != videoID || d.LLMDuplicate == nil || d.LLMConfidence == nil {
+			continue
+		}
+		var infos []models.DedupCandidateInfo
+		if err := json.Unmarshal([]byte(d.Candidates), &infos); err != nil {
+			continue
+		}
+		got := make([]string, 0, len(infos))
+		for _, c := range infos {
+			got = append(got, refKey(c.VideoID, c.YoutubeID))
+		}
+		slices.Sort(got)
+		if slices.Equal(got, want) {
 			return &decisions[i]
 		}
 	}
 	return nil
+}
+
+func refKey(videoID, youtubeID string) string {
+	if videoID != "" {
+		return "v:" + videoID
+	}
+	return "y:" + youtubeID
 }
 
 func outcome(duplicate bool, confidence float64, threshold float64) models.DedupOutcome {

@@ -40,6 +40,8 @@ type Scenario struct {
 	// Fail ends the run before the first video: "cookies" (expired cookies, then the bot check), "bot", "network",
 	// "ratelimit" or "playlist".
 	Fail string `json:"fail"`
+	// FailListing is like Fail, for playlist listings (--flat-playlist) only.
+	FailListing string `json:"failListing"`
 	// HangAt stops the download of this video at 50 % until the process is killed.
 	HangAt string `json:"hangAt"`
 	// HangFile is created once the fake hangs.
@@ -204,7 +206,11 @@ func (f *fake) run() int {
 	}
 	f.say("[youtube:tab] Extracting URL: %s", f.o.url)
 	f.say("[youtube:tab] %s: Downloading webpage", list)
-	switch f.sc.Fail {
+	fail := f.sc.Fail
+	if f.o.flat && f.sc.FailListing != "" {
+		fail = f.sc.FailListing
+	}
+	switch fail {
 	case "cookies":
 		_, _ = fmt.Fprintln(f.errw, "WARNING: [youtube] The provided YouTube account cookies are no longer valid. They have likely been rotated in the browser as a security measure. For tips on how to effectively export YouTube cookies, refer to  https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies .")
 		f.fail("[youtube:tab] %s: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies. Also see  https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies  for tips on effectively exporting YouTube cookies", list)

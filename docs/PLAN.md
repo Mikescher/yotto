@@ -234,8 +234,9 @@ Problem: Ein Video wird aus der Playlist entfernt und später (meist als Re-Uplo
 kuratierte Fassung (`Anime/` mit eigenen `.info.toml`-IDs) existiert schon. Dieselbe YouTube-ID verhindert bereits das
 yt-dlp-Archive; Dedup betrifft also nur **andere IDs mit gleichem Inhalt**.
 
-1. Vor dem Download die neuen Einträge (minus Archive, minus freigegebene IDs) aus `yt_items` (API-Sync aktiv, letzter Erfolg
-   ≤ 12 h) bzw. per yt-dlp `--flat-playlist -J` (gleicher Aufrufweg wie der Download) ermitteln. Einhängestelle:
+1. Vor dem Download die neuen Einträge (minus Archive, minus freigegebene IDs) per yt-dlp `--flat-playlist -J` (gleicher
+   Aufrufweg wie der Download, einmal je Job) ermitteln, Datum aus `yt_items`; nur wenn das scheitert, aus `yt_items`
+   (API-Sync aktiv, letzter Erfolg ≤ 12 h). Einhängestelle:
    `download.Service.SetBeforeDownload` (je Task, nach dem Holen des Archives, vor yt-dlp; `TaskRun.Archive.Add/Remove`,
    `TaskRun.AfterArchiveWrite`). Vergleichsmenge je Playlist: Bibliothek der Playlist / + Bibliotheken im Download-Ziel und
    Videos im Archive des Tasks (Metadaten aus `yt_items`) / alle Bibliotheken + Archive.
@@ -244,8 +245,9 @@ yt-dlp-Archive; Dedup betrifft also nur **andere IDs mit gleichem Inhalt**.
    gleicher Uploader senkt die Hürde; widersprüchliche Folgen-/Teil-/OP-/ED-Nummern und OP vs. ED schließen aus. Höchstens 3
    Kandidaten. Kein Kandidat → normal herunterladen (der Normalfall kostet nichts).
 3. **LLM-Bewertung** (LLM-Verbindung) nur für Kandidaten, eine Anfrage je Eintrag: Titel, Uploader, Dauer, Beschreibung-Anfang,
-   Upload-Datum beider Seiten → `{duplicate, match, confidence, reason}`; Prompt und Antwort im Job-Log. Eine frühere Antwort zum
-   selben Video der Playlist wird wiederverwendet (z. B. für den Audio-Task). LLM-Fehler → normal laden (fail-open) + Warnung.
+   Upload-Datum beider Seiten (fremde Texte JSON-quotiert) → `{duplicate, match, confidence, reason}`; Prompt und Antwort im
+   Job-Log. Eine frühere Antwort zum selben Video der Playlist mit denselben Kandidaten wird wiederverwendet (z. B. für den
+   Audio-Task). LLM-Fehler oder ungültige Antwort (Feld fehlt, Duplikat ohne gültigen `match`) → normal laden (fail-open) + Warnung.
 4. Duplikat mit Konfidenz ≥ Schwelle → ID ins Archive eintragen (wird nie geladen), nach dem Rückschreiben Event "Duplikat
    übersprungen" + SCN, Eintrag in `dedup_decisions`. Seite „Auto-Dedup“ je Playlist zeigt Kandidat und Match nebeneinander;
    "trotzdem herunterladen" markiert alle Entscheidungen zum Video als freigegeben und reiht einen Lauf ein, der die ID über den
@@ -259,7 +261,8 @@ Vorteil gegenüber "laden, dann verwerfen": keine Bandbreite für Duplikate, Ent
 Ersetzt "Persist Missing Thumbnails": Für Videos ohne Thumbnail-Datei, deren aktuelles yotto-Thumbnail aus einem Frame
 stammt, wird dieser Frame (gleiche Position, höchstens 1280 px breit) als `<basename>.png` (bzw. `.jpg`) ins konfigurierte
 Ziel geschrieben (lokaler Ordner oder WebDAV, typischerweise der Bibliotheksordner bzw. sein Nextcloud-Pendant), unter dem
-relativen Pfad des Videos in der Bibliothek, nie überschreibend (Part-Datei + Hardlink bzw. MOVE ohne Overwrite).
+relativen Pfad des Videos in der Bibliothek, nie überschreibend (Part-Datei + Hardlink bzw. MOVE ohne Overwrite; ein
+Thumbnail in einem anderen Sidecar-Format gilt als vorhanden).
 Modus **automatisch** (nach jedem Medien-Job, der Thumbnails erzeugt hat) oder **manuell** (Button "Jetzt exportieren"
 mit Anzahl ausstehender Videos). Job `thumbexport.playlist` (eigener Pool), danach ein Scan der Bibliothek: Der Scanner
 findet die Datei als normales Sidecar, die Thumbnails werden daraus neu erzeugt und das Video ist kein Kandidat mehr.

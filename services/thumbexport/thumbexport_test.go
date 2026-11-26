@@ -293,6 +293,42 @@ func TestNeverOverwriteLocal(t *testing.T) {
 	}
 }
 
+// A thumbnail in another format counts as present (the scanner would see two sidecars), and part files a killed run
+// left behind are removed.
+func TestOtherFormatExistsAndLeftoversRemoved(t *testing.T) {
+	f := newFixture(t)
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(target, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"a.webp": "keep", "sub/.b.png.yotto-part": "half", "sub/.notes.txt.yotto-part": "other"} {
+		if err := os.WriteFile(filepath.Join(target, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.configure(models.PlaylistThumbExport{Enabled: true, TargetPath: target})
+	f.scanAndThumbs()
+	j := f.export()
+	if j.State != models.JobStateOK {
+		t.Fatalf("export job %s: %v", j.State, j.Error)
+	}
+	if _, err := os.Stat(filepath.Join(target, "a.png")); err == nil {
+		t.Fatal("a.png written next to a.webp")
+	}
+	if _, err := os.Stat(filepath.Join(target, "sub", "b.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "sub", ".b.png.yotto-part")); err == nil {
+		t.Fatal("leftover part file kept")
+	}
+	if _, err := os.Stat(filepath.Join(target, "sub", ".notes.txt.yotto-part")); err != nil {
+		t.Fatal("foreign part file removed")
+	}
+	if j.Result == nil || *j.Result != "1 von 2 exportiert, 1 schon vorhanden" {
+		t.Errorf("result %v", j.Result)
+	}
+}
+
 func TestWebDAVExport(t *testing.T) {
 	f := newFixture(t)
 	dav := downloadtest.NewDAV(t)

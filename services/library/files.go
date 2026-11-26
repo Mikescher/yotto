@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,11 @@ var videoExts = map[string]bool{
 
 // order matters: the first existing one is the thumbnail
 var thumbExts = []string{"jpg", "jpeg", "webp", "png"}
+
+// ThumbExts are the extensions of thumbnail sidecars (<basename>.<ext>), the preferred one first.
+func ThumbExts() []string {
+	return slices.Clone(thumbExts)
+}
 
 // yt-dlp leftovers: format streams before merging (x.f616.mp4, x.f251-drc.webm) and temp files (x.temp.mkv, x.part.mp4)
 var rexPartial = regexp.MustCompile(`(?i)\.(f\d+(-[a-z0-9]+)?|temp|part)\.[a-z0-9]+$`)
