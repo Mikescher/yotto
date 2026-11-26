@@ -50,6 +50,8 @@ func newGitRepo(cmd commander, root string, cfg RepoConfig) (*gitRepo, error) {
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
+		// with a broken .git, git would otherwise walk up and act on an enclosing repository (dev data dirs live in one)
+		"GIT_CEILING_DIRECTORIES=" + root,
 		"GIT_AUTHOR_NAME=yotto", "GIT_AUTHOR_EMAIL=yotto@localhost",
 		"GIT_COMMITTER_NAME=yotto", "GIT_COMMITTER_EMAIL=yotto@localhost",
 	}
@@ -103,9 +105,55 @@ func (g *gitRepo) git(ctx context.Context, args ...string) (string, error) {
 }
 
 // prepare brings the working copy to the state of the remote branch: clone if missing, fetch, hard reset.
-// Local leftovers of a failed run are dropped; the files are regenerated from the database anyway.
+// Local leftovers of a failed run are dropped; the files are regenerated from the database anyway. A working copy
+// that cannot be brought back (killed clone, corrupt .git) is deleted and cloned again.
 // It reports whether the remote branch exists (an empty repository has none yet).
 func (g *gitRepo) prepare(ctx context.Context) (bool, error) {
+	_, statErr := os.Stat(filepath.Join(g.dir, ".git"))
+	hasRemote, err := g.sync(ctx)
+	if err == nil || statErr != nil || ctx.Err() != nil {
+		return hasRemote, err
+	}
+	g.cmd.Warnf("Arbeitskopie unbrauchbar (%s), sie wird neu geklont", err.Error())
+	if err := os.RemoveAll(g.dir); err != nil {
+		return false, exerr.Wrap(err, "failed to remove working copy").WithType(yotto.ErrFilesystem).Build()
+	}
+	return g.sync(ctx)
+}
+
+// dropStaleState removes what a killed git process leaves behind. Only yotto uses this working copy and Service.gitMu
+// serialises it, so no lock can belong to a live process.
+func (g *gitRepo) dropStaleState(ctx context.Context) error {
+	gd := filepath.Join(g.dir, ".git")
+	err := filepath.WalkDir(gd, func(p string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() && p != gd && (e.Name() == "objects" || e.Name() == "logs") {
+			return filepath.SkipDir
+		}
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".lock") {
+			g.cmd.Warnf("Verwaiste Sperrdatei entfernt: %s", strings.TrimPrefix(p, g.dir+string(filepath.Separator)))
+			return os.Remove(p)
+		}
+		return nil
+	})
+	if err != nil {
+		return exerr.Wrap(err, "failed to remove stale git locks").WithType(yotto.ErrFilesystem).Build()
+	}
+	for _, d := range []string{"rebase-merge", "rebase-apply"} {
+		if st, _ := os.Stat(filepath.Join(gd, d)); st != nil {
+			if _, err := g.git(ctx, "rebase", "--abort"); err != nil {
+				if err := os.RemoveAll(filepath.Join(gd, d)); err != nil {
+					return exerr.Wrap(err, "failed to remove rebase state").WithType(yotto.ErrFilesystem).Build()
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (g *gitRepo) sync(ctx context.Context) (bool, error) {
 	if _, err := os.Stat(filepath.Join(g.dir, ".git")); err != nil {
 		if err := os.RemoveAll(g.dir); err != nil {
 			return false, exerr.Wrap(err, "failed to clean working copy").WithType(yotto.ErrFilesystem).Build()
@@ -115,14 +163,14 @@ func (g *gitRepo) prepare(ctx context.Context) (bool, error) {
 			return false, err
 		}
 	}
+	if err := g.dropStaleState(ctx); err != nil {
+		return false, err
+	}
 	if _, err := g.git(ctx, "remote", "set-url", "origin", g.cfg.Remote); err != nil {
 		return false, err
 	}
 	if _, err := g.git(ctx, "fetch", "--prune", "origin"); err != nil {
 		return false, err
-	}
-	if st, _ := os.Stat(filepath.Join(g.dir, ".git", "rebase-merge")); st != nil {
-		_, _ = g.git(ctx, "rebase", "--abort")
 	}
 
 	remoteRef := "refs/remotes/origin/" + g.cfg.Branch

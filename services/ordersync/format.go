@@ -42,6 +42,40 @@ func isTrivia(s string) bool {
 	return t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//")
 }
 
+// Format is the byte-level shape of an imported file that the lines do not carry. The zero value is what the old
+// viewer wrote (File.WriteAllLines on Linux): no BOM, "\n" after every line.
+type Format struct {
+	BOM bool
+	// EOL is the first line terminator of the file ("\r\n" or "\r"); "" means "\n".
+	EOL        string
+	NoFinalEOL bool
+}
+
+func (f Format) eol() string {
+	if f.EOL == "" {
+		return "\n"
+	}
+	return f.EOL
+}
+
+// DetectFormat records BOM, line terminator and final terminator of a file, so an unchanged order is exported as the
+// same bytes. Mixed terminators are written with the first one.
+func DetectFormat(text string) Format {
+	var f Format
+	if strings.HasPrefix(text, "\ufeff") {
+		f.BOM = true
+		text = text[len("\ufeff"):]
+	}
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 && text[i] == '\r' {
+		f.EOL = "\r"
+		if i+1 < len(text) && text[i+1] == '\n' {
+			f.EOL = "\r\n"
+		}
+	}
+	f.NoFinalEOL = text != "" && !strings.HasSuffix(text, "\n") && !strings.HasSuffix(text, "\r")
+	return f
+}
+
 // SplitLines splits like .NET File.ReadLines: \n, \r\n and \r end a line, a final terminator adds no empty line,
 // a leading UTF-8 BOM is dropped.
 func SplitLines(text string) []string {
@@ -97,9 +131,9 @@ func Parse(text string) []Line {
 }
 
 // Render writes the file like OrderingList.UpdateFile. As long as every entry still has its imported text the file is
-// returned unchanged (the old viewer only rewrote it after appending); otherwise all entries are re-padded into
-// columns and unparsable lines get the "#(ERR) " prefix. Every line ends with "\n".
-func Render(lines []Line) string {
+// returned unchanged in the imported format f (the old viewer only rewrote it after appending); otherwise all entries
+// are re-padded into columns, unparsable lines get the "#(ERR) " prefix and the file gets the legacy writer's format.
+func Render(lines []Line, f Format) string {
 	rewrite := false
 	for _, l := range lines {
 		if l.Kind == models.OrderLineEntry && l.Raw == nil {
@@ -110,9 +144,14 @@ func Render(lines []Line) string {
 
 	var b strings.Builder
 	if !rewrite {
-		for _, l := range lines {
+		if f.BOM {
+			b.WriteString("\ufeff")
+		}
+		for i, l := range lines {
 			b.WriteString(deref(l.Raw))
-			b.WriteByte('\n')
+			if i < len(lines)-1 || !f.NoFinalEOL {
+				b.WriteString(f.eol())
+			}
 		}
 		return b.String()
 	}

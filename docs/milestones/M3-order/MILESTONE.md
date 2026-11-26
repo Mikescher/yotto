@@ -10,13 +10,14 @@ Sobald der API-Sync (M5) läuft, ist die YouTube-Playlist-Position die Quelle de
 
 ## Aufgaben
 
-- [x] Migration: `playlist_order`, `order_entries` (`0007_order.sql`)
+- [x] Migration: `playlist_order`, `order_entries` (`0007_order.sql`; Dateiform BOM/Zeilenumbruch `0008_order_source_format.sql`)
 - [x] Parser für das Order-Format (Regex aus der Referenz; `youtube <id>`, `filename <x>`, `filepath <sha>`,
       `[datum]`, `// kommentar`, `#`-Kommentare, `#(ERR)`-Zeilen erhalten) – `services/ordersync/format.go`
 - [x] `cmd/scripts/import-order <ordner> --runconf …`: Dateien den Playlists zuordnen (über `ext_order` aus der runconf)
 - [x] Sortierung "Playlist-Reihenfolge ↑/↓" in der Bibliothek (Mehrfachtreffer: letzte Zeile gewinnt)
 - [x] Bis M5: neue Videos ans Ende hängen (`<extractor> <id> [yyyy-MM-dd HH:mm] // (auto-add) <titel> (<datei>)`)
-- [x] Writer: erzeugt dieselbe Datei wie der alte Viewer (Spalten-Padding) → erster Export ist ein leerer Diff
+- [x] Writer: erzeugt dieselbe Datei wie der alte Viewer (Spalten-Padding, UTF-16-Längen) → erster Export ist ein leerer Diff,
+      auch bei BOM, CRLF oder fehlendem Umbruch am Ende
 - [x] Order-Modul je Playlist (Dateiname im Repo) + zentrale Repo-Einstellung (Remote, Branch, SSH-Key)
 - [x] Job `order.push`: Arbeitskopie in `/app/git/order`, schreiben, commit (`yotto: <playlist> (+N/-M)`),
       `pull --rebase`, `push`; nur bei Änderungen; Dry-Run beachten; Event "Order committed"

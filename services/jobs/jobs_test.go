@@ -576,3 +576,23 @@ func TestLogLimitKeepsFinalStatus(t *testing.T) {
 		t.Fatalf("log:\n%s", s)
 	}
 }
+
+// Cancel must succeed in the window where the DB already says "running" but the job has not started yet.
+func TestCancelRightAfterClaim(t *testing.T) {
+	h := newHarness(t, "", 1)
+	h.start()
+	ctx := context.Background()
+	for i := range 100 {
+		j := h.enqueue("j"+strconv.Itoa(i), "", models.JobTriggerManual)
+		deadline := time.Now().Add(5 * time.Second)
+		for h.job(j.ID).State == models.JobStateQueued {
+			if time.Now().After(deadline) {
+				t.Fatal("job did not start")
+			}
+		}
+		if ok, err := h.svc.Cancel(ctx, j.ID); err != nil || !ok {
+			t.Fatalf("iteration %d: cancel after claim: %v %v", i, ok, err)
+		}
+		h.waitState(j.ID, models.JobStateCancelled)
+	}
+}

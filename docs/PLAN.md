@@ -65,7 +65,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `connections` | type, name, config (JSON), last_test_result |
 | `ytdlp_presets` | name, args (Text), description |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error) |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol) |
 | `download_tasks` | playlist, preset, output_template, target_connection, target_path, archive_path, last_success |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position, title, channel, duration, published_at, first_seen, last_seen, removed_at, unavailable_since |

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -34,6 +35,7 @@ func ValidateBranch(b string) error {
 }
 
 // ValidateRemote accepts ssh://, https://, file:// URLs, scp-like user@host:path and absolute local paths.
+// Credentials in the URL are rejected: the remote shows up in job logs and events.
 func ValidateRemote(r string) error {
 	ok := r != "" && !strings.HasPrefix(r, "-") && !strings.ContainsAny(r, " \t\r\n") &&
 		(strings.HasPrefix(r, "ssh://") || strings.HasPrefix(r, "https://") || strings.HasPrefix(r, "http://") ||
@@ -41,7 +43,23 @@ func ValidateRemote(r string) error {
 	if !ok {
 		return exerr.New(yotto.ErrValidation, "Remote: ssh://…, git@host:pfad, https://… oder absoluter Pfad").Str("remote", r).Build()
 	}
+	if remoteHasCredentials(r) {
+		return exerr.New(yotto.ErrValidation, "Remote: keine Zugangsdaten in der URL (SSH-Key verwenden)").Build()
+	}
 	return nil
+}
+
+// remoteHasCredentials: a password, or for http(s) any user info (tokens are passed as user name).
+func remoteHasCredentials(r string) bool {
+	if !strings.Contains(r, "://") {
+		return false
+	}
+	u, err := url.Parse(r)
+	if err != nil || u.User == nil {
+		return err != nil
+	}
+	_, hasPw := u.User.Password()
+	return hasPw || u.Scheme == "http" || u.Scheme == "https"
 }
 
 // RegisterSettings adds remote and branch of the order repository to the settings page.
@@ -52,6 +70,9 @@ func (s *Service) RegisterSettings(reg *settings.Service, section string) {
 		Validate: func(v string) error {
 			if v == "" {
 				return nil
+			}
+			if remoteHasCredentials(v) {
+				return errors.New("keine Zugangsdaten in der URL, für SSH den Key unten verwenden")
 			}
 			if err := ValidateRemote(v); err != nil {
 				return errors.New("ssh://…, git@host:pfad, https://… oder absoluter Pfad erwartet")

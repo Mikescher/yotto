@@ -15,6 +15,10 @@ type PlaylistOrder struct {
 	LastCommit   *string    `db:"last_commit"`
 	LastError    *string    `db:"last_error"`
 	UpdatedAt    time.Time  `db:"updated_at"`
+	// byte-level shape of the imported file (ordersync.Format)
+	SrcBOM      bool   `db:"src_bom"`
+	SrcEOL      string `db:"src_eol"`
+	SrcFinalEOL bool   `db:"src_final_eol"`
 }
 
 func (o PlaylistOrder) Pending() bool {

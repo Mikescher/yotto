@@ -508,11 +508,18 @@ func (s *Service) dispatchPool(ctx context.Context, name string) {
 			continue
 		}
 		te := s.types[j.Type]
-		// reserve the slot before the DB round trip, so a concurrent dispatch cannot overfill the pool
+		// Reserve the slot before the DB round trip, so a concurrent dispatch cannot overfill the pool. The job is
+		// registered as running before the claim: once the DB says "running", Cancel must find it here.
 		p.running++
 		if j.Key != nil {
 			s.runningKeys[*j.Key]++
 		}
+		jctx, cancel := context.WithCancel(s.root)
+		rj := &runningJob{job: j, cancel: cancel}
+		if s.stopped {
+			rj.reason = reasonShutdown
+		}
+		s.running[j.ID] = rj
 		s.mu.Unlock()
 
 		now := s.now()
@@ -521,13 +528,17 @@ func (s *Service) dispatchPool(ctx context.Context, name string) {
 			if err != nil && ctx.Err() == nil {
 				log.Error().Err(err).Str("job", string(j.ID)).Msg("Failed to claim job")
 			}
+			s.mu.Lock()
+			delete(s.running, j.ID)
+			s.mu.Unlock()
+			cancel()
 			s.release(p, j)
 			continue
 		}
-		j.State = models.JobStateRunning
-		j.StartedAt = &now
-		j.Progress, j.ProgressText = nil, nil
-		s.startJob(j, te, p)
+		rj.job.State = models.JobStateRunning
+		rj.job.StartedAt = &now
+		rj.job.Progress, rj.job.ProgressText = nil, nil
+		s.startJob(jctx, rj, te, p)
 	}
 }
 
@@ -543,21 +554,12 @@ func (s *Service) release(p *pool, j models.Job) {
 	}
 }
 
-func (s *Service) startJob(j models.Job, te *typeEntry, p *pool) {
-	jctx, cancel := context.WithCancel(s.root)
-	rj := &runningJob{job: j, cancel: cancel}
-
-	s.mu.Lock()
-	if s.stopped {
-		rj.reason = reasonShutdown
-	}
-	s.running[j.ID] = rj
-	s.mu.Unlock()
-
+func (s *Service) startJob(jctx context.Context, rj *runningJob, te *typeEntry, p *pool) {
+	j := rj.job
 	s.jobs.Add(1)
 	go func() {
 		defer s.jobs.Done()
-		defer cancel()
+		defer rj.cancel()
 		s.execute(jctx, rj, te)
 
 		s.mu.Lock()
@@ -593,9 +595,13 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 
 	var runErr error
 	p, err := te.decode(j.Params)
-	if err != nil {
+	switch {
+	case err != nil:
 		runErr = err
-	} else {
+	case ctx.Err() != nil:
+		// cancelled between registration and claim
+		runErr = ctx.Err()
+	default:
 		runErr = safeRun(func() error { return te.run(ctx, r, p) })
 	}
 	stopTicker()
@@ -706,28 +712,36 @@ func (s *Service) writeFailureEvent(ctx context.Context, j models.Job, te *typeE
 
 // Cancel cancels a queued or running job; false if it already finished.
 func (s *Service) Cancel(ctx context.Context, id models.JobID) (bool, error) {
-	s.mu.Lock()
-	if rj, ok := s.running[id]; ok {
-		if rj.reason == "" {
-			rj.reason = reasonCancelled
-		}
-		rj.cancel()
-		s.mu.Unlock()
+	if s.cancelRunning(id) {
 		return true, nil
 	}
-	s.mu.Unlock()
-
 	ok, err := s.db.CancelQueuedJob(ctx, id, reasonCancelled, s.now())
 	if err != nil {
 		return false, err
 	}
-	if ok {
-		if j, err := s.db.GetJob(ctx, id); err == nil && j != nil {
-			s.publishJob(*j)
-		}
-		s.touchSummary()
+	if !ok {
+		// the dispatcher may have claimed it in the meantime
+		return s.cancelRunning(id), nil
 	}
-	return ok, nil
+	if j, err := s.db.GetJob(ctx, id); err == nil && j != nil {
+		s.publishJob(*j)
+	}
+	s.touchSummary()
+	return true, nil
+}
+
+func (s *Service) cancelRunning(id models.JobID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rj, ok := s.running[id]
+	if !ok {
+		return false
+	}
+	if rj.reason == "" {
+		rj.reason = reasonCancelled
+	}
+	rj.cancel()
+	return true
 }
 
 // Retry queues a new job with the type and params of a finished one.

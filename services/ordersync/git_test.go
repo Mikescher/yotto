@@ -349,3 +349,105 @@ func TestPushWithoutRemote(t *testing.T) {
 		t.Fatal("missing remote must fail")
 	}
 }
+
+// Leftovers of a killed run (lock files, half rebase) must not block the next push.
+func TestPushRecoversStaleState(t *testing.T) {
+	ctx := context.Background()
+	f := newPushFixture(t)
+	cmd := &testCommander{t: t}
+	if _, err := f.svc.push(ctx, cmd, f.cfg(), f.targets(t), false); err != nil {
+		t.Fatal(err)
+	}
+	gd := filepath.Join(f.svc.gitDir, "order", ".git")
+	for _, p := range []string{"index.lock", "HEAD.lock", "refs/heads/master.lock", "rebase-merge/head-name"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(gd, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(gd, p), []byte("junk\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.addNew(t, "zzzNEWzzz05", "After crash")
+	res, err := f.svc.push(ctx, cmd, f.cfg(), f.targets(t), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := changedFiles(res)["Favorites.txt"]; r.Added != 1 || len(r.Commit) != 40 {
+		t.Fatalf("result: %+v", res)
+	}
+	for _, p := range []string{"index.lock", "HEAD.lock", "refs/heads/master.lock", "rebase-merge"} {
+		if _, err := os.Stat(filepath.Join(gd, p)); err == nil {
+			t.Errorf("%s must be removed", p)
+		}
+	}
+}
+
+// The data directory may live inside another repository (dev): a broken working copy must never make git act on it.
+func TestPushReclonesBrokenWorkingCopy(t *testing.T) {
+	ctx := context.Background()
+	f := newPushFixture(t)
+	outer := filepath.Dir(f.svc.gitDir)
+	gitT(t, outer, "init", "--initial-branch=main", ".")
+	gitT(t, outer, "remote", "add", "origin", "/nonexistent/outer.git")
+	cmd := &testCommander{t: t}
+	if _, err := f.svc.push(ctx, cmd, f.cfg(), f.targets(t), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.svc.gitDir, "order", ".git", "HEAD"), []byte("garbage"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.addNew(t, "zzzNEWzzz06", "After corruption")
+	if _, err := f.svc.push(ctx, cmd, f.cfg(), f.targets(t), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(cmd.warns) != 1 || !strings.Contains(cmd.warns[0], "neu geklont") {
+		t.Fatalf("warnings: %v", cmd.warns)
+	}
+	if log := remoteLog(t, f.remote); log[0] != "yotto: Favorites (+1/-0)" {
+		t.Fatalf("remote log: %v", log)
+	}
+	if u := gitT(t, outer, "remote", "get-url", "origin"); u != "/nonexistent/outer.git" {
+		t.Fatalf("enclosing repository was modified: origin %q", u)
+	}
+}
+
+// The key file is private even if it existed with other permissions, and GIT_SSH_COMMAND survives odd paths.
+func TestSSHKeyFile(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "da'ta dir", "git")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keyFile := filepath.Join(root, "order_ed25519")
+	if err := os.WriteFile(keyFile, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g, err := newGitRepo(nopCommander{}, root, RepoConfig{Remote: "git@example.com:x.git", Branch: "master", SSHKey: "  KEY  \n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(keyFile)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("key file mode: %v %v", st.Mode(), err)
+	}
+	if bin, _ := os.ReadFile(keyFile); string(bin) != "KEY\n" {
+		t.Fatalf("key file: %q", bin)
+	}
+	sshCmd := ""
+	for _, e := range g.env {
+		if v, ok := strings.CutPrefix(e, "GIT_SSH_COMMAND="); ok {
+			sshCmd = v
+		}
+	}
+	args, ok := strings.CutPrefix(sshCmd, "ssh ")
+	if !ok || strings.Contains(sshCmd, "KEY") {
+		t.Fatalf("GIT_SSH_COMMAND: %q", sshCmd)
+	}
+	out, err := exec.Command("sh", "-c", `printf '%s\n' `+args).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(words) < 2 || words[0] != "-i" || words[1] != keyFile {
+		t.Fatalf("shell words: %q", words)
+	}
+}

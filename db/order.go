@@ -66,11 +66,15 @@ func (d *Database) CountOrderEntries(ctx context.Context) (map[models.PlaylistID
 	return res, nil
 }
 
-// ReplaceOrderEntries swaps all lines of a playlist and stores the module config (import).
+// ReplaceOrderEntries swaps all lines of a playlist and stores the module config and the file format (import).
 func (d *Database) ReplaceOrderEntries(ctx context.Context, cfg models.PlaylistOrder, entries []models.OrderEntry, at time.Time) error {
 	return d.Tx(ctx, func(q sq.Queryable) error {
 		if err := savePlaylistOrderConfig(ctx, q, cfg); err != nil {
 			return err
+		}
+		if _, err := q.Exec(ctx, "UPDATE playlist_order SET src_bom = :bom, src_eol = :eol, src_final_eol = :fin WHERE playlist_id = :pid",
+			sq.PP{"bom": boolInt(cfg.SrcBOM), "eol": cfg.SrcEOL, "fin": boolInt(cfg.SrcFinalEOL), "pid": cfg.PlaylistID}); err != nil {
+			return dbErr(err, "failed to save order file format")
 		}
 		if _, err := q.Exec(ctx, "DELETE FROM order_entries WHERE playlist_id = :pid", sq.PP{"pid": cfg.PlaylistID}); err != nil {
 			return dbErr(err, "failed to delete order entries")

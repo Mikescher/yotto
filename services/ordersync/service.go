@@ -69,13 +69,33 @@ func toEntries(pid models.PlaylistID, first int, lines []Line, addedAt *time.Tim
 	return res
 }
 
+var eolNames = map[string]string{"": "lf", "\n": "lf", "\r\n": "crlf", "\r": "cr"}
+
+func formatOf(o *models.PlaylistOrder) Format {
+	if o == nil {
+		return Format{}
+	}
+	f := Format{BOM: o.SrcBOM, NoFinalEOL: !o.SrcFinalEOL}
+	switch o.SrcEOL {
+	case "crlf":
+		f.EOL = "\r\n"
+	case "cr":
+		f.EOL = "\r"
+	}
+	return f
+}
+
 // Export renders the order file of a playlist from the database.
 func (s *Service) Export(ctx context.Context, pid models.PlaylistID) (string, error) {
+	cfg, err := s.db.GetPlaylistOrder(ctx, pid)
+	if err != nil {
+		return "", err
+	}
 	entries, err := s.db.ListOrderEntries(ctx, pid)
 	if err != nil {
 		return "", err
 	}
-	return Render(toLines(entries)), nil
+	return Render(toLines(entries), formatOf(cfg)), nil
 }
 
 // RankVideos fills OrderRank of the videos of one playlist.
@@ -104,6 +124,7 @@ func (s *Service) Import(ctx context.Context, pid models.PlaylistID, filename st
 	defer s.lock(pid)()
 
 	lines := Parse(text)
+	format := DetectFormat(text)
 	res := ImportResult{Lines: len(lines)}
 	for _, l := range lines {
 		switch l.Kind {
@@ -122,13 +143,14 @@ func (s *Service) Import(ctx context.Context, pid models.PlaylistID, filename st
 	if err != nil {
 		return res, err
 	}
-	if cur != nil && cur.Enabled && cur.Filename == filename && sameEntries(old, toEntries(pid, 0, lines, nil)) {
+	if cur != nil && cur.Enabled && cur.Filename == filename && formatOf(cur) == format && sameEntries(old, toEntries(pid, 0, lines, nil)) {
 		res.Unchanged = true
 		return res, nil
 	}
 
 	now := time.Now()
-	cfg := models.PlaylistOrder{PlaylistID: pid, Enabled: true, Filename: filename, UpdatedAt: now}
+	cfg := models.PlaylistOrder{PlaylistID: pid, Enabled: true, Filename: filename, UpdatedAt: now,
+		SrcBOM: format.BOM, SrcEOL: eolNames[format.EOL], SrcFinalEOL: !format.NoFinalEOL}
 	if err := s.db.ReplaceOrderEntries(ctx, cfg, toEntries(pid, 0, lines, nil), now); err != nil {
 		return res, err
 	}

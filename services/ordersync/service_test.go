@@ -187,7 +187,8 @@ func TestValidate(t *testing.T) {
 			t.Errorf("remote %q must be valid", ok)
 		}
 	}
-	for _, bad := range []string{"-uhttps://x", "repo", "a b", "--upload-pack=x"} {
+	for _, bad := range []string{"-uhttps://x", "repo", "a b", "--upload-pack=x", "https://user:secret@example.com/x.git",
+		"https://ghp_token@example.com/x.git", "ssh://git:pw@example.com/x.git"} {
 		if ValidateRemote(bad) == nil {
 			t.Errorf("remote %q must be invalid", bad)
 		}
@@ -251,5 +252,64 @@ func TestGenerateKey(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(g.env, "\n"), "StrictHostKeyChecking=accept-new") {
 		t.Fatal("GIT_SSH_COMMAND missing")
+	}
+}
+
+// A file with BOM, CRLF and no final newline is exported unchanged until something is appended.
+func TestImportKeepsSourceFormat(t *testing.T) {
+	ctx := context.Background()
+	d, svc := setup(t)
+	pid := createPlaylist(t, d, "P")
+	text := "\ufeff# head\r\nyoutube  aaa\r\nyoutube  bbb"
+	if _, err := svc.Import(ctx, pid, "P.txt", text, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := svc.Export(ctx, pid); out != text {
+		t.Fatalf("export: %q", out)
+	}
+	if again, err := svc.Import(ctx, pid, "P.txt", text, nil); err != nil || !again.Unchanged {
+		t.Fatalf("same file: %+v %v", again, err)
+	}
+	lf := "# head\nyoutube  aaa\nyoutube  bbb\n"
+	if again, err := svc.Import(ctx, pid, "P.txt", lf, nil); err != nil || again.Unchanged {
+		t.Fatalf("same lines, other format must be re-imported: %+v %v", again, err)
+	}
+	if out, _ := svc.Export(ctx, pid); out != lf {
+		t.Fatalf("export: %q", out)
+	}
+}
+
+// Missing videos are not appended; a returning video is appended once, one that kept its entry not at all.
+func TestAppendMissingAndReturningVideos(t *testing.T) {
+	ctx := context.Background()
+	d, svc := setup(t)
+	pid := createPlaylist(t, d, "P")
+	if _, err := svc.Import(ctx, pid, "P.txt", "youtube aaa\n", nil); err != nil {
+		t.Fatal(err)
+	}
+	a := addVideo(t, d, pid, "a.mkv", "youtube", "aaa", "A", time.Now())
+	b := addVideo(t, d, pid, "b.mkv", "youtube", "bbb", "B", time.Now())
+	for _, id := range []models.VideoID{a, b} {
+		if err := db.SetVideoMissing(ctx, d.SQ(), id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if added, err := svc.AppendMissing(ctx, pid); err != nil || len(added) != 0 {
+		t.Fatalf("missing videos must not be appended: %+v %v", added, err)
+	}
+	for _, id := range []models.VideoID{a, b} {
+		if err := db.SetVideoPresent(ctx, d.SQ(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if added, err := svc.AppendMissing(ctx, pid); err != nil || len(added) != 1 || added[0].ID != b {
+		t.Fatalf("returning video without entry: %+v %v", added, err)
+	}
+	if added, err := svc.AppendMissing(ctx, pid); err != nil || len(added) != 0 {
+		t.Fatalf("second scan: %+v %v", added, err)
+	}
+	out, _ := svc.Export(ctx, pid)
+	if strings.Count(out, "aaa") != 1 || strings.Count(out, "bbb") != 1 {
+		t.Fatalf("export:\n%s", out)
 	}
 }
