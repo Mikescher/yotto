@@ -194,3 +194,17 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 @media (max-width: 760px) { .only-m-inline { display: inline; } }
 .btn.sm { height: 20px; padding: 0 7px; font-size: 11.5px; }
 form.inline { display: inline; margin-left: 6px; }
+
+/* ---------- touch: tap targets of at least 44 px where the layout allows it ---------- */
+@media (pointer: coarse) {
+  .icon-btn { width: 44px; height: 44px; }
+  .tools { gap: 0; }
+  .plsel, .search input { height: 40px; }
+  .search svg { top: 13px; }
+  .pop .it, html.js .dd > .pop.sheet .it { min-height: 44px; }
+  .fchip { height: 32px; border-radius: 16px; }
+  .fchip button, .fchip a { width: 30px; height: 30px; }
+  .clear-all { min-height: 32px; }
+  .btn { min-height: 36px; }
+  .btn.sm { min-height: 28px; }
+}

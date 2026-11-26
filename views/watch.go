@@ -73,6 +73,9 @@ type TranscodeInfo struct {
 	LiveType string
 	// Job: a transcode of this video into the cache is queued or running.
 	Job bool
+	// HLS is the signed URL of the HLS playlist ("" without a known duration); signed because iOS may load
+	// playlist and segments without the session cookie.
+	HLS string
 }
 
 // TranscodeEntry is the stored transcode of the current profile (also a failure), for the metadata tab.
@@ -214,6 +217,7 @@ type playerProps struct {
 	Key         string          `json:"key"`
 	DefaultMode models.PlayMode `json:"defaultMode"`
 	Types       []string        `json:"types"`
+	AppleTypes  []string        `json:"appleTypes"`
 	Format      string          `json:"format"`
 	Back        string          `json:"back"`
 	Sort        string          `json:"sort"`
@@ -226,6 +230,7 @@ type playerProps struct {
 	CachedType  string          `json:"cachedType"`
 	Live        string          `json:"live"`
 	LiveType    string          `json:"liveType"`
+	HLS         string          `json:"hls"`
 }
 
 func (d WatchPageData) props() templ.Attributes {
@@ -233,6 +238,7 @@ func (d WatchPageData) props() templ.Attributes {
 		Key:         string(d.Playlist.ID),
 		DefaultMode: d.DefaultMode,
 		Types:       PlaybackTypes(d.Effective()),
+		AppleTypes:  AppleMobileTypes(d.Effective()),
 		Format:      formatLabel(d.Effective()),
 		Back:        playlistURL(d.Playlist.ID),
 		Sort:        string(d.UpNext.Sort),
@@ -243,6 +249,7 @@ func (d WatchPageData) props() templ.Attributes {
 		File:        "/media/file/" + string(d.Video.ID),
 		Live:        "/media/live/" + string(d.Video.ID),
 		LiveType:    d.Transcode.LiveType,
+		HLS:         d.Transcode.HLS,
 	}
 	if e := d.Transcode.Cached; e != nil {
 		p.Cached = "/media/transcode/" + string(d.Video.ID) + "?v=" + e.Version()
@@ -320,6 +327,17 @@ func PlaybackTypes(v models.Video) []string {
 		return []string{"video/x-matroska" + codecs, "video/webm" + codecs}
 	}
 	return []string{videoMime(v.RelPath)}
+}
+
+// AppleMobileTypes replace PlaybackTypes on iPhone and iPad: only MP4/QuickTime files count as playable there.
+// Safari on iOS reports WebM support in some versions but plays such files unreliably and Matroska never, so they
+// go through a transcode however canPlayType answers.
+func AppleMobileTypes(v models.Video) []string {
+	switch strings.ToLower(path.Ext(v.RelPath)) {
+	case ".mp4", ".m4v", ".mov":
+		return PlaybackTypes(v)
+	}
+	return []string{}
 }
 
 func videoMime(rel string) string {

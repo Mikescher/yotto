@@ -5,7 +5,17 @@
 .wmain > .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .player { position: relative; aspect-ratio: 16 / 9; max-height: max(240px, calc(100dvh - var(--top-h) - 150px)); width: 100%; background: #000; border-radius: var(--r); overflow: hidden; }
-.player video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #000; }
+.player video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #000; touch-action: manipulation; }
+/* double-tap jump indicator (player.ts); white on the black video in both themes */
+.ptap {
+  position: absolute; top: 50%; translate: 0 -50%; padding: 6px 12px; border-radius: 999px; pointer-events: none;
+  background: rgba(0, 0, 0, .62); color: #fff; font: 600 14px/20px var(--f-ui); font-variant-numeric: tabular-nums;
+}
+.ptap[data-side="-1"] { left: 12%; }
+.ptap[data-side="1"] { right: 12%; }
+.ptap.on { animation: ptap-fade .7s ease-out forwards; }
+@keyframes ptap-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ptap.on { animation: none; } }
 .player.noted video { opacity: .25; }
 .pnote {
   position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px;
@@ -39,11 +49,12 @@
 .panel { padding: 10px 0; }
 .panel > p { margin: 0; }
 .descr { white-space: pre-wrap; font-size: 12.5px; max-width: 80ch; overflow-wrap: anywhere; }
+.descr a { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 .descr a[data-seek] { font-variant-numeric: tabular-nums; }
 
 .upnext { min-width: 0; }
-.upnext h6 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-3); }
-.upnext h6 .pos { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-variant-numeric: tabular-nums; }
+.upnext h2 { margin: 0 0 6px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-3); }
+.upnext h2 .pos { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-variant-numeric: tabular-nums; }
 .upnext .it { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; margin-bottom: 6px; color: var(--fg); border-radius: var(--r); }
 .upnext .it:hover { text-decoration: none; background: var(--surface-2); }
 .upnext .it .th { display: block; }
@@ -58,7 +69,7 @@
 }
 
 @media (max-width: 760px) {
-  .player { border-radius: 0; margin-inline: calc(-1 * max(8px, env(safe-area-inset-left, 0px))) calc(-1 * max(8px, env(safe-area-inset-right, 0px))); }
+  .player { width: auto; border-radius: 0; margin-inline: calc(-1 * max(8px, env(safe-area-inset-left, 0px))) calc(-1 * max(8px, env(safe-area-inset-right, 0px))); }
   .wtitle { font-size: 15.5px; }
   .whead { flex-wrap: wrap; }
   .upnext .it { grid-template-columns: 140px minmax(0, 1fr); }

@@ -48,3 +48,13 @@ func TestPlaybackTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestAppleMobileTypes(t *testing.T) {
+	h264 := "avc1.640028"
+	for file, want := range map[string]int{"a.mp4": 1, "a.M4V": 1, "a.mov": 2, "a.mkv": 0, "a.webm": 0, "a.avi": 0, "a.flv": 0} {
+		got := AppleMobileTypes(models.Video{RelPath: file, VCodec: &h264})
+		if len(got) != want || got == nil {
+			t.Errorf("%s: %q", file, got)
+		}
+	}
+}

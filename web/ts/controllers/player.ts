@@ -1,3 +1,4 @@
+import { type Caps, chooseSource, isAppleMobile, nativeDoubleTapSeek, type Source, transcodeSource } from "../core/playback";
 import { prefs } from "../core/prefs";
 import { Controller } from "../core/registry";
 import { swap } from "../core/swap";
@@ -16,15 +17,19 @@ const SEEK_STEP = 5;
 const LIVE_SEEK_DELAY = 400;
 /** a live stream that stops further than this before the end broke off (e.g. the server ended it during a pause) */
 const LIVE_END_SLACK = 3;
-
-/** what the <video> plays: the file, the cached transcode (seekable) or a live transcode from an offset */
-type Source = "file" | "cached" | "live";
+/** double tap on the left/right of the video: seconds per tap, longest gap between taps (ms) */
+const TAP_STEP = 10;
+const TAP_GAP = 300;
+/** taps this close to the bottom edge belong to the native controls (px) */
+const TAP_CONTROLS = 56;
 
 interface Props {
   key: string;
   defaultMode: string;
   /** MIME types with codecs; the file is playable when canPlayType accepts any of them */
   types: string[];
+  /** the same on iPhone/iPad */
+  appleTypes: string[];
   format: string;
   back: string;
   sort: string;
@@ -38,6 +43,8 @@ interface Props {
   cachedType: string;
   live: string;
   liveType: string;
+  /** signed HLS playlist, "" when the duration is unknown */
+  hls: string;
 }
 
 interface LibPrefs {
@@ -79,11 +86,17 @@ export class Player extends Controller {
   private seekTimer = 0;
   /** auto mode switched to a transcode after the file failed; a second failure does not loop */
   private fellBack = false;
+  /** position to seek to once an HLS stream knows its duration */
+  private hlsStart = 0;
+  private lastTap = { at: 0, side: 0 };
+  private tapEl: HTMLElement | null = null;
+  private tapTimer = 0;
+  private tapSum = 0;
 
   connect(): void {
     this.p = this.props<Props>({
-      key: "", defaultMode: "auto", types: [], format: "", back: "/", sort: "", seed: "", missing: false,
-      start: 0, duration: 0, file: "", cached: "", cachedType: "", live: "", liveType: "",
+      key: "", defaultMode: "auto", types: [], appleTypes: [], format: "", back: "/", sort: "", seed: "", missing: false,
+      start: 0, duration: 0, file: "", cached: "", cachedType: "", live: "", liveType: "", hls: "",
     });
     this.video = this.el.querySelector("video");
     this.note = this.el.querySelector("[data-player-note]");
@@ -99,7 +112,8 @@ export class Player extends Controller {
 
   disconnect(): void {
     window.clearTimeout(this.seekTimer);
-    this.stopLive();
+    window.clearTimeout(this.tapTimer);
+    this.stopStream();
   }
 
   // ---------- mode ----------
@@ -148,22 +162,20 @@ export class Player extends Controller {
 
   // ---------- playback ----------
 
-  private canPlay(): boolean {
+  private caps(): Caps {
     const v = this.video;
-    if (!v) return false;
-    return this.p.types.some((t) => v.canPlayType(t) !== "");
+    return {
+      canPlay: (t) => !!v && v.canPlayType(t) !== "",
+      appleMobile: isAppleMobile(navigator.userAgent, navigator.maxTouchPoints),
+    };
   }
 
   private transcodeSource(): Source {
-    const v = this.video;
-    if (v && this.p.cached && (!this.p.cachedType || v.canPlayType(this.p.cachedType) !== "")) return "cached";
-    return "live";
+    return transcodeSource(this.caps(), this.p);
   }
 
   private choose(mode: string): Source {
-    if (mode === "file") return "file";
-    if (mode === "transcode") return this.transcodeSource();
-    return this.canPlay() ? "file" : this.transcodeSource();
+    return chooseSource(mode, this.caps(), this.p);
   }
 
   private live(): boolean {
@@ -187,6 +199,10 @@ export class Player extends Controller {
     if (source === "live") {
       this.liveOffset = this.p.duration > 0 ? Math.min(t, Math.max(0, Math.floor(this.p.duration) - 1)) : t;
       v.src = `${this.p.live}?t=${this.liveOffset}`;
+    } else if (source === "hls") {
+      // media fragments (#t=) are not reliable on playlists
+      this.hlsStart = t;
+      v.src = this.p.hls;
     } else if (!(initial && source === "file")) {
       // the server renders the file URL (with #t=) as src; anything else replaces it
       const base = source === "cached" ? this.p.cached : this.p.file;
@@ -200,10 +216,10 @@ export class Player extends Controller {
     });
   }
 
-  /** ends the live request, so ffmpeg on the server stops right away */
-  private stopLive(): void {
+  /** ends a live request (ffmpeg on the server stops right away) or the segment requests of an HLS stream */
+  private stopStream(): void {
     const v = this.video;
-    if (!v || !this.live()) return;
+    if (!v || !(this.live() || this.source === "hls")) return;
     v.pause();
     v.removeAttribute("src");
     v.load();
@@ -319,7 +335,7 @@ export class Player extends Controller {
       this.play(this.transcodeSource(), this.position(), false);
       return;
     }
-    if (this.source === "cached") {
+    if (this.source === "cached" || this.source === "hls") {
       this.play("live", this.position(), false);
       return;
     }
@@ -341,6 +357,50 @@ export class Player extends Controller {
     if (!v) return;
     if (v.requestFullscreen) void v.requestFullscreen().catch(() => {});
     else (v as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
+  }
+
+  // ---------- touch gestures ----------
+
+  /**
+   * double tap on the left or right third of the video jumps 10 s back or ahead; every further tap within the gap
+   * adds another 10 s. Single taps stay with the native controls, and so does the double tap where they seek themselves.
+   */
+  private onTap(e: PointerEvent): void {
+    const v = this.video;
+    if (!v || e.pointerType !== "touch" || (nativeDoubleTapSeek(navigator.userAgent) && !this.live())) return;
+    const r = v.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const side = e.clientY > r.bottom - TAP_CONTROLS ? 0 : x < 0.35 ? -1 : x > 0.65 ? 1 : 0;
+    const prev = this.lastTap;
+    this.lastTap = { at: e.timeStamp, side };
+    if (side === 0 || prev.side !== side || e.timeStamp - prev.at > TAP_GAP) return;
+    e.preventDefault();
+    this.step(side * TAP_STEP);
+    this.showTap(side);
+  }
+
+  private showTap(side: number): void {
+    if (!this.tapEl) {
+      this.tapEl = document.createElement("div");
+      this.tapEl.className = "ptap";
+      this.tapEl.setAttribute("aria-hidden", "true");
+      this.el.append(this.tapEl);
+    }
+    const el = this.tapEl;
+    if (el.dataset.side !== String(side) || el.hidden) this.tapSum = 0;
+    this.tapSum += TAP_STEP;
+    el.dataset.side = String(side);
+    el.textContent = `${side < 0 ? "−" : "+"}${this.tapSum} s`;
+    el.hidden = false;
+    // restart the fade
+    el.classList.remove("on");
+    void el.offsetWidth;
+    el.classList.add("on");
+    window.clearTimeout(this.tapTimer);
+    this.tapTimer = window.setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove("on");
+    }, 700);
   }
 
   // ---------- up next ----------
@@ -375,6 +435,12 @@ export class Player extends Controller {
       this.listen(v, "ended", () => {
         if (this.brokeOff()) this.play("live", this.position(), false);
       });
+      this.listen(v, "loadedmetadata", () => {
+        if (this.source !== "hls" || this.hlsStart <= 0) return;
+        v.currentTime = this.hlsStart;
+        this.hlsStart = 0;
+      });
+      this.listen(v, "pointerup", (e) => this.onTap(e));
     }
     const si = this.seekInput;
     if (si) {
@@ -389,7 +455,7 @@ export class Player extends Controller {
       });
     }
     // a page kept in the back/forward cache must not keep its transcode running
-    this.listen(window, "pagehide", () => this.stopLive());
+    this.listen(window, "pagehide", () => this.stopStream());
 
     this.listen(document, "click", (e) => {
       const t = e.target as Element;

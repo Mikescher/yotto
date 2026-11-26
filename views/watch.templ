@@ -346,12 +346,12 @@ templ watchInfo(d WatchPageData) {
 // UpNext is also served alone as fragment "upnext" when the browser's sort preference differs from the URL.
 templ UpNext(u UpNextData) {
 	<aside class="upnext" id="upnext" data-sort={ string(u.Sort) } data-seed={ u.Seed }>
-		<h6>
+		<h2>
 			Weiter in { u.Playlist.Name }
 			if u.Total > 0 {
 				<span class="pos">{ strconv.Itoa(u.Position) } / { FormatInt(int64(u.Total)) } · { u.Sort.Description() }</span>
 			}
-		</h6>
+		</h2>
 		if len(u.Items) == 0 {
 			<p class="faint">Keine weiteren Videos.</p>
 		}

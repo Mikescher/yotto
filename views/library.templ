@@ -253,8 +253,8 @@ templ libraryList(d LibraryPageData) {
 					<span class="c-dt">Datum</span>
 					<span class="c-sz">Größe</span>
 				</div>
-				for _, v := range d.Videos {
-					@videoCard(d, v)
+				for i, v := range d.Videos {
+					@videoCard(d, v, i < eagerThumbs)
 				}
 			</div>
 		}
@@ -278,12 +278,16 @@ templ libraryList(d LibraryPageData) {
 	</div>
 }
 
-templ videoCard(d LibraryPageData, v models.VideoListItem) {
+templ videoCard(d LibraryPageData, v models.VideoListItem, eager bool) {
 	{{ pm := models.ParsePreviewMeta(v.PreviewMeta) }}
 	<div class={ cardClass(v) } { videoCardAttrs(v, pm, d.Now, !d.IsSearch())... }>
 		<div class={ "th", templ.KV("nothumb", !v.Placeholder && !hasThumb(v)) }>
 			if !v.Placeholder && hasThumb(v) {
-				<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>
+				if eager {
+					<img { thumbAttrs(v)... } decoding="async" alt=""/>
+				} else {
+					<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>
+				}
 			}
 			if f := videoFlag(v, d.Now); f != nil {
 				<span class="flag"><span class={ "chip " + f.Class } title={ f.Title }>{ f.Label }</span></span>

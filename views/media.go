@@ -49,6 +49,10 @@ func thumbSrcset(v models.VideoListItem) string {
 	return cacheThumbURL(v.ID, models.ThumbSmall, *v.ThumbSAt) + " 320w, " + cacheThumbURL(v.ID, models.ThumbMedium, *v.ThumbMAt) + " 640w"
 }
 
+// eagerThumbs is how many cards from the top load their thumbnail without loading="lazy": the first screen of a
+// phone or a narrow window, where lazy loading only delays the largest paint.
+const eagerThumbs = 6
+
 func thumbAttrs(v models.VideoListItem) templ.Attributes {
 	a := templ.Attributes{"src": thumbURL(v)}
 	if ss := thumbSrcset(v); ss != "" {

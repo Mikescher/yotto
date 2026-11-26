@@ -13,12 +13,23 @@ interface Active {
 
 /**
  * Library hover preview: while the mouse rests on a card, the frames of the preview sprite play one by one
- * (one image request per video). Touch and pen input are ignored, so tapping a card keeps opening the video.
+ * (one image request per video). On touch screens a tap on the thumbnail starts the preview and a second tap on it
+ * (or a tap on the title) opens the video.
  */
 export class HoverPreview extends Controller {
   private cur: Active | null = null;
+  private lastPointer = "";
+  private scrollCheck = 0;
 
   connect(): void {
+    this.listen(document, "pointerdown", (e) => {
+      this.lastPointer = e.pointerType;
+      const cur = this.cur;
+      if (cur && e.pointerType !== "mouse" && !cur.card.contains(e.target as Node)) this.stop();
+    });
+    // runs before the library's click handler on document, which would open external modes
+    this.listen(this.el, "click", (e) => this.onTap(e));
+    this.listen(window, "scroll", () => this.onScroll(), { passive: true });
     this.listen(this.el, "pointerover", (e) => {
       if (e.pointerType !== "mouse") return;
       // the stretched title link covers the whole card, so the card (not the thumbnail) is the hover target
@@ -39,16 +50,43 @@ export class HoverPreview extends Controller {
   }
 
   disconnect(): void {
+    window.cancelAnimationFrame(this.scrollCheck);
     this.stop();
   }
 
-  private start(card: HTMLElement, th: HTMLElement): void {
+  /** a touch on the thumbnail of a card with a preview plays it instead of opening the video, unless it already plays */
+  private onTap(e: MouseEvent): void {
+    if (this.lastPointer === "mouse" || this.lastPointer === "" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const ttl = (e.target as Element).closest<HTMLElement>(".vc a.ttl");
+    const card = ttl?.closest<HTMLElement>(".vc");
+    const th = card?.querySelector<HTMLElement>(".th");
+    if (!card || !th || this.cur?.card === card || !readSprite(card)) return;
+    const r = th.getBoundingClientRect();
+    if (r.width === 0 || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.stop();
+    this.start(card, th, true);
+  }
+
+  private onScroll(): void {
+    if (!this.cur || this.scrollCheck) return;
+    this.scrollCheck = window.requestAnimationFrame(() => {
+      this.scrollCheck = 0;
+      const cur = this.cur;
+      if (!cur) return;
+      const r = cur.card.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) this.stop();
+    });
+  }
+
+  private start(card: HTMLElement, th: HTMLElement, touch = false): void {
     const s = readSprite(card);
     if (!s || th.offsetWidth === 0) return;
     const layer = document.createElement("div");
     layer.className = "pv";
     layer.setAttribute("aria-hidden", "true");
-    layer.innerHTML = '<span class="scrub"><i></i></span>';
+    layer.innerHTML = touch ? '<span class="tap">Tippen öffnet</span><span class="scrub"><i></i></span>' : '<span class="scrub"><i></i></span>';
     applySprite(layer, s);
     th.append(layer);
     const bar = layer.querySelector<HTMLElement>(".scrub i");

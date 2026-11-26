@@ -163,7 +163,7 @@
   .top-main > .search { order: 12; flex: 1 1 100%; max-width: none; display: none; }
   html:not(.js) .top-main > .search, .top.search-open .top-main > .search { display: block; }
   .pop.filters { width: auto; }
-  .info-btn { width: 32px; height: 26px; }
+  .info-btn { width: 40px; height: 32px; }
 
   .lib[data-view^="grid"] .vlist { gap: 10px 6px; }
   .lib[data-view="grid"] { --cw: 150px; }
@@ -184,6 +184,7 @@
 .th .pv { position: absolute; inset: 0; opacity: 0; }
 .th .pv.on { opacity: 1; }
 .th:has(.pv) :is(.dur, .flag) { z-index: 1; }
+.pv .tap { position: absolute; left: 4px; bottom: 7px; padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .72); color: #fff; font: 500 11px/16px var(--f-ui); }
 .pv .scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .25); }
 .pv .scrub i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .35s linear; }
 

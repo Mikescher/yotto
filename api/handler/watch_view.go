@@ -113,6 +113,9 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		StartAt:      parseStartAt(g.Query("t")),
 		UpNext:       upNext,
 	}
+	if d.Duration() > 0 && v.MissingSince == nil {
+		d.Transcode.HLS = h.app.MediaURLs.Sign("/media/hls/"+string(v.ID)+"/"+hlsPlaylistFile, *reqctx.Account(ctx))
+	}
 	return views.Render(ctx, views.WatchPage(d))
 }
 

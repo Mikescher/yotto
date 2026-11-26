@@ -194,18 +194,27 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   max. 720p), Alternativen VP9/Opus WebM und eigene ffmpeg-Argumente. Kein Hardware-Encoding (Server hat keins).
   Live (`/media/live/<id>?t=<sek>`): ffmpeg schreibt nach stdout, direkt in den HTTP-Response. Seeking: der Player kennt die Dauer
   (ffprobe), zeigt eine eigene Leiste und startet den Stream bei einem Sprung mit `?t=<sek>` neu (`-ss` vor `-i`). Client-Abbruch
-  beendet ffmpeg; gleichzeitige Live-Transcodes sind begrenzt (Einstellung).
+  beendet ffmpeg; gleichzeitige Live-Transcodes sind begrenzt (Einstellung). Dieser Weg bleibt für Browser ohne natives HLS (Firefox).
+  **HLS** (`/media/hls/<id>/index.m3u8`, für iOS und alle Browser mit nativem HLS): VOD-Playlist mit 6-s-Segmenten aus der
+  ffprobe-Dauer, Segmente `<session>-<n>.ts` (MPEG-TS, immer H.264/AAC mit Auflösung/Preset/CRF der Einstellungen). Je Session ein
+  ffmpeg mit dem hls-Muxer, der fortlaufende Segmente ab dem angefragten erzeugt (Keyframes alle 2 s, `-ss` + `-output_ts_offset`, damit
+  Segment n immer bei n·6 s liegt); ein Sprung außerhalb seines Fensters startet ihn dort neu. Gedrosselt mit `-readrate`, gestoppt nach
+  60 s ohne Anfrage; teilt sich das Live-Limit mit `/media/live` (eine seit 15 s untätige Session gibt ihren Platz ab). Native Seeking
+  und echte Dauer im Player.
   Pro Playlist optional **Vorab-Transcode in den Cache** (wie `cron-convert`) als Job `media.transcode` im eigenen Pool, nur für
   Dateien, die Browser nicht direkt abspielen; gecachte Dateien werden seekable ausgeliefert (`/media/transcode/<id>`).
   Gültig nur bei gleicher Quelle und gleichen Encode-Argumenten (Signatur in `meta`). Größenlimit + LRU (letzte Wiedergabe bzw. Download).
-- **Wiedergabemodi**: Automatisch (Datei, wenn der Browser den Codec kann, sonst gecachter, sonst Live-Transcode), Transcode, Datei, Download,
+- **Wiedergabemodi**: Automatisch (Datei, wenn der Browser den Codec kann – auf iPhone/iPad nur MP4/M4V/MOV –, sonst gecachter MP4-Transcode,
+  sonst HLS, wo der Browser es nativ spielt, sonst Live-Transcode), Transcode, Datei, Download,
   VLC-Stream, YouTube. Default je Playlist, umschaltbar über einen Icon-Button in der Bibliothek. Bei externen Modi
   (Download, VLC, YouTube) öffnet ein Klick auf das Video direkt das Ziel; ein ⓘ-Button an der Karte führt zur Detailseite.
 - **Raw-seekable**: `ginext.Seekable` (http.ServeContent) → korrekte Ranges, auch > 2 GB.
 - **Medien-URLs** sind signiert (HMAC über Pfad, Account, Ablauf und das aktuelle Passwort des Accounts, Ablaufzeit 24 h), damit VLC-Links
   und Downloads ohne Cookie funktionieren. Ein neues Passwort oder ein gelöschter Account macht sie ungültig, entzogene Playlists wirken
   sofort (Prüfung bei jedem Request). Sie entstehen erst
-  beim Klick über `/go/<videoID>/<modus>` (302 auf signierte URL, `vlc://…` oder die Originalseite); der Player nutzt das Session-Cookie.
+  beim Klick über `/go/<videoID>/<modus>` (302 auf signierte URL, `vlc://…` oder die Originalseite); der Player nutzt das Session-Cookie. Ausnahme: Die Watch-Seite
+  enthält die signierte HLS-Playlist-URL; eine Signatur gilt für `/media/hls/<id>/` insgesamt, die Playlist gibt sie an die Segmente weiter
+  (iOS lädt Medien nicht zuverlässig mit Cookie).
 
 ### Cache-Layout (neu)
 
@@ -322,8 +331,9 @@ Ziel: Server rendert die komplette Seite. JS ergänzt Interaktion, ohne selbst S
 | Sonstiges | Login, Fehlerseiten, `/api/health` |
 
 Die Verwaltung muss mobil nur benutzbar sein (Navigation als Drawer). Die Bibliothek wird mobil voll gestaltet: Top-Bar zweizeilig
-(Playlist-Dropdown + Werkzeuge in der zweiten Zeile), 2-spaltiges Grid, Popover als Bottom-Sheet, Transcode für Formate,
-die iOS nicht abspielt.
+(Playlist-Dropdown + Werkzeuge in der zweiten Zeile), 2-spaltiges Grid, Popover als Bottom-Sheet, Transcode (HLS) für Formate,
+die iOS nicht abspielt. Touch: Tippen aufs Thumbnail spielt die Frame-Vorschau, erneutes Tippen bzw. Tippen auf den Titel öffnet das
+Video; Tap-Flächen mindestens 44 px (`pointer: coarse`); im Player springt ein Doppeltipp links/rechts ±10 s.
 
 ## 6. Was in den Bestandssystemen steckt und leicht vergessen wird
 
