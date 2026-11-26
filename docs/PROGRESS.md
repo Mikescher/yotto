@@ -84,3 +84,7 @@ Paketplan:
 - Akzeptanz: Import→Export byte-identisch für alle 4 Dateien ✓; Live-Vergleich nicht prüfbar, Ersatzprüfung 945 Favorites 0 Abweichungen.
 - Offen: bei Rebase-Konflikt gewinnt die DB; `TestCancel` (jobs) einmal flaky (isoliert 30/30 grün). 7 DECISIONS-Einträge.
 
+### M3 Review · 7cd912d
+- Behoben: echter Race in services/jobs (Cancel vor In-Memory-Registrierung → TestCancel-Flake), **git lief bei kaputter Arbeitskopie im übergeordneten yotto-Repo** (jetzt GIT_CEILING_DIRECTORIES + Reparatur/Neuklon; yotto-Repo geprüft: unverändert), BOM/CRLF/fehlender EOL im Export (Migration 0008), Credentials in Remote-URL abgelehnt.
+- Nicht geändert: gemischte Zeilenenden, alte Datei bleibt bei Umbenennung im Repo. M3 fertig.
+
