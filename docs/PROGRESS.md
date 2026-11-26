@@ -79,3 +79,8 @@ Paketplan:
 - Nicht geändert: Dry-Run ohne read-only-DB, offene Dateien bei frühem Client-Abbruch (bräuchte goext), ms-Race migrate-cache vs. Abgleich.
 - M2 fertig.
 
+### M3 – Reihenfolge · 47b74b2
+- Migration 0007, Parser/Writer (`services/ordersync`), `import-order`, Sortierung Playlist-Reihenfolge ↑/↓, Auto-Append nach Scan, Order-Modul + Repo-Einstellungen mit ed25519-Key, Job `order.push` (nur gegen Bare-Repos getestet), Matrix-Spalte "Order".
+- Akzeptanz: Import→Export byte-identisch für alle 4 Dateien ✓; Live-Vergleich nicht prüfbar, Ersatzprüfung 945 Favorites 0 Abweichungen.
+- Offen: bei Rebase-Konflikt gewinnt die DB; `TestCancel` (jobs) einmal flaky (isoliert 30/30 grün). 7 DECISIONS-Einträge.
+
