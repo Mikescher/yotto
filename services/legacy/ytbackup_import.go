@@ -180,7 +180,7 @@ func ImportYtBackup(ctx context.Context, d *db.Database, pls *playlists.Service,
 			for _, other := range plans {
 				libs = append(libs, other.libPath)
 			}
-			if err := download.Validate(ctx, d, p.in.Download, p.in.YoutubePlaylistID, libs); err != nil {
+			if err := download.Validate(ctx, d, p.in.Download, p.in.YoutubePlaylistID, download.Scope{Playlist: scopeOf(p), LibraryPaths: libs}); err != nil {
 				return results, exerr.Wrap(err, "invalid tasks for "+p.name).Build()
 			}
 			continue
@@ -265,4 +265,11 @@ func derefString(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func scopeOf(p *ytPlan) *models.PlaylistID {
+	if p.created {
+		return nil
+	}
+	return &p.id
 }

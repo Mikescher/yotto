@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"yotto/services/ytdlp"
 )
 
 // ErrorKind classifies a problem reported by yt-dlp.
@@ -117,17 +119,20 @@ type outputParser struct {
 	percent    float64
 	problems   []Problem
 	formats    map[string]bool
+	secrets    []string
 	onLine     func(line string)
 	onProgress func(item, items int, percent float64)
 }
 
-func newOutputParser(onLine func(string), onProgress func(item, items int, percent float64)) *outputParser {
-	return &outputParser{formats: map[string]bool{}, onLine: onLine, onProgress: onProgress}
+// newOutputParser: secrets (ytdlp.Secrets) are replaced in every line before it is logged or classified; yt-dlp
+// repeats the proxy URL in some network errors.
+func newOutputParser(secrets []string, onLine func(string), onProgress func(item, items int, percent float64)) *outputParser {
+	return &outputParser{formats: map[string]bool{}, secrets: secrets, onLine: onLine, onProgress: onProgress}
 }
 
 // line handles one line of stdout or stderr (called from two goroutines).
 func (p *outputParser) line(l string) {
-	l = strings.TrimRight(l, "\r")
+	l = ytdlp.RedactText(strings.TrimRight(l, "\r"), p.secrets)
 	p.mu.Lock()
 	progress := false
 	if m := rexItem.FindStringSubmatch(l); m != nil {

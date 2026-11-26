@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"yotto"
@@ -244,7 +245,7 @@ func (s *Service) update(ctx context.Context, r *jobs.Run, p UpdateParams, st *S
 	if err := replaceLink(bin, filepath.Base(versioned)); err != nil {
 		return err
 	}
-	removeOldVersions(dir, filepath.Base(bin), versioned, prev)
+	removeOldVersions(dir, filepath.Base(bin), append([]string{versioned, prev}, s.binariesInUse()...)...)
 
 	now := s.now()
 	st.Version, st.InstalledAt = got, &now
@@ -282,7 +283,38 @@ func replaceLink(link string, target string) error {
 	return nil
 }
 
-// removeOldVersions deletes versioned binaries other than the current and the previous one.
+// UseBinary keeps the versioned binary path (from Binary) from being removed by an update until release is called;
+// a download may run for longer than two updates.
+func (s *Service) UseBinary(path string) (release func()) {
+	s.inUseMu.Lock()
+	defer s.inUseMu.Unlock()
+	if s.inUse == nil {
+		s.inUse = map[string]int{}
+	}
+	s.inUse[path]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.inUseMu.Lock()
+			defer s.inUseMu.Unlock()
+			if s.inUse[path]--; s.inUse[path] <= 0 {
+				delete(s.inUse, path)
+			}
+		})
+	}
+}
+
+func (s *Service) binariesInUse() []string {
+	s.inUseMu.Lock()
+	defer s.inUseMu.Unlock()
+	res := make([]string, 0, len(s.inUse))
+	for p := range s.inUse {
+		res = append(res, p)
+	}
+	return res
+}
+
+// removeOldVersions deletes versioned binaries other than the ones to keep (current, previous, in use).
 func removeOldVersions(dir string, base string, keep ...string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

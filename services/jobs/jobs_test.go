@@ -174,6 +174,51 @@ func TestDedupeByKey(t *testing.T) {
 	h.waitState(c.ID, models.JobStateOK)
 }
 
+func TestMergeQueued(t *testing.T) {
+	h := newHarness(t, "", 1)
+	var ran []string
+	merged := Register(h.svc, Definition[testParams]{
+		Type:  "test.merge",
+		Label: "Merge",
+		Pool:  "test",
+		Describe: func(ctx context.Context, p testParams) (Meta, error) {
+			return Meta{Key: p.Key, Title: p.Name}, nil
+		},
+		Merge: func(q, in testParams) (testParams, bool) {
+			if strings.Contains(q.Name, in.Name) {
+				return q, false
+			}
+			q.Name += "+" + in.Name
+			return q, true
+		},
+		Run: func(ctx context.Context, r *Run, p testParams) error {
+			h.mu.Lock()
+			ran = append(ran, p.Name)
+			h.mu.Unlock()
+			return nil
+		},
+	})
+	enq := func(name string) models.Job {
+		j, _, err := merged.Enqueue(context.Background(), testParams{Name: name, Key: "m"}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	a, b, c := enq("a"), enq("b"), enq("a")
+	if a.ID != b.ID || b.ID != c.ID {
+		t.Fatal("merged runs must share the queued job")
+	}
+	if got := h.job(a.ID); got.Title != "a+b" || !strings.Contains(got.Params, `"a+b"`) {
+		t.Fatalf("merged job %+v", got)
+	}
+	h.start()
+	h.waitState(a.ID, models.JobStateOK)
+	if len(ran) != 1 || ran[0] != "a+b" {
+		t.Fatalf("ran %q", ran)
+	}
+}
+
 func TestPriority(t *testing.T) {
 	h := newHarness(t, "", 1)
 	h.start()

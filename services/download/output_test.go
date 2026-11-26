@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"yotto/models"
+	"yotto/services/ytdlp"
 )
 
 func TestFailureClassification(t *testing.T) {
@@ -36,7 +37,7 @@ func TestFailureClassification(t *testing.T) {
 	}
 	for _, c := range cases {
 		var problems []Problem
-		p := newOutputParser(nil, nil)
+		p := newOutputParser(nil, nil, nil)
 		for _, l := range c.lines {
 			p.line(l)
 		}
@@ -50,7 +51,7 @@ func TestFailureClassification(t *testing.T) {
 
 func TestOutputParserProgress(t *testing.T) {
 	var got []string
-	p := newOutputParser(func(l string) { got = append(got, l) }, nil)
+	p := newOutputParser(nil, func(l string) { got = append(got, l) }, nil)
 	var last [3]float64
 	p.onProgress = func(item, items int, pct float64) { last = [3]float64{float64(item), float64(items), pct} }
 	for _, l := range []string{
@@ -93,8 +94,11 @@ func TestArchive(t *testing.T) {
 	if a.Add("youtube a") || !a.Add("youtube c") {
 		t.Fatal("add")
 	}
-	if got := string(a.Bytes()); got != "youtube a\r\nyoutube b\nyoutube c\n" {
+	if got := string(a.Bytes()); got != "youtube a\r\nyoutube b\r\nyoutube c\r\n" {
 		t.Fatalf("bytes %q", got)
+	}
+	if b := ParseArchive([]byte("\uFEFFyoutube a\n")); !b.Has("youtube a") || b.Add("youtube a") {
+		t.Fatal("byte order mark")
 	}
 	if got := a.newEntries([]byte("youtube a\nyoutube d\nyoutube c\nyoutube d\n")); len(got) != 1 || got[0] != "youtube d" {
 		t.Fatalf("new %q", got)
@@ -125,5 +129,74 @@ func TestTargetHits(t *testing.T) {
 		if got := targetHits(c.t, c.lib); got != c.want {
 			t.Errorf("%s in %s: %v", c.t.TargetPath, c.lib, got)
 		}
+	}
+}
+
+func TestOutputParserRedactsSecrets(t *testing.T) {
+	args := []string{"--proxy", "socks5://mike:s3cr%40t@proxy.example:1080", "--cookies", "/app/ytdlp/cookies.txt", "URL"}
+	var logged []string
+	p := newOutputParser(ytdlp.Secrets(args), func(l string) { logged = append(logged, l) }, nil)
+	for _, l := range []string{
+		"ERROR: [youtube] abc: Unable to download webpage: ('Unable to connect to proxy', OSError('socks5://mike:s3cr%40t@proxy.example:1080 refused'))",
+		"ERROR: Cannot connect to proxy mike:s3cr@t@proxy.example:1080",
+		"ERROR: '/app/ytdlp/cookies.txt' does not look like a Netscape format cookies file",
+	} {
+		p.line(l)
+	}
+	problems, _ := p.result()
+	_, msg := failure(problems, 1)
+	all := strings.Join(logged, "\n") + "\n" + msg
+	for _, pr := range problems {
+		all += "\n" + pr.Line
+	}
+	for _, secret := range []string{"s3cr", "mike:", "cookies.txt"} {
+		if strings.Contains(all, secret) {
+			t.Fatalf("%q leaked:\n%s", secret, all)
+		}
+	}
+	if len(logged) != 3 || !strings.Contains(logged[0], "<redacted>") {
+		t.Fatalf("logged %q", logged)
+	}
+}
+
+func TestMergeParams(t *testing.T) {
+	pl := models.PlaylistID("PLY1")
+	a, b := models.DownloadTaskID("A"), models.DownloadTaskID("B")
+	full := PlaylistParams{PlaylistID: pl}
+	only := func(id models.DownloadTaskID) PlaylistParams { return PlaylistParams{PlaylistID: pl, TaskID: &id} }
+	tasks := []models.DownloadTask{{ID: a, Enabled: false}, {ID: b, Enabled: true}, {ID: "C", Enabled: true}}
+	ids := func(p PlaylistParams) string {
+		var res []string
+		for _, t := range runOrder(tasks, p) {
+			res = append(res, string(t.ID))
+		}
+		return strings.Join(res, ",")
+	}
+
+	if _, changed := mergeParams(full, full); changed {
+		t.Fatal("full + full changed")
+	}
+	if _, changed := mergeParams(only(a), only(a)); changed {
+		t.Fatal("same task changed")
+	}
+	// a paused task's run waiting, then the schedule fires: the enabled tasks join
+	m, changed := mergeParams(only(a), full)
+	if !changed || ids(m) != "A,B,C" {
+		t.Fatalf("task + schedule: %v %s", changed, ids(m))
+	}
+	// a playlist run waiting, then "run now" of a paused task: the task joins
+	m, changed = mergeParams(full, only(a))
+	if !changed || ids(m) != "A,B,C" {
+		t.Fatalf("schedule + task: %v %s", changed, ids(m))
+	}
+	if m2, _ := mergeParams(m, only(b)); ids(m2) != "A,B,C" {
+		t.Fatalf("enabled task joins: %s", ids(m2))
+	}
+	m, changed = mergeParams(only(a), only(b))
+	if !changed || ids(m) != "A,B" || m.all() {
+		t.Fatalf("two tasks: %v %s", changed, ids(m))
+	}
+	if ids(only(b)) != "B" || ids(full) != "B,C" {
+		t.Fatal("plain params")
 	}
 }

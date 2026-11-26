@@ -90,9 +90,9 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 	if err != nil {
 		return err
 	}
-	tasks := runOrder(all, p.TaskID)
-	if p.TaskID != nil && len(tasks) == 0 {
-		return exerr.New(yotto.ErrEntityNotFound, "Der Download-Task gibt es nicht mehr.").Str("task", string(*p.TaskID)).Build()
+	tasks := runOrder(all, p)
+	if !p.all() && len(tasks) == 0 {
+		return exerr.New(yotto.ErrEntityNotFound, "Der Download-Task gibt es nicht mehr.").Build()
 	}
 	if len(tasks) == 0 {
 		return jobs.Skip("Kein aktiver Download-Task")
@@ -145,6 +145,9 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 			changed = append(changed, t)
 		}
 		if ctx.Err() != nil {
+			if len(changed) > 0 {
+				s.rescan(ctx, r, *pl, changed)
+			}
 			return ctx.Err()
 		}
 		summary = append(summary, taskSummary(t, out, dry, terr))
@@ -176,11 +179,13 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 	return nil
 }
 
-// runOrder returns the tasks of a run: only, or the enabled ones, oldest last success first (never run first).
-func runOrder(all []models.DownloadTask, only *models.DownloadTaskID) []models.DownloadTask {
+// runOrder returns the tasks of a run: the named ones and, for a playlist run, the enabled ones; oldest last
+// success first (never run first).
+func runOrder(all []models.DownloadTask, p PlaylistParams) []models.DownloadTask {
+	named := p.named()
 	var res []models.DownloadTask
 	for _, t := range all {
-		if (only != nil && t.ID == *only) || (only == nil && t.Enabled) {
+		if slices.Contains(named, t.ID) || (p.all() && t.Enabled) {
 			res = append(res, t)
 		}
 	}
@@ -247,6 +252,9 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return out, "", exerr.Wrap(err, "Temp-Verzeichnis nicht anlegbar").WithType(yotto.ErrFilesystem).Str("dir", outDir).Build()
 	}
+	if err := s.checkLocalPaths(ctx, tr.Task); err != nil {
+		return out, "", err
+	}
 	arch, err := s.fetchArchive(ctx, r, tr.Task)
 	if err != nil {
 		return out, "", err
@@ -312,10 +320,11 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 	var archErr error
 	if len(final.Added()) > 0 {
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), archiveWriteTimeout)
-		archErr = s.writeArchive(wctx, r, tr.Task, final.Bytes())
+		var n int
+		n, archErr = s.updateArchive(wctx, r, tr.Task, arch, final)
 		cancel()
 		if archErr == nil {
-			r.Logf("Archive zurückgeschrieben: %d neue Einträge", len(final.Added()))
+			r.Logf("Archive zurückgeschrieben: %d neue Einträge", n)
 		}
 	}
 	s.announce(context.WithoutCancel(ctx), r, tr, cfg, stored)
@@ -327,6 +336,36 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 		return out, "", archErr
 	}
 	return out, kind, ytErr
+}
+
+// checkLocalPaths repeats the save-time check of local targets and archives against the current library folders:
+// a library added later may cover a task's folder.
+func (s *Service) checkLocalPaths(ctx context.Context, t models.DownloadTask) error {
+	if !t.TargetIsLocal() && !t.ArchiveIsLocal() {
+		return nil
+	}
+	libs, err := s.db.ListPlaylistLibraries(ctx)
+	if err != nil {
+		return err
+	}
+	paths := make([]string, 0, len(libs))
+	for _, l := range libs {
+		paths = append(paths, l.Path)
+	}
+	reserved := append([]string{s.conf.TmpDir}, s.conf.ReservedDirs...)
+	for _, loc := range []struct {
+		local bool
+		label string
+		path  string
+	}{{t.TargetIsLocal(), "Ziel", t.TargetPath}, {t.ArchiveIsLocal(), "Archive", t.ArchivePath}} {
+		if !loc.local {
+			continue
+		}
+		if err := checkLocalWrite(loc.path, paths, reserved); err != nil {
+			return exerr.New(yotto.ErrConfig, loc.label+" "+loc.path+" "+exerr.FromError(err).Message).Str("task", string(t.ID)).Build()
+		}
+	}
+	return nil
 }
 
 func (s *Service) explainCookies(kind ErrorKind, msg string) string {
@@ -349,7 +388,7 @@ func (s *Service) explainCookies(kind ErrorKind, msg string) string {
 // loaded and the exit code; err only for a cancelled run or a process that could not start.
 func (s *Service) execYtdlp(ctx context.Context, r *jobs.Run, dir string, prog string, args []string, progress func(*float64, string)) ([]Problem, int, int, error) {
 	r.LogCommand(prog, ytdlp.Redact(args))
-	p := newOutputParser(r.LogOutput, func(item, items int, pct float64) {
+	p := newOutputParser(ytdlp.Secrets(args), r.LogOutput, func(item, items int, pct float64) {
 		if items <= 0 {
 			progress(nil, fmt.Sprintf("%.0f %%", pct))
 			return
@@ -357,6 +396,7 @@ func (s *Service) execYtdlp(ctx context.Context, r *jobs.Run, dir string, prog s
 		f := (float64(max(item-1, 0)) + pct/100) / float64(items)
 		progress(&f, fmt.Sprintf("Video %d/%d", item, items))
 	})
+	defer s.ytdlp.UseBinary(prog)()
 	start := s.now()
 	res, err := cmdext.Runner(prog).
 		Args(args).

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,46 @@ type PlaylistParams struct {
 	PlaylistID models.PlaylistID `json:"playlist"`
 	// TaskID runs only this task, also when it is paused ("Jetzt ausführen" of one task).
 	TaskID *models.DownloadTaskID `json:"task,omitempty"`
+	// Tasks and All are set when runs were merged in the queue: the named tasks (also when paused), plus the enabled
+	// ones if All.
+	Tasks []models.DownloadTaskID `json:"tasks,omitempty"`
+	All   bool                    `json:"all,omitempty"`
+}
+
+// named are the tasks a run names explicitly.
+func (p PlaylistParams) named() []models.DownloadTaskID {
+	res := slices.Clone(p.Tasks)
+	if p.TaskID != nil && !slices.Contains(res, *p.TaskID) {
+		res = append([]models.DownloadTaskID{*p.TaskID}, res...)
+	}
+	return res
+}
+
+// all reports whether the run includes every enabled task.
+func (p PlaylistParams) all() bool {
+	return p.All || len(p.named()) == 0
+}
+
+// mergeParams combines a queued run with a new one of the same playlist, so a playlist run arriving while a task run
+// waits (or the other way round) loses no task.
+func mergeParams(queued, incoming PlaylistParams) (PlaylistParams, bool) {
+	names := queued.named()
+	for _, id := range incoming.named() {
+		if !slices.Contains(names, id) {
+			names = append(names, id)
+		}
+	}
+	all := queued.all() || incoming.all()
+	changed := all != queued.all() || len(names) != len(queued.named())
+	res := PlaylistParams{PlaylistID: queued.PlaylistID}
+	switch {
+	case len(names) == 0:
+	case !all && len(names) == 1:
+		res.TaskID = &names[0]
+	default:
+		res.Tasks, res.All = names, all
+	}
+	return res, changed
 }
 
 type Config struct {
@@ -41,6 +82,8 @@ type Config struct {
 	TmpDir string
 	// WebDAVRetry zero value = the WebDAV client's default.
 	WebDAVRetry httpx.Backoff
+	// ReservedDirs are yotto's own folders (data, cache); local targets and archives must stay outside.
+	ReservedDirs []string
 }
 
 type Service struct {
@@ -84,7 +127,7 @@ func (s *Service) registerJobs(j *jobs.Service) {
 				return jobs.Meta{}, exerr.New(yotto.ErrEntityNotFound, "playlist not found").Str("playlist", string(p.PlaylistID)).Build()
 			}
 			title := pl.FullName()
-			if p.TaskID != nil {
+			if p.TaskID != nil && len(p.Tasks) == 0 {
 				t, err := s.db.GetDownloadTask(ctx, *p.TaskID)
 				if err != nil {
 					return jobs.Meta{}, err
@@ -93,17 +136,33 @@ func (s *Service) registerJobs(j *jobs.Service) {
 					return jobs.Meta{}, exerr.New(yotto.ErrEntityNotFound, "download task not found").Str("task", string(*p.TaskID)).Build()
 				}
 				title += " · " + t.Name
+			} else if names := p.named(); len(names) > 0 {
+				tasks, err := s.db.ListDownloadTasks(ctx, &p.PlaylistID)
+				if err != nil {
+					return jobs.Meta{}, err
+				}
+				var labels []string
+				if p.all() {
+					labels = append(labels, "aktive Tasks")
+				}
+				for _, t := range tasks {
+					if slices.Contains(names, t.ID) && (!p.all() || !t.Enabled) {
+						labels = append(labels, t.Name)
+					}
+				}
+				title += " · " + strings.Join(labels, ", ")
 			}
 			// one key for playlist and single-task runs: two runs of a task must never touch its archive at once
 			return jobs.Meta{Key: TypePlaylist + ":" + string(p.PlaylistID), Title: title, PlaylistID: &p.PlaylistID}, nil
 		},
 		Run:          s.runPlaylist,
 		ReportStatus: true,
+		Merge:        mergeParams,
 	})
 }
 
 // EnqueueRun queues a download of the playlist's enabled tasks, or of one task. While a run of the playlist is
-// queued, that run is returned instead.
+// queued, the request is merged into it and that run is returned.
 func (s *Service) EnqueueRun(ctx context.Context, pid models.PlaylistID, task *models.DownloadTaskID, o jobs.Options) (models.Job, error) {
 	j, _, err := s.playlistJob.Enqueue(ctx, PlaylistParams{PlaylistID: pid, TaskID: task}, o)
 	return j, err

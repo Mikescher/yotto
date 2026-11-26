@@ -51,6 +51,9 @@ type Service struct {
 
 	versions *versionCache
 
+	inUseMu sync.Mutex
+	inUse   map[string]int
+
 	updateJob *jobs.Type[UpdateParams]
 }
 
@@ -336,6 +339,9 @@ func (s *Service) SaveCookies(ctx context.Context, data []byte, actor *models.Ac
 	p := s.CookiesPath()
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return info, exerr.Wrap(err, "failed to create cookie directory").WithType(yotto.ErrFilesystem).Build()
+	}
+	if err := os.Chmod(filepath.Dir(p), 0o700); err != nil {
+		return info, exerr.Wrap(err, "failed to chmod cookie directory").WithType(yotto.ErrFilesystem).Build()
 	}
 	tmp := p + ".upload"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {

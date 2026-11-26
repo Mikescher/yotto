@@ -99,8 +99,9 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Library.AfterScan = app.Order.AfterScan
 	app.APISync = apisync.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Order)
 	app.Ytdlp = ytdlp.New(database, ev, app.Jobs, app.Settings, ytdlp.Config{DataDir: conf.DataDir})
-	app.Download = download.New(database, ev, app.Jobs, app.Conns, app.Ytdlp, app.Notify, app.Library, download.Config{TmpDir: conf.TmpDir()})
+	app.Download = download.New(database, ev, app.Jobs, app.Conns, app.Ytdlp, app.Notify, app.Library, download.Config{TmpDir: conf.TmpDir(), ReservedDirs: []string{conf.DataDir, conf.CacheDir}})
 	app.Playlists.Schedules = app.Jobs
+	app.Playlists.ReservedDirs = []string{conf.DataDir, conf.CacheDir}
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
 	app.Overview.RegisterModule(app.Media.HealthModule())

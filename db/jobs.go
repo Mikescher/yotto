@@ -70,6 +70,21 @@ func (d *Database) NextQueuedJobs(ctx context.Context, types []string, limit int
 	return r, nil
 }
 
+// QueuedJobByKey is the queued job with this key, nil if there is none.
+func (d *Database) QueuedJobByKey(ctx context.Context, key string) (*models.Job, error) {
+	r, err := sq.QuerySingleOpt[models.Job](ctx, d.sq, "SELECT * FROM jobs WHERE key = :k AND state = 'queued'", sq.PP{"k": key}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query queued job")
+	}
+	return r, nil
+}
+
+// UpdateQueuedJob replaces params and title of a job that is still queued; false if it is not.
+func (d *Database) UpdateQueuedJob(ctx context.Context, id models.JobID, params string, title string) (bool, error) {
+	n, err := d.exec(ctx, "UPDATE jobs SET params = :p, title = :t WHERE id = :id AND state = 'queued'", sq.PP{"id": id, "p": params, "t": title})
+	return n > 0, err
+}
+
 // ClaimJob moves a queued job to running; false if it is no longer queued (e.g. cancelled meanwhile).
 func (d *Database) ClaimJob(ctx context.Context, id models.JobID, now time.Time) (bool, error) {
 	n, err := d.exec(ctx, "UPDATE jobs SET state = 'running', started_at = :t, progress = NULL, progress_text = NULL WHERE id = :id AND state = 'queued'",

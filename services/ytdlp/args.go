@@ -1,7 +1,9 @@
 package ytdlp
 
 import (
+	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"yotto"
@@ -228,13 +230,60 @@ func QuoteArgs(args []string) string {
 	return strings.Join(parts, " ")
 }
 
-// Redact replaces secret option values (the proxy) for logs and the UI.
+// redacted are the options whose values Redact and Secrets hide, with their placeholder.
+var redacted = map[string]string{"--proxy": "<proxy>", "--cookies": "<cookies>"}
+
+// Redact replaces secret option values (proxy, cookie file) for logs and the UI.
 func Redact(args []string) []string {
 	res := append([]string(nil), args...)
 	for i := 0; i+1 < len(res); i++ {
-		if res[i] == "--proxy" {
-			res[i+1] = "<proxy>"
+		if ph, ok := redacted[res[i]]; ok {
+			res[i+1] = ph
+			i++
 		}
 	}
 	return res
+}
+
+// Secrets are the strings of args that must not appear in logs or error texts: the proxy URL with its credentials
+// (also percent-decoded, yt-dlp may print either) and the cookie file path. Longest first.
+func Secrets(args []string) []string {
+	var res []string
+	add := func(v string) {
+		if len(v) >= 4 && !slices.Contains(res, v) {
+			res = append(res, v)
+		}
+	}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "--cookies":
+			add(args[i+1])
+		case "--proxy":
+			add(args[i+1])
+			u, err := url.Parse(args[i+1])
+			if err != nil || u.User == nil {
+				continue
+			}
+			add(u.User.String())
+			name := u.User.Username()
+			if pw, ok := u.User.Password(); ok {
+				add(pw)
+				add(url.PathEscape(pw))
+				add(url.QueryEscape(pw))
+				add(name + ":" + pw)
+			} else {
+				add(name)
+			}
+		}
+	}
+	slices.SortStableFunc(res, func(a, b string) int { return len(b) - len(a) })
+	return res
+}
+
+// RedactText replaces every secret in s by "<redacted>".
+func RedactText(s string, secrets []string) string {
+	for _, sec := range secrets {
+		s = strings.ReplaceAll(s, sec, "<redacted>")
+	}
+	return s
 }

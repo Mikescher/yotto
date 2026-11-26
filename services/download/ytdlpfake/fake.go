@@ -17,8 +17,8 @@ import (
 // EnvScenario names the environment variable holding the path of the scenario JSON.
 const EnvScenario = "YOTTO_FAKE_YTDLP_SCENARIO"
 
-// Version is what --version prints.
-const Version = "2026.11.23"
+// Version is what --version prints; the suffix shows in the overview if the fake is ever installed by mistake.
+const Version = "2026.11.23-fake"
 
 type Video struct {
 	ID         string `json:"id"`
@@ -75,16 +75,20 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	sc := Scenario{}
-	if p := os.Getenv(EnvScenario); p != "" {
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			_, _ = fmt.Fprintln(stderr, "ERROR: fake scenario: "+err.Error())
-			return 1
-		}
-		if err := json.Unmarshal(raw, &sc); err != nil {
-			_, _ = fmt.Fprintln(stderr, "ERROR: fake scenario: "+err.Error())
-			return 1
-		}
+	p := os.Getenv(EnvScenario)
+	if p == "" {
+		// never pretend a successful, empty run where a real yt-dlp was expected
+		_, _ = fmt.Fprintln(stderr, "ERROR: this is yotto's fake yt-dlp ("+EnvScenario+" is not set); install the real yt-dlp")
+		return 1
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "ERROR: fake scenario: "+err.Error())
+		return 1
+	}
+	if err := json.Unmarshal(raw, &sc); err != nil {
+		_, _ = fmt.Fprintln(stderr, "ERROR: fake scenario: "+err.Error())
+		return 1
 	}
 	if sc.CallsFile != "" {
 		appendLine(sc.CallsFile, o.url)

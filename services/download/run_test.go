@@ -686,6 +686,26 @@ func TestDownloadArchiveReadErrorStops(t *testing.T) {
 	}
 }
 
+// Lines another writer appends to the archive during the run are kept; the run's entries go after them.
+func TestDownloadArchiveChangedDuringRun(t *testing.T) {
+	h := newHarness(t)
+	h.dav.add(archivePath, []byte("youtube vid00000001\r\n"))
+	h.svc.SetBeforeDownload(func(ctx context.Context, r *jobs.Run, tr *TaskRun) error {
+		h.dav.add(archivePath, []byte("youtube vid00000001\r\nyoutube other000001\r\nyoutube vid00000004\r\n"))
+		return nil
+	})
+	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
+	j := h.run()
+	h.mustState(j, models.JobStateOK)
+	arch, _ := h.dav.file(archivePath)
+	if string(arch) != "youtube vid00000001\r\nyoutube other000001\r\nyoutube vid00000004\r\nyoutube vid00000002\r\n" {
+		t.Fatalf("archive %q", arch)
+	}
+	if !strings.Contains(h.log(j), "während des Laufs geändert") {
+		t.Fatal("no warning")
+	}
+}
+
 // Local target and archive: a missing archive starts empty, existing files are never overwritten (the video still
 // counts as stored), and the playlist's library is rescanned.
 func TestDownloadLocalTargetNoOverwriteAndRescan(t *testing.T) {
@@ -796,5 +816,70 @@ func TestDownloadSingleTaskOrderAndHook(t *testing.T) {
 	h.mustState(h.run(), models.JobStateOK)
 	if !slices.Equal(hooked, []string{"Video", "Audio"}) {
 		t.Fatalf("order %q", hooked)
+	}
+}
+
+func TestValidateLocations(t *testing.T) {
+	h := newHarness(t)
+	other := models.NewPlaylistID()
+	task := func(mut func(*models.DownloadTask)) *Input {
+		tk := h.task
+		tk.ID, tk.PlaylistID, tk.Name = "", other, "Other"
+		mut(&tk)
+		return &Input{Config: models.NewPlaylistDownload(other), Tasks: []models.DownloadTask{tk}}
+	}
+	check := func(name string, in *Input, sc Scope, want string) {
+		t.Helper()
+		err := Validate(h.ctx, h.db, in, ytPlaylist, sc)
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: %v, want %q", name, err, want)
+		}
+	}
+
+	check("archive of another playlist", task(func(*models.DownloadTask) {}), Scope{Playlist: &other}, "dasselbe Archive")
+	check("own task", &Input{Config: h.cfg, Tasks: []models.DownloadTask{h.task}}, Scope{Playlist: &h.pl.ID}, "")
+	twice := &Input{Config: h.cfg, Tasks: []models.DownloadTask{h.task, h.task}}
+	twice.Tasks[1].ID, twice.Tasks[1].Name = "", "Second"
+	check("two tasks, one archive", twice, Scope{Playlist: &h.pl.ID}, "dasselbe Archive")
+
+	lib := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(lib, link); err != nil {
+		t.Fatal(err)
+	}
+	local := func(target string) *Input {
+		return task(func(tk *models.DownloadTask) {
+			tk.TargetConnectionID, tk.TargetPath = nil, target
+			tk.ArchivePath = "Other.archive"
+		})
+	}
+	check("library through a symlink", local(filepath.Join(link, "sub")), Scope{LibraryPaths: []string{lib}}, "Bibliotheksordner")
+	check("library", local(lib), Scope{LibraryPaths: []string{lib}}, "Bibliotheksordner")
+	check("reserved", local(filepath.Join(h.dataDir, "x")), Scope{ReservedDirs: []string{h.dataDir}}, "eigenem Ordner")
+	check("outside", local(filepath.Join(t.TempDir(), "raw")), Scope{LibraryPaths: []string{lib}, ReservedDirs: []string{h.dataDir}}, "")
+}
+
+// A library added after the task was saved stops a local target inside it before yt-dlp runs.
+func TestDownloadRefusesTargetInLibrary(t *testing.T) {
+	h := newHarness(t)
+	lib := t.TempDir()
+	h.task.TargetConnectionID, h.task.TargetPath = nil, filepath.Join(lib, "Raw")
+	h.save(h.task)
+	l := models.NewPlaylistLibrary(h.pl.ID)
+	l.Path = lib
+	if err := h.db.SavePlaylistLibrary(h.ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
+	j := h.run()
+	h.mustState(j, models.JobStateFailed)
+	if h.callCount() != 0 || !strings.Contains(*j.Error, "Bibliotheksordner") {
+		t.Fatalf("calls %d, error %s", h.callCount(), *j.Error)
+	}
+	if _, err := os.Stat(h.task.TargetPath); !os.IsNotExist(err) {
+		t.Fatal("wrote into the library")
 	}
 }

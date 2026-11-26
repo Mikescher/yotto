@@ -88,6 +88,9 @@ type Definition[P any] struct {
 	ManualStart bool
 	// ReportStatus passes ok/failed results to the finish hook, which notifies on a change per job key.
 	ReportStatus bool
+	// Merge combines the params of a queued job with those of a new enqueue with the same key (instead of dropping
+	// the new ones); changed = false leaves the queued job as it is.
+	Merge func(queued, incoming P) (merged P, changed bool)
 }
 
 // Finished is passed to the finish hook after a job ended as ok, failed or skipped (not after cancellation).
@@ -109,6 +112,7 @@ type typeEntry struct {
 	reportStatus     bool
 	decode           func(raw string) (any, error)
 	describe         func(ctx context.Context, p any) (Meta, error)
+	merge            func(queued string, p any) (any, bool, error)
 	run              func(ctx context.Context, r *Run, p any) error
 	zero             func() any
 }
@@ -230,6 +234,16 @@ func Register[P any](s *Service, d Definition[P]) *Type[P] {
 		run:      func(ctx context.Context, r *Run, p any) error { return d.Run(ctx, r, p.(P)) },
 		zero:     func() any { var p P; return p },
 	}
+	if d.Merge != nil {
+		te.merge = func(queued string, p any) (any, bool, error) {
+			q, err := te.decode(queued)
+			if err != nil {
+				return nil, false, err
+			}
+			m, changed := d.Merge(q.(P), p.(P))
+			return m, changed, nil
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -340,16 +354,53 @@ func (s *Service) enqueue(ctx context.Context, te *typeEntry, p any, o Options) 
 		j.ParentID = new(o.Parent.job.ID)
 	}
 
+	merged := false
+	if te.merge != nil && meta.Key != "" {
+		if merged, err = s.mergeQueued(ctx, te, meta.Key, p); err != nil {
+			return models.Job{}, false, err
+		}
+	}
+
 	res, created, err := s.db.EnqueueJob(ctx, j)
 	if err != nil {
 		return models.Job{}, false, exerr.Wrap(err, "failed to enqueue job").Str("type", te.name).Build()
 	}
-	if created {
+	if created || merged {
 		s.publishJob(res)
 		s.touchSummary()
 	}
 	s.wakeDispatcher()
 	return res, created, nil
+}
+
+// mergeQueued folds p into the queued job with this key; false if there is none, nothing changed or it started
+// meanwhile (then the caller enqueues p as a new job).
+func (s *Service) mergeQueued(ctx context.Context, te *typeEntry, key string, p any) (bool, error) {
+	ex, err := s.db.QueuedJobByKey(ctx, key)
+	if err != nil || ex == nil {
+		return false, err
+	}
+	m, changed, err := te.merge(ex.Params, p)
+	if err != nil || !changed {
+		return false, err
+	}
+	meta, err := te.describe(ctx, m)
+	if err != nil {
+		return false, exerr.Wrap(err, "failed to describe job").Str("type", te.name).Build()
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return false, exerr.Wrap(err, "failed to marshal job params").WithType(yotto.ErrInternal).Str("type", te.name).Build()
+	}
+	title := meta.Title
+	if title == "" {
+		title = te.label
+	}
+	ok, err := s.db.UpdateQueuedJob(ctx, ex.ID, string(raw), title)
+	if err != nil {
+		return false, exerr.Wrap(err, "failed to merge queued job").Str("type", te.name).Build()
+	}
+	return ok, nil
 }
 
 // EnqueueByName queues a job of a type known only by name, e.g. from a schedule; rawParams is JSON ("" = zero params).
@@ -557,6 +608,12 @@ func (s *Service) dispatchPool(ctx context.Context, name string) {
 			cancel()
 			s.release(p, j)
 			continue
+		}
+		if te.merge != nil {
+			// params may have been merged after NextQueuedJobs read them; after the claim they are final
+			if fresh, err := s.db.GetJob(ctx, j.ID); err == nil && fresh != nil {
+				rj.job.Params, rj.job.Title = fresh.Params, fresh.Title
+			}
 		}
 		rj.job.State = models.JobStateRunning
 		rj.job.StartedAt = &now

@@ -201,7 +201,14 @@ func TestUpdateInstallsAndReplaces(t *testing.T) {
 	if _, err := os.Stat(real1); err != nil {
 		t.Fatal("previous version removed while a download may still run it")
 	}
+	release := h.svc.UseBinary(real1)
 	fake.version.Store("2026.11.25")
+	h.update(false)
+	if _, err := os.Stat(real1); err != nil {
+		t.Fatal("version in use removed")
+	}
+	release()
+	fake.version.Store("2026.11.26")
 	h.update(false)
 	if _, err := os.Stat(real1); !os.IsNotExist(err) {
 		t.Fatal("version before the previous one kept")
@@ -211,11 +218,11 @@ func TestUpdateInstallsAndReplaces(t *testing.T) {
 	}
 
 	st, err := h.svc.Status(h.ctx)
-	if err != nil || st.State.Version != "2026.11.25" || st.State.Latest != "2026.11.25" || st.State.Error != "" || st.State.InstalledAt == nil {
+	if err != nil || st.State.Version != "2026.11.26" || st.State.Latest != "2026.11.26" || st.State.Error != "" || st.State.InstalledAt == nil {
 		t.Fatalf("%+v %v", st.State, err)
 	}
 	evs, err := h.db.ListEvents(h.ctx, db.EventFilter{Types: []models.EventType{models.EventYtdlpUpdated}}, 10, 0)
-	if err != nil || len(evs) != 3 {
+	if err != nil || len(evs) != 4 {
 		t.Fatalf("events %d %v", len(evs), err)
 	}
 }

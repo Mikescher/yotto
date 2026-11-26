@@ -29,7 +29,7 @@ func ParseArchive(raw []byte) *Archive {
 func archiveLines(raw []byte) []string {
 	var res []string
 	for l := range strings.SplitSeq(string(raw), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = strings.TrimSpace(strings.TrimPrefix(l, "\uFEFF")); l != "" {
 			res = append(res, l)
 		}
 	}
@@ -61,16 +61,20 @@ func (a *Archive) Len() int {
 	return len(a.entries)
 }
 
-// Bytes is the original content followed by the added entries.
+// Bytes is the original content followed by the added entries, in the line ending of the original.
 func (a *Archive) Bytes() []byte {
+	nl := "\n"
+	if bytes.Contains(a.raw, []byte("\r\n")) {
+		nl = "\r\n"
+	}
 	var b bytes.Buffer
 	b.Write(a.raw)
 	if len(a.added) > 0 && len(a.raw) > 0 && a.raw[len(a.raw)-1] != '\n' {
-		b.WriteByte('\n')
+		b.WriteString(nl)
 	}
 	for _, e := range a.added {
 		b.WriteString(e)
-		b.WriteByte('\n')
+		b.WriteString(nl)
 	}
 	return b.Bytes()
 }

@@ -46,38 +46,69 @@ func (s *Service) webdavClient(ctx context.Context, r *jobs.Run, id models.Conne
 // fetchArchive reads the task's archive. Only a missing file (404, ENOENT) starts an empty archive; every other
 // error fails the task, an archive that cannot be read must not lead to downloading everything again.
 func (s *Service) fetchArchive(ctx context.Context, r *jobs.Run, t models.DownloadTask) (*Archive, error) {
-	if t.ArchiveIsLocal() {
-		raw, err := readLimited(t.ArchivePath)
-		if errors.Is(err, fs.ErrNotExist) {
-			r.Warnf("Archive %s fehlt: Start mit leerem Archive", t.ArchivePath)
-			return ParseArchive(nil), nil
-		}
-		if err != nil {
-			return nil, exerr.Wrap(err, "Archive nicht lesbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("file", t.ArchivePath).Build()
-		}
-		return ParseArchive(raw), nil
-	}
-	c, err := s.webdavClient(ctx, r, *t.ArchiveConnectionID)
+	raw, missing, err := s.readArchive(ctx, r, t)
 	if err != nil {
 		return nil, err
 	}
+	if missing {
+		r.Warnf("Archive %s fehlt: Start mit leerem Archive", locationLabel(t.ArchiveConnectionID, t.ArchivePath))
+	}
+	return ParseArchive(raw), nil
+}
+
+// readArchive returns the archive's content; missing = the file does not exist.
+func (s *Service) readArchive(ctx context.Context, r *jobs.Run, t models.DownloadTask) ([]byte, bool, error) {
+	if t.ArchiveIsLocal() {
+		raw, err := readLimited(t.ArchivePath)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, true, nil
+		}
+		if err != nil {
+			return nil, false, exerr.Wrap(err, "Archive nicht lesbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("file", t.ArchivePath).Build()
+		}
+		return raw, false, nil
+	}
+	c, err := s.webdavClient(ctx, r, *t.ArchiveConnectionID)
+	if err != nil {
+		return nil, false, err
+	}
 	body, err := c.Get(ctx, t.ArchivePath)
 	if webdav.IsNotFound(err) {
-		r.Warnf("Archive %s fehlt auf WebDAV (404): Start mit leerem Archive", t.ArchivePath)
-		return ParseArchive(nil), nil
+		return nil, true, nil
 	}
 	if err != nil {
-		return nil, exerr.Wrap(explainWebDAV(err), "Archive nicht lesbar").Build()
+		return nil, false, exerr.Wrap(explainWebDAV(err), "Archive nicht lesbar").Build()
 	}
 	defer func() { _ = body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(body, maxArchiveBytes+1))
 	if err != nil {
-		return nil, exerr.Wrap(explainWebDAV(err), "Archive nicht lesbar").Build()
+		return nil, false, exerr.Wrap(explainWebDAV(err), "Archive nicht lesbar").Build()
 	}
 	if len(raw) > maxArchiveBytes {
-		return nil, exerr.New(yotto.ErrExternal, "Archive ist größer als 64 MB; ist der Pfad richtig?").Build()
+		return nil, false, exerr.New(yotto.ErrExternal, "Archive ist größer als 64 MB; ist der Pfad richtig?").Build()
 	}
-	return ParseArchive(raw), nil
+	return raw, false, nil
+}
+
+// updateArchive appends the added entries of final to the archive as it is now: lines written meanwhile by someone
+// else (another run, a legacy script) are kept. fetched is the archive as read at the start of the run.
+func (s *Service) updateArchive(ctx context.Context, r *jobs.Run, t models.DownloadTask, fetched *Archive, final *Archive) (int, error) {
+	raw, missing, err := s.readArchive(ctx, r, t)
+	if err != nil {
+		return 0, exerr.Wrap(err, "Archive vor dem Zurückschreiben nicht lesbar, nicht geschrieben").Build()
+	}
+	next := final
+	if !missing && !bytes.Equal(raw, fetched.raw) {
+		r.Warnf("Archive wurde während des Laufs geändert; die neuen Einträge werden an den aktuellen Stand angehängt")
+		next = ParseArchive(raw)
+		for _, e := range final.Added() {
+			next.Add(e)
+		}
+	}
+	if len(next.Added()) == 0 {
+		return 0, nil
+	}
+	return len(next.Added()), s.writeArchive(ctx, r, t, next.Bytes())
 }
 
 func readLimited(p string) ([]byte, error) {

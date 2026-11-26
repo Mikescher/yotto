@@ -35,6 +35,8 @@ type Service struct {
 	events *events.Service
 	// Schedules stores the API-sync schedule; nil leaves schedules alone (tests).
 	Schedules ScheduleStore
+	// ReservedDirs are yotto's own folders (data, cache); download tasks must not write there.
+	ReservedDirs []string
 }
 
 func New(d *db.Database, ev *events.Service) *Service {
@@ -141,7 +143,7 @@ func (s *Service) normalize(ctx context.Context, in *Input, self *models.Playlis
 		if err != nil {
 			return err
 		}
-		if err := download.Validate(ctx, s.db, dl, in.YoutubePlaylistID, libs); err != nil {
+		if err := download.Validate(ctx, s.db, dl, in.YoutubePlaylistID, download.Scope{Playlist: self, LibraryPaths: libs, ReservedDirs: s.ReservedDirs}); err != nil {
 			return err
 		}
 	}
