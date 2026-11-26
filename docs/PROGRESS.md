@@ -74,3 +74,8 @@ Paketplan:
 - Akzeptanz: Hover 1 Request ✓, < 200 ms ✓ (Übersicht bei 62k knapp 77–160 ms), H.264-mkv 0,65 s ✓, Neustart ✓, Migration ≥ 95 % **nicht prüfbar** (M9).
 - M9-Risiken: runconf-Pfade müssen exakt stimmen; ersetzte Dateien nicht erkennbar; Umlaute nur per Test. M2 fertig.
 
+### M2 Review · b648c34
+- 18 Bugs behoben: Job-Log-Tail bei langen Zeilen, Shutdown-Status, migrate-cache robust (kaputte .dat, geänderte Videos, unterbrochene Läufe, SIGINT), Übersicht gegen hängende Mounts begrenzt (100 ms, 30 s Cache) + Indizes (Migration 0006), Events trotz Abbruch, Verwaiste-Löschen vs. Neuerzeugung, Video-Lock beim Transcode, pausierte Live-Streams enden nach 90 s, ffmpeg nie im Bibliotheksordner.
+- Nicht geändert: Dry-Run ohne read-only-DB, offene Dateien bei frühem Client-Abbruch (bräuchte goext), ms-Race migrate-cache vs. Abgleich.
+- M2 fertig.
+
