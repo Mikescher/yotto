@@ -67,10 +67,11 @@ func (f EventFilter) where(pp sq.PP) string {
 	return strings.Join(where, " AND ")
 }
 
-// ListEvents returns matching events, newest first.
+// ListEvents returns matching events, newest first. Ties within a millisecond are broken by rowid (insertion order):
+// event IDs are random.
 func (d *Database) ListEvents(ctx context.Context, f EventFilter, limit int, offset int) ([]models.Event, error) {
 	pp := sq.PP{"lim": limit, "off": offset}
-	r, err := sq.QueryAll[models.Event](ctx, d.sq, "SELECT * FROM events WHERE "+f.where(pp)+" ORDER BY created_at DESC, id DESC LIMIT :lim OFFSET :off", pp, sq.SModeExtended, sq.Safe)
+	r, err := sq.QueryAll[models.Event](ctx, d.sq, "SELECT * FROM events WHERE "+f.where(pp)+" ORDER BY created_at DESC, rowid DESC LIMIT :lim OFFSET :off", pp, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to query events")
 	}
@@ -87,7 +88,7 @@ func (d *Database) ListVideoEvents(ctx context.Context, id models.VideoID, limit
 	r, err := sq.QueryAll[models.Event](ctx, d.sq, `
 		SELECT * FROM events
 		WHERE video_id = :v OR id IN (SELECT event_id FROM event_videos WHERE video_id = :v)
-		ORDER BY created_at DESC, id DESC LIMIT :lim`, sq.PP{"v": id, "lim": limit}, sq.SModeExtended, sq.Safe)
+		ORDER BY created_at DESC, rowid DESC LIMIT :lim`, sq.PP{"v": id, "lim": limit}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to query video events")
 	}

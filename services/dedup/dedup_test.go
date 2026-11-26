@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"yotto/db"
+	"yotto/internal/nonet"
 	"yotto/models"
 	"yotto/services/connections"
 	"yotto/services/connections/scntest"
@@ -36,7 +37,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(ytdlpfake.EnvScenario) != "" {
 		os.Exit(ytdlpfake.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	nonet.Main(m)
 }
 
 // llmFake is an OpenAI-compatible chat completions server; answer decides per prompt.

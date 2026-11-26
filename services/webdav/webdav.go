@@ -8,7 +8,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -148,20 +147,15 @@ func noRedirects(hc *http.Client) *http.Client {
 	return &c
 }
 
+// defaultHTTPClient clones http.DefaultTransport (dialer, proxy, HTTP/2) instead of building one, so the test network
+// guard applies.
 func defaultHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			DialContext:         dialer.DialContext,
-			ForceAttemptHTTP2:   true,
-			TLSHandshakeTimeout: 30 * time.Second,
-			// Counted after the request body is sent: Nextcloud may need minutes to finalise a multi-GB upload.
-			ResponseHeaderTimeout: 5 * time.Minute,
-			IdleConnTimeout:       90 * time.Second,
-			MaxIdleConnsPerHost:   4,
-		},
-	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSHandshakeTimeout = 30 * time.Second
+	// Counted after the request body is sent: Nextcloud may need minutes to finalise a multi-GB upload.
+	tr.ResponseHeaderTimeout = 5 * time.Minute
+	tr.MaxIdleConnsPerHost = 4
+	return &http.Client{Transport: tr}
 }
 
 // cleanPath normalises a caller path to "a/b/c" (no leading/trailing slash) and rejects "..".
