@@ -98,3 +98,9 @@ Paketplan:
 - 11 behoben: WebDAV-Redirect als Scheinerfolg, PUT-Retry-Race, 207 bei DELETE/MOVE; **YouTube 200 ohne items → hätte in M5 alles als gelöscht markiert**; API-Key bei Cross-Host-Redirect; Retry-After/Quota; Überfällig-Race + sofort überfällig nach Reaktivierung; Migrations-Event; LLM-Testprompt-Tokens.
 - Nicht geändert: kein Stall-Timeout bei WebDAV-Streams, SSH-Key einer Git-Verbindung nicht entfernbar, `max_completion_tokens` nicht überall kompatibel. M4 fertig.
 
+### M5a – API-Sync, Reihenfolge, TVC-Export · e4ee51e
+- Migrationen für playlist_apisync/yt_items/yt_item_titles, Job `apisync.playlist` (Diff, SCN-Regel, Events, Quota nach pazifischem Tag), API-Sync-Abschnitt im Formular, TVC-Writer, Matrix-Spalte.
+- Golden-Test: 999 echte TVC-Dateien, 418 byte-identisch, 580 alte CRLF-Dateien identisch bis auf CR, 1 Datei von 2015 mit "time"-Feld weicht ab. Akzeptanz-Tests gegen Fakes ✓.
+- Reihenfolge: Order-Datei bleibt Stand, nur YouTube-Änderungen werden übertragen (Favorites weicht in 62/920 von YT ab). Schalter "Neue Videos oben" muss beim Umstieg für Favorites an.
+- Prüfen im Review: löst das Verschwinden eines bereits als gelöscht markierten Eintrags wirklich eine SCN aus (Skript-Regel)? 9 DECISIONS-Einträge.
+
