@@ -3,7 +3,7 @@
 ## Morgen-Zusammenfassung (2026-11-26)
 
 M0–M8 sind fertig, jeweils mit Review-Agent danach. 104 Commits auf master (nichts gepusht, keine Tags, goext unverändert),
-14 Migrationen, 6 Werkzeuge unter `cmd/scripts/` (davon `fake-ytdlp` nur für Tests). `make build`, `make test`, `make lint`
+16 Migrationen, 6 Werkzeuge unter `cmd/scripts/` (davon `fake-ytdlp` nur für Tests). `make build`, `make test`, `make lint`
 sind am Ende grün. Echte Daten wurden nur gelesen; in /home/mike/Nextcloud ist seit Laufbeginn keine Datei neu entstanden.
 
 Lokal zum Ansehen: `make run`, DB `_run-data/app/yotto.db` (24 Playlists aus der runconf, gescannt, Favorites mit
@@ -15,7 +15,7 @@ TVC-Historie), Admin-Passwort `PifZuzoftGibikso`. Die lokale Dev-Config erzwingt
 |---|---|---|
 | M0 Fundament | fertig | Push/CI-Deploy (Secret + Zielhost fehlen) |
 | M1 Bibliothek | fertig | Safari/iOS |
-| M2 Jobs & Medien | fertig | Hash-Stichprobe und ≥ 95 %-Migration gegen echten Alt-Cache (lokal keiner vorhanden) |
+| M2 Jobs & Medien | fertig | Hash-Stichprobe und ≥ 95 %-Migration gegen echten Alt-Cache (lokal keiner vorhanden); Dauer der Prüfsummen auf der Produktionsplatte |
 | M3 Reihenfolge | fertig | Live-Vergleich Favorites (Ersatzprüfung: 945 Videos, 0 Abweichungen) |
 | M4 Verbindungen | fertig | echte Dienste; "Überfällig" nur per Test |
 | M5 API-Sync | fertig | echter YouTube-Sync, TVC-Upload, Lösch-SCN (nur gegen Fakes) |
@@ -30,7 +30,7 @@ HLS-Links erneuerten ihre Signatur selbst. Alles behoben.
 
 ### Entscheidungen, die du dir ansehen solltest
 
-209 Einträge in [DECISIONS.md](DECISIONS.md); Auswahl (Z. = Zeile dort). Achtung: Die Agents haben PLAN.md an ihre
+211 Einträge in [DECISIONS.md](DECISIONS.md); Auswahl (Z. = Zeile dort). Achtung: Die Agents haben PLAN.md an ihre
 Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur im Diff gegen `6eb6239`.
 
 **M0**
@@ -50,8 +50,9 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
 **M2**
 - **Preview-Sprites** (Z. 79) – 320×180 statt 480 px, Keyframe-Frames (bis ~5 s daneben), dafür schnell.
 - **Transcode-Cache-Limit 100 GB** (Z. 88) – voll → Vorab-Transcode endet als "Cache voll".
-- **Wöchentlicher Index-Abgleich löscht unbekannte Dateien** (Z. 92) in `thumb/`, `preview/`, `transcode/` (älter als 1 h) – auf dem geteilten Volume relevant.
-- **Legacy-Hash** (Z. 94) – runconf-`path` + `rel_path` ohne Unicode-Normalisierung; Pfade müssen exakt stimmen.
+- **Cache per SHA-256 der Videodatei** (Z. 214) – jede Datei wird einmal ganz gelesen (erster Lauf nach dem Update hasht die ganze Bibliothek, Medien-Pool 1 gleichzeitig); dafür überlebt der Cache Umbenennen/Mount-Wechsel und Kopien teilen ihn. Der bisherige lokale Cache wurde nicht übernommen.
+- **Wöchentlicher Index-Abgleich löscht unbekannte Dateien** (Z. 92) in `thumb/`, `preview/`, `transcode/` (älter als 1 h) und Einträge, deren Prüfsumme keine Videozeile mehr hat – auf dem geteilten Volume relevant.
+- **Legacy-Hash** (Z. 94) – runconf-`path` + `rel_path` ohne Unicode-Normalisierung; Pfade müssen exakt stimmen. migrate-cache hasht zusätzlich die Videodateien (Z. 215) – Laufzeit am Umstiegstag einplanen.
 - **migrate-cache verschiebt `stream_*.webm`** (Z. 95) – der alte Viewer verliert seine Transcodes; Rückweg eingeschränkt.
 
 **M3**

@@ -69,12 +69,12 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`; `playlist_thumbexport`: enabled, Verbindung (NULL = lokal), Zielpfad, Format png/jpg, Modus manual/auto + last_run/last_success/last_error) |
 | `thumbexport_items` | je Video das zuletzt exportierte (oder schon vorhandene) Thumbnail: Ziel (`<Verbindung>\|<Pfad>`), Pfad, Ergebnis exported/exists, Quelle size/mtime |
 | `download_tasks` | playlist, name (eindeutig je Playlist), enabled, sort, preset, output_template (nur Dateiname mit `%(ext)s`), target_connection + target_path, archive_connection + archive_path (Verbindung NULL = lokaler Pfad im Container, nie in einem Bibliotheksordner oder in yottos Daten-/Cache-Ordner, auch nicht über Symlinks; kein Archive wird von zwei Tasks geteilt), last_run/last_success/last_error |
-| `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
+| `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since, file_hash (SHA-256 der Datei) + Größe/mtime, zu denen sie berechnet wurde |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
 | `yt_item_titles` | Titelhistorie je Playlist (playlist, video_id, title, seen_from, seen_to = letzte Sichtung, source) |
 | `api_quota` | YouTube-API-Einheiten je Verbindung und Tag (pazifische Zeit) |
 | `order_entries` | jede Zeile der Order-Datei: playlist, line, kind (entry/comment/error), extractor, entry_id, date, comment, raw (importierter Text; NULL = von yotto angehängt), added_at |
-| `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
+| `cache_entries` | hash (= `videos.file_hash`), kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), error, created, last_access (LRU) |
 | `video_probes` | ffprobe je Video: source_size/mtime, Dauer, Container, Video-/Audio-Codec, Auflösung, fps, Bitrate, Fehler |
 | `dedup_decisions` | je Task und neuer YouTube-ID: Kandidat (Titel, Uploader, Dauer, Datum, Quelle api/ytdlp), Match (Bibliotheks-Video bzw. Archive-Eintrag, Momentaufnahme), Vorfilter-Score + alle Kandidaten, LLM-Antwort (duplicate, confidence, reason, Modell, Fehler), Entscheidung duplicate/keep/error, Schwelle, Dry-Run, archived_at, overridden(+_at/_by), restored_at |
 | `jobs` | num (laufende Nummer), type, key (Dedupe), state, priority, trigger, title, params (JSON), playlist/video/account, parent/retry_of/schedule_key, progress + progress_text, result, error, created/started/finished; Log-Pfad = `/app/logs/jobs/<id>.log` (aus der ID) |
@@ -187,8 +187,10 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 - **Previews**: 8–32 Frames (alte Abstandsformel, je Keyframe an/vor der Zeit) als **ein Sprite-Bild** (JPEG, Zellen 320 × 180, max. 8 Spalten)
   + Frames/Raster/Zeiten in `cache_entries.meta`. Hover spielt die Frames per Timer ab (~400 ms je Frame, wie bisher), Timeline zeigt sie als Streifen.
   Ein Request pro Video statt N.
-- **Jobs**: `media.playlist` je Playlist (Probe → Thumbnails → Previews, dann `media.transcode` einreihen; Events gesammelt), Zeitplan `media.generate_all`, nach Scans mit
-  Änderungen und manuell; `media.video` für ein einzelnes Video auf Anfrage. Fehlversuche werden gespeichert und erst nach Dateiänderung wiederholt.
+- **Prüfsumme**: SHA-256 der Videodatei, gestreamt und abbrechbar, als erste Phase der Medien-Jobs; neu nur, wenn sich Größe oder mtime ändern.
+  Cache-Dateien hängen an ihr (siehe Cache-Layout), ohne Prüfsumme gibt es keine.
+- **Jobs**: `media.playlist` je Playlist (Prüfsummen → Probe → Thumbnails → Previews, dann `media.transcode` einreihen; Events gesammelt), Zeitplan `media.generate_all`, nach Scans mit
+  Änderungen und manuell; `media.video` für ein einzelnes Video auf Anfrage. Fehlversuche werden gespeichert und erst nach einer Inhaltsänderung wiederholt.
 - **Transcode**: Profile konfigurierbar (Einstellungen). Standard **H.264/AAC als fragmentiertes MP4** (`libx264 -preset veryfast`,
   max. 720p), Alternativen VP9/Opus WebM und eigene ffmpeg-Argumente. Kein Hardware-Encoding (Server hat keins).
   Live (`/media/live/<id>?t=<sek>`): ffmpeg schreibt nach stdout, direkt in den HTTP-Response. Seeking: der Player kennt die Dauer
@@ -202,7 +204,7 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   und echte Dauer im Player.
   Pro Playlist optional **Vorab-Transcode in den Cache** (wie `cron-convert`) als Job `media.transcode` im eigenen Pool, nur für
   Dateien, die Browser nicht direkt abspielen; gecachte Dateien werden seekable ausgeliefert (`/media/transcode/<id>`).
-  Gültig nur bei gleicher Quelle und gleichen Encode-Argumenten (Signatur in `meta`). Größenlimit + LRU (letzte Wiedergabe bzw. Download).
+  Gültig nur bei gleichen Encode-Argumenten (Signatur in `meta`). Größenlimit + LRU (letzte Wiedergabe bzw. Download).
 - **Wiedergabemodi**: Automatisch (Datei, wenn der Browser den Codec kann – auf iPhone/iPad nur MP4/M4V/MOV –, sonst gecachter MP4-Transcode,
   sonst HLS, wo der Browser es nativ spielt, sonst Live-Transcode), Transcode, Datei, Download,
   VLC-Stream, YouTube. Default je Playlist, umschaltbar über einen Icon-Button in der Bibliothek. Bei externen Modi
@@ -217,24 +219,28 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 ### Cache-Layout (neu)
 
-`/cache/{thumb,preview,transcode}/<2 Zeichen>/<videoID>[-<variant>].<ext>` (die zwei Zeichen nach dem Präfix `VID`), ausgeliefert über
-`/media/thumb/<id>/<s|m>` und `/media/preview/<id>` mit `?v=<Version>` (immutable). Die DB (`cache_entries`) ist der Index:
+`/cache/{thumb,preview,transcode}/<erste 2 hex>/<sha256>[-<variant>].<ext>` mit der SHA-256 der Videodatei (Thumbnails `-s`/`-m`,
+Transcodes `-<profil>`, Preview ohne Variante), ausgeliefert über `/media/thumb/<videoID>/<s|m>` und `/media/preview/<videoID>` mit
+`?v=<Version>` (immutable, ETag = Prüfsumme + Version). Videos mit derselben Datei (Kopien, umbenannte Dateien, mehrere Playlists) teilen
+sich die Einträge; eine geänderte Datei bekommt eine neue Prüfsumme und damit neue Einträge, die alten sind verwaist. Die DB (`cache_entries`) ist der Index:
 Die Cache-Seite liest nur die DB (Aggregat über `videos` × `cache_entries`, als Snapshot im Medien-Service gehalten und im
 Hintergrund neu berechnet; Live-Nachricht `cache` bei Änderungen) und lädt dadurch sofort. Wartungsjobs: `maintenance.cache_reconcile`
-gleicht Index und Dateisystem ab (nur unter `thumb/`, `preview/`, `transcode/`: Dateien ohne Eintrag löschen, Einträge ohne Datei
-entfernen, Größen korrigieren; wöchentlich und manuell), `maintenance.cache_orphans` löscht Dateien verschwundener Videos und
-nicht mehr genutzte Transcodes (nur manuell). Invalidierung, wenn sich size/mtime der Quelle ändern. Das Wurzelverzeichnis des
+gleicht Index und Dateisystem ab (nur unter `thumb/`, `preview/`, `transcode/`: Einträge löschen, deren Prüfsumme keine Videozeile mehr hat,
+Dateien ohne Eintrag löschen, Einträge ohne Datei entfernen, Größen korrigieren; wöchentlich und manuell), `maintenance.cache_orphans`
+löscht zusätzlich Dateien, die nur noch verschwundene Videos haben, und nicht mehr genutzte Transcodes (nur manuell). Ein fehlender Ordner
+lässt die Videozeilen (mit Prüfsumme) stehen und löscht damit nichts automatisch. Das Wurzelverzeichnis des
 Volumes gehört dem alten Viewer (`prev_*.dat` …) und wird von yotto nie angefasst.
 
 ### Legacy-Migration (`cmd/scripts/migrate-cache`)
 
 Der alte Cache-Name ist `prefix + UPPER(hex(sha256(container_pfad)))`. Das Werkzeug:
 1. nimmt die alte runconf (Pfad-Mapping alter Container-Pfad → yotto-Playlist), das alte Cache-Verzeichnis und die yotto-DB,
-2. berechnet für jedes in yotto bekannte Video den alten Pfad und dessen Hash,
+2. berechnet für jedes in yotto bekannte Video den alten Pfad und dessen Hash, für Videos mit Legacy-Dateien zusätzlich die
+   SHA-256 der Videodatei (aus der DB übernommen, wenn Größe/mtime passen, sonst gelesen und gespeichert),
 3. konvertiert `prev_*.dat` → Sprite (JPEG-Frames dekodieren und zusammensetzen),
    `thumb_*.dat` → s/m-WebP (Blobs per Magic-Bytes erkennen, `m`-Blob nehmen, Rest neu skalieren),
    `stream_*.webm` → Transcode-Cache-Eintrag (VP9/WebM, auf Desktop direkt nutzbar),
-4. schreibt `cache_entries`; `--dry-run` zeigt nur die Statistik.
+4. schreibt `cache_entries` unter der Prüfsumme; `--dry-run` rechnet die Prüfsummen, schreibt aber nichts und zeigt nur die Statistik.
 
 Da der neue Cache unter `/cache` auf derselben Platte wie der alte liegt, werden Transcodes verschoben statt kopiert (bei EXDEV
 kopiert, das Original bleibt). Alter Pfad = runconf-`path` unverändert + `/` + `rel_path` (.NET `Path.Join`), Hash über die UTF-8-Bytes

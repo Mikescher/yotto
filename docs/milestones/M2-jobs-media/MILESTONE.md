@@ -50,6 +50,8 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
       Aktionen "Fehlende erzeugen", "Verwaiste löschen", "Index abgleichen"
       (Snapshot mit Hintergrund-Neuberechnung, Wartungsjobs `maintenance.cache_reconcile` / `maintenance.cache_orphans`)
 - [x] Watch-Seite (Tab "Datei & Metadaten"): Cache-Status je Art, "neu erzeugen"
+- [x] Cache-Dateien über die SHA-256 der Videodatei (`videos.file_hash`, Hash-Phase in `media.playlist`/`media.video`):
+      unabhängig von Pfad/Umbenennen, geteilt zwischen Playlists, alte Einträge verwaisen bei neuem Inhalt
 
 ### Legacy-Cache-Migration
 - [x] `cmd/scripts/migrate-cache --legacy-runconf … --legacy-cache … --db … [--cache …] [--path-map ALT=NEU] [--dry-run]` (Format in `docs/reference/youtube-dl-viewer.md`)
