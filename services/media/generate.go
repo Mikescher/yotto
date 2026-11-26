@@ -23,6 +23,8 @@ type videoState struct {
 	src     Source
 	probe   *models.VideoProbe
 	entries []models.CacheEntry
+	// loadEntries: entries were not read for src.Hash yet (hash computed in this run, or a single video)
+	loadEntries bool
 }
 
 func (st *videoState) needProbe(w Want) bool {
@@ -30,21 +32,31 @@ func (st *videoState) needProbe(w Want) bool {
 	return w.Force || p == nil || !p.Fresh(st.src.Size, st.src.MTime) || (w.Retry && p.Error != nil)
 }
 
+// needThumb and needPreview are false without a file hash: cache files are stored under it.
 func (st *videoState) needThumb(w Want) bool {
-	return w.Thumb && (w.Force || ThumbStale(st.src, st.entries) || (w.Retry && ThumbFailed(st.src, st.entries)))
+	return w.Thumb && st.src.Hash != "" && (w.Force || ThumbStale(st.src, st.entries) || (w.Retry && ThumbFailed(st.entries)))
 }
 
 func (st *videoState) needPreview(w Want) bool {
-	return w.Preview && (w.Force || PreviewStale(st.src, st.entries) || (w.Retry && PreviewFailed(st.src, st.entries)))
+	return w.Preview && st.src.Hash != "" && (w.Force || PreviewStale(st.entries) || (w.Retry && PreviewFailed(st.entries)))
 }
 
 // Stats counts the outcome of a run.
 type Stats struct {
+	Hashes   int
 	Probes   int
 	Thumbs   int
 	Previews int
 	Failed   int
 	firstErr error
+}
+
+func (st *Stats) addHashes(hs HashStats) {
+	st.Hashes += hs.Files
+	st.Failed += hs.Failed
+	if st.firstErr == nil {
+		st.firstErr = hs.firstErr
+	}
 }
 
 func (st *Stats) fail(err error) {
@@ -67,6 +79,7 @@ func (st Stats) Summary() string {
 	add(st.Thumbs, "Thumbnail", "Thumbnails")
 	add(st.Previews, "Preview", "Previews")
 	add(st.Probes, "Probe", "Probes")
+	add(st.Hashes, "Prüfsumme", "Prüfsummen")
 	add(st.Failed, "Fehler", "Fehler")
 	if len(parts) == 0 {
 		return "nichts zu tun"
@@ -76,12 +89,6 @@ func (st Stats) Summary() string {
 
 // stepProbeThumb runs the probe (if needed) and the thumbnail (if wanted and needed) of one video.
 func (s *Service) stepProbeThumb(ctx context.Context, lg Log, b *events.Batch, st *videoState, w Want, stats *Stats) {
-	unlock, err := s.lockCtx(ctx, st.src.ID)
-	if err != nil {
-		return
-	}
-	defer unlock()
-
 	if st.needProbe(w) {
 		p, err := s.probe(ctx, lg, st.src)
 		if ctx.Err() != nil {
@@ -101,6 +108,11 @@ func (s *Service) stepProbeThumb(ctx context.Context, lg Log, b *events.Batch, s
 	if !st.needThumb(w) {
 		return
 	}
+	unlock, err := s.lockCtx(ctx, st.src.Hash)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	start := time.Now()
 	res, err := s.thumb(ctx, lg, st.src, effectiveDuration(st.src, st.probe))
 	if ctx.Err() != nil {
@@ -130,7 +142,7 @@ func (s *Service) stepPreview(ctx context.Context, lg Log, b *events.Batch, st *
 	if !st.needPreview(w) {
 		return
 	}
-	unlock, err := s.lockCtx(ctx, st.src.ID)
+	unlock, err := s.lockCtx(ctx, st.src.Hash)
 	if err != nil {
 		return
 	}
@@ -166,6 +178,8 @@ func fmtDur(d time.Duration) string {
 
 func fmtBytes(n int64) string {
 	switch {
+	case n >= 10<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 	case n >= 1<<20:
 		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 	case n >= 1<<10:

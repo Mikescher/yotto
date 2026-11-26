@@ -69,7 +69,7 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
-	entries, err := h.app.DB.ListCacheEntries(ctx, v.ID)
+	entries, err := h.app.DB.ListCacheEntries(ctx, v.CacheHash())
 	if err != nil {
 		return ginext.Error(err)
 	}
@@ -89,7 +89,7 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	prof := ts.Build()
 	tc := views.TranscodeInfo{Profile: prof.Variant, LiveType: prof.MimeType(), Job: transcodeJob}
-	if e := media.UsableTranscode(v.Size, v.MTime, entries, prof); e != nil {
+	if e := media.UsableTranscode(entries, prof); e != nil {
 		tc.Cached, tc.CachedType = e, media.TranscodeMimeType(*e)
 	}
 
@@ -235,7 +235,7 @@ func (h Handler) Go(pctx ginext.PreContext) ginext.HTTPResponse {
 	case models.PlayModeFile:
 		target = h.app.MediaURLs.Sign("/media/file/"+string(vf.ID), *acc)
 	case models.PlayModeTranscode:
-		e, err := h.app.Media.CachedTranscode(ctx, vf.ID, vf.Size, vf.MTime)
+		e, err := h.app.Media.CachedTranscode(ctx, strOrEmpty(vf.FileHash))
 		if err != nil {
 			return ginext.Error(err)
 		}

@@ -52,7 +52,7 @@ func (h Handler) serveCacheEntry(ctx *ginext.AppContext, version string, id stri
 	if vf == nil || vf.MissingSince != nil || !canBrowse(reqctx.Account(ctx), vf.PlaylistID, vf.PlaylistEnabled, vf.LibraryEnabled) {
 		return notFound
 	}
-	e, err := h.app.DB.GetCacheEntry(ctx, vf.ID, kind, variant)
+	e, err := h.app.DB.GetCacheEntry(ctx, strOrEmpty(vf.FileHash), kind, variant)
 	if err != nil {
 		return ginext.Error(err)
 	}
@@ -70,6 +70,19 @@ func (h Handler) serveCacheEntry(ctx *ginext.AppContext, version string, id stri
 	}
 	return ginext.Seekable(path.Base(*e.Path), ctype, f).
 		WithHeader("Cache-Control", cc).
-		WithHeader("ETag", `"`+e.Version()+`"`).
+		WithHeader("ETag", cacheETag(*e)).
 		WithHeader("X-Content-Type-Options", "nosniff")
+}
+
+// cacheETag names the file content and the generation of a cache file: the file hash of the video plus the version
+// (regeneration, e.g. a forced one, keeps the hash).
+func cacheETag(e models.CacheEntry) string {
+	return `"` + e.Hash[:min(len(e.Hash), 16)] + "-" + e.Version() + `"`
+}
+
+func strOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

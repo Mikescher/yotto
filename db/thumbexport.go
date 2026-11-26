@@ -55,9 +55,9 @@ func (d *Database) SetThumbExportResult(ctx context.Context, pid models.Playlist
 func thumbExportPending(join string, target string) string {
 	return `
 	FROM videos v
-	JOIN cache_entries t ON t.video_id = v.id AND t.kind = 'thumb' AND t.variant = 'm' ` + join + `
+	JOIN cache_entries t ON t.hash = v.file_hash AND t.kind = 'thumb' AND t.variant = 'm' ` + join + `
 	WHERE v.missing_since IS NULL AND v.thumb_path IS NULL
-	  AND t.path IS NOT NULL AND t.source_size = v.size AND t.source_mtime = v.mtime
+	  AND t.path IS NOT NULL
 	  AND COALESCE(json_extract(t.meta, '$.source'), '') = ''
 	  AND NOT EXISTS (SELECT 1 FROM thumbexport_items x
 	                  WHERE x.video_id = v.id AND x.target = ` + target + ` AND x.source_size = v.size AND x.source_mtime = v.mtime)`

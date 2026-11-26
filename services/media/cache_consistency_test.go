@@ -17,7 +17,7 @@ import (
 
 func (f *fixture) cacheRow(v models.Video, kind models.CacheKind, variant string) db.CacheFileRow {
 	f.t.Helper()
-	r, err := f.db.GetCacheFile(f.ctx, v.ID, kind, variant)
+	r, err := f.db.GetCacheFile(f.ctx, v.CacheHash(), kind, variant)
 	if err != nil || r == nil {
 		f.t.Fatalf("cache row %s/%s of %s: %v", kind, variant, v.RelPath, err)
 	}
@@ -38,7 +38,7 @@ func TestDeleteOrphanRechecks(t *testing.T) {
 	f.writeVideo("a.mkv")
 	f.writeVideo("b.mkv")
 	f.scan()
-	a, b := f.video("a.mkv"), f.video("b.mkv")
+	a, b := f.hashed("a.mkv"), f.hashed("b.mkv")
 	p := f.profile()
 
 	// listed as orphan (other settings), then regenerated at the same path with the current ones
@@ -66,8 +66,10 @@ func TestDeleteOrphanRechecks(t *testing.T) {
 	if !orphanFile(listed, p) {
 		t.Fatal("preview of a missing video must be orphaned")
 	}
+	// the file is back (new mtime, so the media job hashes it again)
 	f.writeVideo("b.mkv")
 	f.scan()
+	f.hashed("b.mkv")
 	if _, deleted, err := f.media.deleteOrphan(f.ctx, listed, p); err != nil || deleted || !exists(f.media.absCache(bPreview)) {
 		t.Fatalf("cache of a returned video deleted: %v %v", deleted, err)
 	}
@@ -87,7 +89,7 @@ func TestCachePathIndexed(t *testing.T) {
 	f := newFixture(t)
 	f.writeVideo("a.mkv")
 	f.scan()
-	rel := f.cacheFile(f.video("a.mkv"), models.CacheKindPreview, "", ".jpg", 10, nil, false)
+	rel := f.cacheFile(f.hashed("a.mkv"), models.CacheKindPreview, "", ".jpg", 10, nil, false)
 	indexed, err := f.db.CachePathIndexed(f.ctx, rel)
 	if err != nil || !indexed {
 		t.Fatalf("CachePathIndexed: %v %v", indexed, err)
@@ -101,7 +103,7 @@ func TestTranscodeCleanupJob(t *testing.T) {
 	f := newFixture(t)
 	f.writeVideo("a.mkv")
 	f.scan()
-	a := f.video("a.mkv")
+	a := f.hashed("a.mkv")
 	rel := f.cacheFile(a, models.CacheKindTranscode, ProfileH264, ".mp4", 100, new(`{"format":"mp4","sig":"old"}`), true)
 
 	j, err := f.media.EnqueueTranscodeCleanup(f.ctx, jobs.Options{Trigger: models.JobTriggerSystem})
@@ -161,7 +163,7 @@ func TestTranscodeStepLocking(t *testing.T) {
 	setSetting(t, f.db, models.SettingTranscodePreset, "ultrafast")
 	f.ffmpeg("-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=10", "-c:v", "mpeg4", "a.mkv")
 	f.scan()
-	a := f.video("a.mkv")
+	a := f.hashed("a.mkv")
 	p := f.profile()
 	batch := events.New(f.db, nil).NewBatch()
 	step := func(ctx context.Context, src Source, lg *stepLog) chan error {
@@ -182,8 +184,8 @@ func TestTranscodeStepLocking(t *testing.T) {
 		}
 	}
 
-	// the encode does not wait for the video lock; a file changed meanwhile discards the result
-	unlock, err := f.media.lockCtx(f.ctx, a.ID)
+	// the encode does not wait for the content lock; a file changed meanwhile discards the result
+	unlock, err := f.media.lockCtx(f.ctx, *a.FileHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +194,7 @@ func TestTranscodeStepLocking(t *testing.T) {
 	select {
 	case <-lg.started:
 	case <-time.After(10 * time.Second):
-		t.Fatal("the encode waits for the video lock")
+		t.Fatal("the encode waits for the content lock")
 	}
 	later := a.MTime.Add(time.Hour)
 	if err := os.Chtimes(filepath.Join(f.root, "a.mkv"), later, later); err != nil {
@@ -203,13 +205,13 @@ func TestTranscodeStepLocking(t *testing.T) {
 	if err := wait(done); !errors.Is(err, errSourceChanged) {
 		t.Fatalf("want errSourceChanged, got %v", err)
 	}
-	if e, _ := f.db.GetCacheEntry(f.ctx, a.ID, models.CacheKindTranscode, p.Variant); e != nil {
+	if e, _ := f.db.GetCacheEntry(f.ctx, *a.FileHash, models.CacheKindTranscode, p.Variant); e != nil {
 		t.Fatal("a transcode of the old file was stored")
 	}
 
 	// a run waiting for the lock ends with its context
-	a = f.video("a.mkv")
-	unlock, err = f.media.lockCtx(f.ctx, a.ID)
+	a = f.hashed("a.mkv")
+	unlock, err = f.media.lockCtx(f.ctx, *a.FileHash)
 	if err != nil {
 		t.Fatal(err)
 	}

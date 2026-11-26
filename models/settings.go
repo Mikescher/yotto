@@ -24,6 +24,8 @@ const (
 	SettingTranscodeLiveLimit    SettingKey = "transcode.live_limit"
 	// GB of finished transcodes kept below /cache/transcode
 	SettingTranscodeCacheLimit SettingKey = "transcode.cache_limit_gb"
+	// set by migration 0016 when cache files were named after video IDs; the next start queues one reconcile
+	SettingCacheOldLayoutCleanup SettingKey = "cache.old_layout_cleanup"
 
 	// ConnectionID of the Git connection holding the order files ("" = no export)
 	SettingOrderConnection SettingKey = "order.connection"

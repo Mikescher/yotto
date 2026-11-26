@@ -9,7 +9,7 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/sq"
 )
 
-// PreviewCoverage counts present videos and those of them with a preview generated from the current file.
+// PreviewCoverage counts present videos and those of them with a preview of their file.
 func (d *Database) PreviewCoverage(ctx context.Context) (withPreview int64, present int64, err error) {
 	type row struct {
 		Present int64 `db:"present"`
@@ -18,8 +18,7 @@ func (d *Database) PreviewCoverage(ctx context.Context) (withPreview int64, pres
 	r, err := sq.QuerySingle[row](ctx, d.sq, `
 		SELECT COUNT(*) AS present,
 		       COALESCE(SUM(EXISTS (SELECT 1 FROM cache_entries c
-		                            WHERE c.video_id = v.id AND c.kind = 'preview' AND c.path IS NOT NULL
-		                              AND c.source_size = v.size AND c.source_mtime = v.mtime)), 0) AS preview
+		                            WHERE c.hash = v.file_hash AND c.kind = 'preview' AND c.variant = '' AND c.path IS NOT NULL)), 0) AS preview
 		FROM videos v WHERE v.missing_since IS NULL`, sq.PP{}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return 0, 0, dbErr(err, "failed to query preview coverage")

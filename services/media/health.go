@@ -48,7 +48,7 @@ func (s *Service) healthCells(ctx context.Context) (map[models.PlaylistID]overvi
 			missing += cv.Videos - cv.Previews - cv.PreviewError
 			errs += cv.PreviewError
 		}
-		c.Title = fmt.Sprintf("%d Videos · %d Thumbnails · %d Previews · %d Fehler", cv.Videos, cv.Thumbs, cv.Previews, cv.ThumbErrors+cv.PreviewError)
+		c.Title = fmt.Sprintf("%d Videos · %d mit Prüfsumme · %d Thumbnails · %d Previews · %d Fehler", cv.Videos, cv.Hashed, cv.Thumbs, cv.Previews, cv.ThumbErrors+cv.PreviewError)
 		switch {
 		case !l.Enabled || (!l.PregenThumbs && !l.PregenPreviews):
 			c.State, c.Text = overview.CellOff, "aus"

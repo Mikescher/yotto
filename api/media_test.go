@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,20 +27,32 @@ func putCacheFile(t *testing.T, d *db.Database, cacheDir string, e models.CacheE
 	return e
 }
 
+// withHash stores a file hash for the video as the media job would (derived from the ID, not the content).
+func withHash(t *testing.T, d *db.Database, v models.Video) models.Video {
+	t.Helper()
+	sum := sha256.Sum256([]byte(v.ID))
+	h := hex.EncodeToString(sum[:])
+	if ok, err := d.SetVideoHash(context.Background(), v.ID, h, v.Size, v.MTime); err != nil || !ok {
+		t.Fatalf("set hash of %s: %v %v", v.ID, ok, err)
+	}
+	v.FileHash = &h
+	return v
+}
+
 func TestMediaCacheRoutes(t *testing.T) {
 	c, pw, app := setupApp(t)
 	pid, _ := libraryFixture(t, app)
-	v := videoByTitle(t, app, pid, "Über Alles")
+	v := withHash(t, app.DB, videoByTitle(t, app, pid, "Über Alles"))
 	created := time.UnixMilli(1_790_000_000_000)
 
 	thumb := putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, v.ID, "s", ".webp")),
-		SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: created,
+		Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s", ".webp")),
+		CreatedAt: created,
 	}, "RIFFxxxxWEBP")
 	meta := `{"frames":8,"cols":8,"rows":1,"w":320,"h":180,"step":2.5,"times":[0,2.5,5,7.5,10,12.5,15,17.5]}`
 	putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, v.ID, "", ".jpg")), Meta: &meta,
-		SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: created,
+		Hash: *v.FileHash, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, *v.FileHash, "", ".jpg")), Meta: &meta,
+		CreatedAt: created,
 	}, "JPEGSPRITE")
 
 	if rec := c.get("/media/preview/" + string(v.ID)); rec.Code == http.StatusOK {
@@ -49,7 +63,7 @@ func TestMediaCacheRoutes(t *testing.T) {
 	ver := models.CacheVersion(created)
 	rec := c.get("/media/thumb/" + string(v.ID) + "/s?v=" + ver)
 	if rec.Code != http.StatusOK || rec.Body.String() != "RIFFxxxxWEBP" || rec.Header().Get("Content-Type") != "image/webp" ||
-		!strings.Contains(rec.Header().Get("Cache-Control"), "immutable") || rec.Header().Get("ETag") != `"`+ver+`"` {
+		!strings.Contains(rec.Header().Get("Cache-Control"), "immutable") || rec.Header().Get("ETag") != `"`+(*v.FileHash)[:16]+"-"+ver+`"` {
 		t.Fatalf("cached thumb: %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 	if rec := c.get("/media/thumb/" + string(v.ID) + "/s?v=old"); strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {

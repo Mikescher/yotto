@@ -148,11 +148,7 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		if err != nil {
 			return err
 		}
-		entries, err := s.db.ListCacheEntries(ctx, v.ID)
-		if err != nil {
-			return err
-		}
-		states = []*videoState{{src: sourceOf(*v, lib.Path), probe: probe, entries: entries}}
+		states = []*videoState{{src: sourceOf(*v, lib.Path), probe: probe, loadEntries: true}}
 		force = true
 	default:
 		lib, err := s.db.GetPlaylistLibrary(ctx, p.PlaylistID)
@@ -189,17 +185,35 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		}
 	}
 
-	var todo []*videoState
+	var cands []*videoState
 	compatible := 0
 	for _, st := range states {
 		switch {
 		case force:
-			todo = append(todo, st)
+			cands = append(cands, st)
 		case st.probe == nil || st.probe.Error != nil:
 		case WebCompatible(st.src.RelPath, st.probe):
 			compatible++
-		case UsableTranscode(st.src.Size, st.src.MTime, st.entries, prof) != nil:
-		case transcodeFailed(st.src, st.entries, prof) && !p.Retry:
+		default:
+			cands = append(cands, st)
+		}
+	}
+	// the cache stores transcodes under the file hash
+	hs := s.hashStates(ctx, r, cands, nil)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err := s.reloadEntries(ctx, cands, models.CacheKindTranscode); err != nil {
+		return err
+	}
+	var todo []*videoState
+	for _, st := range cands {
+		switch {
+		case st.src.Hash == "":
+		case force:
+			todo = append(todo, st)
+		case UsableTranscode(st.entries, prof) != nil:
+		case transcodeFailed(st.entries, prof) && !p.Retry:
 		default:
 			todo = append(todo, st)
 		}
@@ -215,7 +229,7 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		len(states), len(todo), prof.Variant, compatible, ts.CacheLimitGB, retryText(Want{Retry: p.Retry}))
 	r.Progress(0, int64(len(todo)))
 
-	var stats transcodeStats
+	stats := transcodeStats{failed: hs.Failed, firstErr: hs.firstErr}
 	for i, st := range todo {
 		if ctx.Err() != nil {
 			return ctx.Err()

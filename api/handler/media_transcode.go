@@ -35,7 +35,7 @@ func (h Handler) MediaTranscode(pctx ginext.PreContext) ginext.HTTPResponse {
 	if vf == nil {
 		return notFound
 	}
-	e, err := h.app.Media.CachedTranscode(ctx, vf.ID, vf.Size, vf.MTime)
+	e, err := h.app.Media.CachedTranscode(ctx, strOrEmpty(vf.FileHash))
 	if err != nil {
 		return ginext.Error(err)
 	}
@@ -53,7 +53,7 @@ func (h Handler) MediaTranscode(pctx ginext.PreContext) ginext.HTTPResponse {
 	}
 	return ginext.Seekable(path.Base(*e.Path), media.TranscodeContentType(*e), stopStream(h.app.Stopping(), g, f)).
 		WithHeader("Cache-Control", "private, no-transform").
-		WithHeader("ETag", `"`+e.Version()+`"`).
+		WithHeader("ETag", cacheETag(*e)).
 		WithHeader("X-Content-Type-Options", "nosniff")
 }
 

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,10 +28,16 @@ type migrateFixture struct {
 	t      *testing.T
 	ctx    context.Context
 	d      *db.Database
+	base   string
 	legacy string
 	cache  string
+	lib    string
 	opt    CacheMigrateOptions
 	videos map[string]models.Video
+	// content of the video files by rel path in the Favorites library
+	content map[string][]byte
+	plID    models.PlaylistID
+	mtime   time.Time
 }
 
 const legacyRoot = "/data/Youtube/Favorites"
@@ -48,32 +55,18 @@ func newMigrateFixture(t *testing.T) *migrateFixture {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 
-	f := &migrateFixture{t: t, ctx: ctx, d: d, legacy: filepath.Join(base, "legacy"), cache: filepath.Join(base, "cache"), videos: map[string]models.Video{}}
+	f := &migrateFixture{
+		t: t, ctx: ctx, d: d, base: base, legacy: filepath.Join(base, "legacy"), cache: filepath.Join(base, "cache"),
+		videos: map[string]models.Video{}, content: map[string][]byte{}, mtime: time.UnixMilli(time.Now().Add(-time.Hour).UnixMilli()),
+	}
 	if err := os.MkdirAll(f.legacy, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	now := time.Now()
-	pl := models.Playlist{ID: models.NewPlaylistID(), Name: "Favorites", Sort: 10, Enabled: true, CreatedAt: now, UpdatedAt: now}
-	lib := models.NewPlaylistLibrary(pl.ID)
-	lib.Path = filepath.Join(base, "Youtube", "Favorites")
-	if err := d.CreatePlaylist(ctx, pl, &lib); err != nil {
-		t.Fatal(err)
-	}
-
-	mt := time.UnixMilli(now.Add(-time.Hour).UnixMilli())
+	f.plID, f.lib = f.addPlaylist("Favorites")
 	add := func(rel string, dur *float64, thumb *string, missing bool) {
-		v := models.Video{
-			ID: models.NewVideoID(), PlaylistID: pl.ID, RelPath: rel, Size: 1000 + int64(len(f.videos)), MTime: mt, ScanSig: "x",
-			Title: rel, Duration: dur, ThumbPath: thumb, FirstSeenAt: now, UpdatedAt: now,
-		}
-		if missing {
-			v.MissingSince = new(now)
-		}
-		if err := db.InsertVideo(ctx, d.SQ(), v); err != nil {
-			t.Fatal(err)
-		}
-		f.videos[rel] = v
+		f.content[rel] = []byte(rel + "\n" + strings.Repeat("v", 1000+len(f.videos)))
+		f.videos[rel] = f.addVideo(f.plID, f.lib, rel, f.content[rel], dur, thumb, missing)
 	}
 	add("a.mkv", new(100.0), new("a.jpg"), false)
 	add("sub/b.mkv", nil, nil, false)
@@ -89,8 +82,93 @@ func newMigrateFixture(t *testing.T) *migrateFixture {
 	return f
 }
 
-func (f *migrateFixture) hash(rel string) string {
+// addPlaylist creates a playlist whose library is <base>/Youtube/<name>, i.e. /data/Youtube/<name> in the runconf.
+func (f *migrateFixture) addPlaylist(name string) (models.PlaylistID, string) {
+	f.t.Helper()
+	now := time.Now()
+	pl := models.Playlist{ID: models.NewPlaylistID(), Name: name, Sort: 10, Enabled: true, CreatedAt: now, UpdatedAt: now}
+	lib := models.NewPlaylistLibrary(pl.ID)
+	lib.Path = filepath.Join(f.base, "Youtube", name)
+	if err := f.d.CreatePlaylist(f.ctx, pl, &lib); err != nil {
+		f.t.Fatal(err)
+	}
+	return pl.ID, lib.Path
+}
+
+// addVideo writes the video file below dir and inserts its row as the scanner would (size, mtime, no hash).
+func (f *migrateFixture) addVideo(pid models.PlaylistID, dir string, rel string, content []byte, dur *float64, thumb *string, missing bool) models.Video {
+	f.t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, content, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Chtimes(p, f.mtime, f.mtime); err != nil {
+		f.t.Fatal(err)
+	}
+	now := time.Now()
+	v := models.Video{
+		ID: models.NewVideoID(), PlaylistID: pid, RelPath: rel, Size: int64(len(content)), MTime: f.mtime, ScanSig: "x",
+		Title: rel, Duration: dur, ThumbPath: thumb, FirstSeenAt: now, UpdatedAt: now,
+	}
+	if missing {
+		v.MissingSince = new(now)
+	}
+	if err := db.InsertVideo(f.ctx, f.d.SQ(), v); err != nil {
+		f.t.Fatal(err)
+	}
+	return v
+}
+
+// lhash is the legacy cache name hash (of the old container path).
+func (f *migrateFixture) lhash(rel string) string {
 	return LegacyHash(LegacyVideoPath(legacyRoot, rel))
+}
+
+// fhash is the SHA-256 of the video file, the yotto cache key.
+func (f *migrateFixture) fhash(rel string) string {
+	h := sha256.Sum256(f.content[rel])
+	return hex.EncodeToString(h[:])
+}
+
+func (f *migrateFixture) video(id models.VideoID) models.Video {
+	f.t.Helper()
+	v, err := sq.QuerySingle[models.Video](f.ctx, f.d.SQ(), "SELECT * FROM videos WHERE id = :id", sq.PP{"id": id}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return v
+}
+
+func (f *migrateFixture) entries(hash string) map[string]models.CacheEntry {
+	f.t.Helper()
+	entries, err := f.d.ListCacheEntries(f.ctx, hash)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	res := map[string]models.CacheEntry{}
+	for _, e := range entries {
+		res[string(e.Kind)+"/"+e.Variant] = e
+	}
+	return res
+}
+
+func checkKind(t *testing.T, rep *CacheMigrateReport, kind LegacyKind, migrated, present, skipped, failed, orphans int) {
+	t.Helper()
+	k := rep.Kinds[kind]
+	if k.Migrated != migrated || k.Present != present || k.SkippedTotal() != skipped || k.Failed != failed || k.Orphans() != orphans {
+		t.Errorf("%s: migrated %d present %d skipped %v failed %d orphans %d", kind, k.Migrated, k.Present, k.Skipped, k.Failed, k.Orphans())
+	}
+}
+
+func checkHash(t *testing.T, rep *CacheMigrateReport, files, reused, changed, failed int) {
+	t.Helper()
+	h := rep.Hash
+	if h.Files != files || h.Reused != reused || h.Changed != changed || h.Failed != failed {
+		t.Errorf("hash report %+v, want files %d reused %d changed %d failed %d", h, files, reused, changed, failed)
+	}
 }
 
 func (f *migrateFixture) write(name string, data []byte) {
@@ -173,34 +251,35 @@ func TestMigrateCache(t *testing.T) {
 	for i := range frames {
 		frames[i] = testJPEG(t, 480, 270, color.RGBA{R: uint8(10 * i), G: 80, B: 160})
 	}
-	f.write("prev_"+f.hash("a.mkv")+".dat", writePreviewDat(frames))
-	f.write("prev_"+f.hash("sub/b.mkv")+".dat", writePreviewDat(frames[:8]))
-	f.write("prev_"+f.hash("c.mkv")+".dat", writePreviewDat(frames[:8]))
-	f.write("prev_"+f.hash("d.mkv")+".dat", []byte("garbage"))
+	f.write("prev_"+f.lhash("a.mkv")+".dat", writePreviewDat(frames))
+	f.write("prev_"+f.lhash("sub/b.mkv")+".dat", writePreviewDat(frames[:8]))
+	f.write("prev_"+f.lhash("c.mkv")+".dat", writePreviewDat(frames[:8]))
+	f.write("prev_"+f.lhash("d.mkv")+".dat", []byte("garbage"))
 	f.write("prev_"+LegacyHash("/data/Youtube/Gone/x.mkv")+".dat", writePreviewDat(frames[:8]))
 
 	mBlob := f.webp(320, 180)
 	orig := testJPEG(t, 1280, 720, color.RGBA{R: 200, G: 30, B: 30})
-	f.write("thumb_"+f.hash("a.mkv")+".dat", writeThumbDat(time.Now(), [4][]byte{[]byte("xs"), []byte("s"), mBlob, orig}, 110))
-	f.write("thumb_"+f.hash("sub/b.mkv")+".dat", writeThumbDat(time.Now(), [4][]byte{nil, nil, mBlob, orig}, 110))
+	f.write("thumb_"+f.lhash("a.mkv")+".dat", writeThumbDat(time.Now(), [4][]byte{[]byte("xs"), []byte("s"), mBlob, orig}, 110))
+	f.write("thumb_"+f.lhash("sub/b.mkv")+".dat", writeThumbDat(time.Now(), [4][]byte{nil, nil, mBlob, orig}, 110))
 
 	stream := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 100)...)
-	f.write("stream_"+f.hash("a.mkv")+".webm", stream)
+	f.write("stream_"+f.lhash("a.mkv")+".webm", stream)
 	f.write("notes.txt", []byte("x"))
 
-	// dry run: statistics only
-	before := snapshot(t, f.legacy)
-	rep := f.run(true)
+	// dry run: statistics only; a, b and d have legacy files and get hashed, c is missing
 	check := func(rep *CacheMigrateReport, kind LegacyKind, migrated, present, skipped, failed, orphans int) {
 		t.Helper()
-		k := rep.Kinds[kind]
-		if k.Migrated != migrated || k.Present != present || k.SkippedTotal() != skipped || k.Failed != failed || k.Orphans() != orphans {
-			t.Errorf("%s: migrated %d present %d skipped %v failed %d orphans %d", kind, k.Migrated, k.Present, k.Skipped, k.Failed, k.Orphans())
-		}
+		checkKind(t, rep, kind, migrated, present, skipped, failed, orphans)
 	}
+	before, libBefore := snapshot(t, f.legacy), snapshot(t, f.lib)
+	rep := f.run(true)
 	check(rep, LegacyPreview, 1, 0, 1, 1, 2)
 	check(rep, LegacyThumb, 1, 0, 1, 0, 0)
 	check(rep, LegacyStream, 1, 0, 0, 0, 0)
+	checkHash(t, rep, 3, 0, 0, 0)
+	if want := int64(len(f.content["a.mkv"]) + len(f.content["sub/b.mkv"]) + len(f.content["d.mkv"])); rep.Hash.Bytes != want {
+		t.Errorf("hashed %d bytes, want %d", rep.Hash.Bytes, want)
+	}
 	if rep.Kinds[LegacyPreview].Skipped[SkipNoDuration] != 1 || rep.Kinds[LegacyThumb].Skipped[SkipNoSidecar] != 1 {
 		t.Errorf("skip reasons %v %v", rep.Kinds[LegacyPreview].Skipped, rep.Kinds[LegacyThumb].Skipped)
 	}
@@ -222,30 +301,64 @@ func TestMigrateCache(t *testing.T) {
 	if n := f.count("events"); n != 0 {
 		t.Errorf("dry run wrote %d events", n)
 	}
+	for rel, v := range f.videos {
+		if got := f.video(v.ID); got.FileHash != nil || got.FileHashSize != nil || got.FileHashMTime != nil {
+			t.Errorf("dry run stored the hash of %s", rel)
+		}
+	}
 
 	// real run
 	rep = f.run(false)
 	check(rep, LegacyPreview, 1, 0, 1, 1, 2)
 	check(rep, LegacyThumb, 1, 0, 1, 0, 0)
 	check(rep, LegacyStream, 1, 0, 0, 0, 0)
+	checkHash(t, rep, 3, 0, 0, 0)
+	if !equalStrings(libBefore, snapshot(t, f.lib)) {
+		t.Error("migration changed the library")
+	}
+	for _, rel := range []string{"a.mkv", "sub/b.mkv", "d.mkv"} {
+		v := f.video(f.videos[rel].ID)
+		if v.FileHash == nil || *v.FileHash != f.fhash(rel) || v.FileHashSize == nil || *v.FileHashSize != v.Size || v.FileHashMTime == nil || !v.FileHashMTime.Equal(v.MTime) {
+			t.Errorf("stored hash of %s: %v %v %v", rel, v.FileHash, v.FileHashSize, v.FileHashMTime)
+		}
+	}
+	if v := f.video(f.videos["c.mkv"].ID); v.FileHash != nil {
+		t.Error("missing video got a hash")
+	}
 
 	a := f.videos["a.mkv"]
-	entries, err := f.d.ListCacheEntries(f.ctx, a.ID)
-	if err != nil {
-		t.Fatal(err)
+	ah := f.fhash("a.mkv")
+	byKey := f.entries(ah)
+	if len(byKey) != 4 {
+		t.Errorf("entries of a: %+v", byKey)
 	}
-	src := media.Source{ID: a.ID, Size: a.Size, MTime: a.MTime, ThumbPath: a.ThumbPath}
-	if media.PreviewStale(src, entries) || media.ThumbStale(src, entries) {
-		t.Errorf("migrated preview/thumb count as stale: %+v", entries)
+	all := make([]models.CacheEntry, 0, len(byKey))
+	for _, e := range byKey {
+		all = append(all, e)
 	}
-	byKey := map[string]models.CacheEntry{}
-	for _, e := range entries {
-		byKey[string(e.Kind)+"/"+e.Variant] = e
+	src := media.Source{ID: a.ID, Size: a.Size, MTime: a.MTime, ThumbPath: a.ThumbPath, Hash: ah}
+	if media.PreviewStale(all) || media.ThumbStale(src, all) {
+		t.Errorf("migrated preview/thumb count as stale: %+v", all)
+	}
+	for key, want := range map[string]string{
+		"preview/": "preview/" + ah[:2] + "/" + ah + ".jpg",
+		"thumb/s":  "thumb/" + ah[:2] + "/" + ah + "-s.webp",
+		"thumb/m":  "thumb/" + ah[:2] + "/" + ah + "-m.webp",
+		"transcode/" + models.TranscodeVariantLegacy: "transcode/" + ah[:2] + "/" + ah + "-legacy.webm",
+	} {
+		e := byKey[key]
+		if e.Path == nil || *e.Path != want {
+			t.Errorf("%s: path %v, want %s", key, e.Path, want)
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(f.cache, filepath.FromSlash(want))); err != nil {
+			t.Errorf("%s: %v", key, err)
+		}
 	}
 
 	pv := byKey["preview/"]
 	pm := models.ParsePreviewMeta(pv.Meta)
-	if pm == nil || pm.Frames != 20 || pm.Cols != 8 || pm.Rows != 3 || pm.Step != 5 || pv.Path == nil || *pv.Path != media.CachePath(models.CacheKindPreview, a.ID, "", ".jpg") {
+	if pm == nil || pm.Frames != 20 || pm.Cols != 8 || pm.Rows != 3 || pm.Step != 5 || pv.Path == nil {
 		t.Fatalf("preview entry %+v meta %+v", pv, pm)
 	}
 	fh, err := os.Open(filepath.Join(f.cache, *pv.Path))
@@ -275,23 +388,24 @@ func TestMigrateCache(t *testing.T) {
 	}
 
 	tr := byKey["transcode/"+models.TranscodeVariantLegacy]
-	if tr.Path == nil || tr.Size != int64(len(stream)) || models.ParseTranscodeMeta(tr.Meta).Format != "webm" || tr.SourceSize != a.Size || !tr.SourceMTime.Equal(a.MTime) {
+	if tr.Path == nil || tr.Size != int64(len(stream)) || models.ParseTranscodeMeta(tr.Meta).Format != "webm" {
 		t.Errorf("transcode entry %+v", tr)
 	}
-	if _, err := os.Stat(filepath.Join(f.legacy, "stream_"+f.hash("a.mkv")+".webm")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.legacy, "stream_"+f.lhash("a.mkv")+".webm")); !os.IsNotExist(err) {
 		t.Error("stream was not moved")
 	}
 	if n := f.count("events"); n != 1 {
 		t.Errorf("%d events", n)
 	}
 
-	// second run: everything already there, nothing changes
+	// second run: everything already there, the hashes come from the database, nothing changes
 	legacyBefore, cacheBefore := snapshot(t, f.legacy), snapshot(t, f.cache)
 	entriesBefore := f.count("cache_entries")
 	rep = f.run(false)
 	check(rep, LegacyPreview, 0, 1, 1, 1, 2)
 	check(rep, LegacyThumb, 0, 1, 1, 0, 0)
 	check(rep, LegacyStream, 0, 0, 0, 0, 0)
+	checkHash(t, rep, 0, 3, 0, 0)
 	if !equalStrings(legacyBefore, snapshot(t, f.legacy)) || !equalStrings(cacheBefore, snapshot(t, f.cache)) {
 		t.Error("second run changed files")
 	}
@@ -305,7 +419,7 @@ func TestMigrateCacheDuplicatePath(t *testing.T) {
 	f := newMigrateFixture(t)
 	f.opt.Runconf.Paths = append(f.opt.Runconf.Paths, RunconfPath{Name: "Fav2", Path: legacyRoot + "/"})
 	frames := [][]byte{testJPEG(t, 480, 270, color.RGBA{R: 1, G: 2, B: 3})}
-	f.write("prev_"+f.hash("a.mkv")+".dat", writePreviewDat(frames))
+	f.write("prev_"+f.lhash("a.mkv")+".dat", writePreviewDat(frames))
 	rep := f.run(false)
 	if rep.Kinds[LegacyPreview].Migrated != 1 || rep.Kinds[LegacyPreview].Orphans() != 0 {
 		t.Errorf("%+v", rep.Kinds[LegacyPreview])
@@ -338,35 +452,98 @@ func webpWidth(b []byte) int {
 	return 0
 }
 
-// Entries for an older version of the video file: the legacy files are skipped instead of indexed as current.
-func TestMigrateCacheSkipsChangedVideos(t *testing.T) {
+// A file that differs on disk from the last scan is skipped; one that cannot be read fails.
+func TestMigrateCacheFileChanged(t *testing.T) {
 	f := newMigrateFixture(t)
-	a := f.videos["a.mkv"]
 	frames := [][]byte{testJPEG(t, 480, 270, color.RGBA{R: 1, G: 2, B: 3})}
-	f.write("prev_"+f.hash("a.mkv")+".dat", writePreviewDat(frames))
-	f.write("stream_"+f.hash("a.mkv")+".webm", append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...))
-	for _, e := range []models.CacheEntry{
-		{VideoID: a.ID, Kind: models.CacheKindPreview, Path: new("preview/x.jpg"), SourceSize: a.Size - 1, SourceMTime: a.MTime, CreatedAt: time.Now()},
-		{VideoID: a.ID, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new("transcode/x.webm"), SourceSize: a.Size - 1, SourceMTime: a.MTime, CreatedAt: time.Now()},
-	} {
-		if err := f.d.UpsertCacheEntry(f.ctx, e); err != nil {
-			t.Fatal(err)
+	f.write("prev_"+f.lhash("a.mkv")+".dat", writePreviewDat(frames))
+	f.write("stream_"+f.lhash("a.mkv")+".webm", append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...))
+	f.write("prev_"+f.lhash("d.mkv")+".dat", writePreviewDat(frames))
+	if err := os.Chtimes(filepath.Join(f.lib, "a.mkv"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(f.lib, "d.mkv")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dry := range []bool{true, false} {
+		rep := f.run(dry)
+		checkHash(t, rep, 0, 0, 1, 1)
+		checkKind(t, rep, LegacyPreview, 0, 0, 1, 1, 0)
+		checkKind(t, rep, LegacyStream, 0, 0, 1, 0, 0)
+		for _, k := range []LegacyKind{LegacyPreview, LegacyStream} {
+			if rep.Kinds[k].Skipped[SkipFileChanged] != 1 {
+				t.Errorf("%s: %+v", k, rep.Kinds[k].Skipped)
+			}
+		}
+		if len(rep.Failures) != 1 || rep.Failures[0].VideoID != f.videos["d.mkv"].ID {
+			t.Errorf("failures %+v", rep.Failures)
 		}
 	}
+	if n := f.count("cache_entries"); n != 0 {
+		t.Errorf("%d cache entries", n)
+	}
+	if v := f.video(f.videos["a.mkv"].ID); v.FileHash != nil {
+		t.Error("hash of a changed file stored")
+	}
+}
+
+// The same file in two playlists: one hash, one set of entries; the second video finds them present.
+func TestMigrateCacheSharedFile(t *testing.T) {
+	f := newMigrateFixture(t)
+	pid, dir := f.addPlaylist("Copies")
+	x := f.addVideo(pid, dir, "x.mkv", f.content["a.mkv"], new(100.0), new("x.jpg"), false)
+	f.opt.Runconf.Paths = append(f.opt.Runconf.Paths, RunconfPath{Name: "Copies", Path: "/data/Youtube/Copies"})
+	xh := LegacyHash(LegacyVideoPath("/data/Youtube/Copies", "x.mkv"))
+
+	frames := [][]byte{testJPEG(t, 480, 270, color.RGBA{R: 1, G: 2, B: 3})}
+	orig := testJPEG(t, 640, 360, color.RGBA{R: 200, G: 30, B: 30})
+	stream := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...)
+	for _, h := range []string{f.lhash("a.mkv"), xh} {
+		f.write("prev_"+h+".dat", writePreviewDat(frames))
+		f.write("thumb_"+h+".dat", writeThumbDat(time.Now(), [4][]byte{nil, nil, nil, orig}, 110))
+		f.write("stream_"+h+".webm", stream)
+	}
+
+	for _, dry := range []bool{true, false} {
+		rep := f.run(dry)
+		checkHash(t, rep, 2, 0, 0, 0)
+		for _, k := range LegacyKinds {
+			checkKind(t, rep, k, 1, 1, 0, 0, 0)
+		}
+	}
+	ah := f.fhash("a.mkv")
+	if v := f.video(x.ID); v.FileHash == nil || *v.FileHash != ah {
+		t.Errorf("hash of x %v", v.FileHash)
+	}
+	if n := f.count("cache_entries"); n != 4 || len(f.entries(ah)) != 4 {
+		t.Errorf("%d cache entries", n)
+	}
+	// exactly one of the two legacy streams was moved
+	left := 0
+	for _, h := range []string{f.lhash("a.mkv"), xh} {
+		if _, err := os.Stat(filepath.Join(f.legacy, "stream_"+h+".webm")); err == nil {
+			left++
+		}
+	}
+	if left != 1 {
+		t.Errorf("%d legacy streams left", left)
+	}
+
 	rep := f.run(false)
-	for _, k := range []LegacyKind{LegacyPreview, LegacyStream} {
-		if r := rep.Kinds[k]; r.Migrated != 0 || r.Skipped[SkipChanged] != 1 {
-			t.Errorf("%s: %+v", k, r)
-		}
+	checkHash(t, rep, 0, 2, 0, 0)
+	for _, k := range []LegacyKind{LegacyPreview, LegacyThumb} {
+		checkKind(t, rep, k, 0, 2, 0, 0, 0)
 	}
+	// the moved stream is gone from the legacy dir, the other one stays and is present
+	checkKind(t, rep, LegacyStream, 0, 1, 0, 0, 0)
 }
 
 // A run interrupted after moving a stream but before indexing it: the next run indexes the moved file.
 func TestMigrateCacheIndexesMovedStream(t *testing.T) {
 	f := newMigrateFixture(t)
-	a := f.videos["a.mkv"]
 	stream := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...)
-	rel := media.CachePath(models.CacheKindTranscode, a.ID, models.TranscodeVariantLegacy, ".webm")
+	rel := media.CachePath(models.CacheKindTranscode, f.fhash("a.mkv"), models.TranscodeVariantLegacy, ".webm")
 	dst := filepath.Join(f.cache, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		t.Fatal(err)
@@ -375,7 +552,7 @@ func TestMigrateCacheIndexesMovedStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, []byte("other")...)
-	f.write("stream_"+f.hash("a.mkv")+".webm", other)
+	f.write("stream_"+f.lhash("a.mkv")+".webm", other)
 
 	rep := f.run(false)
 	if rep.Kinds[LegacyStream].Migrated != 1 {
@@ -384,7 +561,7 @@ func TestMigrateCacheIndexesMovedStream(t *testing.T) {
 	if b, _ := os.ReadFile(dst); !bytes.Equal(b, stream) {
 		t.Error("moved stream was overwritten")
 	}
-	entries, err := f.d.ListCacheEntries(f.ctx, a.ID)
+	entries, err := f.d.ListCacheEntries(f.ctx, f.fhash("a.mkv"))
 	if err != nil || len(entries) != 1 || entries[0].Size != int64(len(stream)) {
 		t.Errorf("entries %+v %v", entries, err)
 	}

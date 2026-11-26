@@ -42,10 +42,10 @@ type Service struct {
 	conf Config
 	now  func() time.Time
 
-	// per-video locks (see lockCtx): serialise writing the cache files and entries of one video
+	// per-hash locks (see lockCtx): serialise writing the cache files and entries of one file content
 	locks sync.Map
 
-	// serialises cleanup and admission of the transcode cache; taken after a video lock, never before
+	// serialises cleanup and admission of the transcode cache; taken after a content lock, never before
 	transcodeMu sync.Mutex
 	live        liveLimiter
 	hls         hlsManager
@@ -102,20 +102,21 @@ type Log interface {
 	LogOutput(text string)
 }
 
-// videoLock returns the lock of a video: a channel with one slot, so waiting for it can be cancelled.
-func (s *Service) videoLock(id models.VideoID) chan struct{} {
-	l, _ := s.locks.LoadOrStore(id, make(chan struct{}, 1))
+// contentLock returns the lock of a file hash: a channel with one slot, so waiting for it can be cancelled.
+func (s *Service) contentLock(hash string) chan struct{} {
+	l, _ := s.locks.LoadOrStore(hash, make(chan struct{}, 1))
 	return l.(chan struct{})
 }
 
-// lockCtx takes the lock of a video, or gives up when ctx ends. Lock order: video lock before transcodeMu.
-func (s *Service) lockCtx(ctx context.Context, id models.VideoID) (func(), error) {
-	l := s.videoLock(id)
+// lockCtx takes the lock of a file hash (all cache files and entries of that content), or gives up when ctx ends.
+// Lock order: content lock before transcodeMu.
+func (s *Service) lockCtx(ctx context.Context, hash string) (func(), error) {
+	l := s.contentLock(hash)
 	select {
 	case l <- struct{}{}:
 		return func() { <-l }, nil
 	case <-ctx.Done():
-		return nil, exerr.Wrap(ctx.Err(), "cancelled while waiting for the video lock").WithType(yotto.ErrProcess).Str("video", string(id)).NoLog().Build()
+		return nil, exerr.Wrap(ctx.Err(), "cancelled while waiting for the cache lock").WithType(yotto.ErrProcess).Str("hash", hash).NoLog().Build()
 	}
 }
 
@@ -132,12 +133,14 @@ type Source struct {
 	ThumbPath *string
 	// InfoDuration comes from info.json/info.toml; the probe duration wins.
 	InfoDuration *float64
+	// Hash is the SHA-256 of the file (videos.file_hash), "" until computed; cache files need it.
+	Hash string
 }
 
 func sourceOf(v models.Video, root string) Source {
 	return Source{
 		ID: v.ID, PlaylistID: v.PlaylistID, Title: v.Title, Root: root, RelPath: v.RelPath, Size: v.Size, MTime: v.MTime,
-		ThumbPath: v.ThumbPath, InfoDuration: v.Duration,
+		ThumbPath: v.ThumbPath, InfoDuration: v.Duration, Hash: v.CacheHash(),
 	}
 }
 
@@ -154,22 +157,18 @@ func (src Source) abs(rel string) (string, error) {
 	return filepath.Join(src.Root, p), nil
 }
 
-// shard is the two-character directory below thumb/, preview/ and transcode/: the first characters after the ID prefix.
-func shard(id models.VideoID) string {
-	raw := strings.TrimPrefix(string(id), "VID")
-	if len(raw) < 2 {
-		return "__"
-	}
-	return raw[:2]
-}
-
-// CachePath is the path of a cache file relative to the cache dir, '/'-separated.
-func CachePath(kind models.CacheKind, id models.VideoID, variant string, ext string) string {
-	name := string(id)
+// CachePath is the path of a cache file relative to the cache dir, '/'-separated:
+// <kind>/<first two hex digits>/<hash>[-<variant>]<ext>.
+func CachePath(kind models.CacheKind, hash string, variant string, ext string) string {
+	name := hash
 	if variant != "" {
 		name += "-" + variant
 	}
-	return path.Join(string(kind), shard(id), name+ext)
+	sh := "__"
+	if len(hash) >= 2 {
+		sh = hash[:2]
+	}
+	return path.Join(string(kind), sh, name+ext)
 }
 
 func (s *Service) absCache(rel string) string {

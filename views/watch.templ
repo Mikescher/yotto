@@ -215,6 +215,12 @@ templ watchInfo(d WatchPageData) {
 		<dd class="mono">{ d.Playlist.Library.Path }</dd>
 		<dt>Größe</dt>
 		<dd class="num">{ FormatBytes(v.Size) } <span class="faint">({ FormatInt(v.Size) } Bytes)</span></dd>
+		<dt>SHA-256</dt>
+		if v.FileHash != nil {
+			<dd class="mono">{ *v.FileHash }</dd>
+		} else {
+			<dd class="faint">noch nicht berechnet</dd>
+		}
 		<dt>Format</dt>
 		<dd>{ formatLabel(v) }</dd>
 		if r := videoResolution(v); r != "" {

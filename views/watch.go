@@ -583,19 +583,24 @@ type CacheStatus struct {
 
 func (d WatchPageData) mediaSource() media.Source {
 	v := d.Video
-	return media.Source{ID: v.ID, Size: v.Size, MTime: v.MTime, ThumbPath: v.ThumbPath}
+	return media.Source{ID: v.ID, Size: v.Size, MTime: v.MTime, ThumbPath: v.ThumbPath, Hash: v.CacheHash()}
 }
+
+// noHashStatus is shown for every kind while the file hash is unknown: cache files are stored under it.
+var noHashStatus = CacheStatus{State: CacheStateNone, Text: "wartet auf die Prüfsumme der Datei"}
 
 func (d WatchPageData) ThumbStatus() CacheStatus {
 	s, m := d.cacheEntry(models.CacheKindThumb, models.ThumbSmall), d.cacheEntry(models.CacheKindThumb, models.ThumbMedium)
 	src := d.mediaSource()
 	switch {
+	case src.Hash == "":
+		return noHashStatus
 	case s == nil:
 		return CacheStatus{State: CacheStateNone, Text: "noch nicht erzeugt"}
-	case media.ThumbFailed(src, d.CacheEntries) && s.Error != nil:
+	case media.ThumbFailed(d.CacheEntries) && s.Error != nil:
 		return CacheStatus{State: CacheStateError, Text: *s.Error}
 	case media.ThumbStale(src, d.CacheEntries):
-		return CacheStatus{State: CacheStateStale, Text: "Video oder Sidecar geändert, wird neu erzeugt"}
+		return CacheStatus{State: CacheStateStale, Text: "Sidecar-Bild hinzugekommen, wird neu erzeugt"}
 	}
 	text := "s " + FormatBytes(s.Size)
 	if m != nil && m.Path != nil {
@@ -614,14 +619,15 @@ func (d WatchPageData) ThumbStatus() CacheStatus {
 
 func (d WatchPageData) PreviewStatus() CacheStatus {
 	e := d.cacheEntry(models.CacheKindPreview, "")
-	src := d.mediaSource()
 	switch {
+	case d.Video.FileHash == nil:
+		return noHashStatus
 	case e == nil:
 		return CacheStatus{State: CacheStateNone, Text: "noch nicht erzeugt"}
-	case media.PreviewFailed(src, d.CacheEntries) && e.Error != nil:
+	case media.PreviewFailed(d.CacheEntries) && e.Error != nil:
 		return CacheStatus{State: CacheStateError, Text: *e.Error}
-	case media.PreviewStale(src, d.CacheEntries) || e.Path == nil:
-		return CacheStatus{State: CacheStateStale, Text: "Video geändert, wird neu erzeugt"}
+	case e.Path == nil:
+		return CacheStatus{State: CacheStateStale, Text: "fehlgeschlagen, wird neu versucht"}
 	}
 	text := FormatBytes(e.Size)
 	if pm := models.ParsePreviewMeta(e.Meta); pm != nil {

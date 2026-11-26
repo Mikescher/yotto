@@ -75,14 +75,15 @@ func newAccessFixture(t *testing.T) accessFixture {
 
 	created := time.UnixMilli(1_790_000_000_000)
 	for v, prefix := range map[*models.Video]string{&f.kidsVid: "KIDS", &f.favVid: "FAV"} {
+		*v = withHash(t, app.DB, *v)
 		putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-			VideoID: v.ID, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, v.ID, "s", ".webp")),
-			SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: created,
+			Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s", ".webp")),
+			CreatedAt: created,
 		}, prefix+"THUMB-s")
 		meta := `{"frames":1,"cols":1,"rows":1,"w":320,"h":180,"step":1,"times":[0]}`
 		putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-			VideoID: v.ID, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, v.ID, "", ".jpg")), Meta: &meta,
-			SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: created,
+			Hash: *v.FileHash, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, *v.FileHash, "", ".jpg")), Meta: &meta,
+			CreatedAt: created,
 		}, prefix+"SPRITE")
 	}
 

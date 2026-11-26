@@ -2,12 +2,15 @@ package media
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"image"
 	"image/jpeg"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,18 +100,18 @@ func TestFillMissing(t *testing.T) {
 	}
 }
 
-func TestInvalidation(t *testing.T) {
+func TestStaleness(t *testing.T) {
 	mt := time.UnixMilli(1_700_000_000_000)
-	src := Source{ID: "VIDabc", Size: 100, MTime: mt}
-	thumbs := func(size int64, source string, failed bool) []models.CacheEntry {
+	src := Source{ID: "VIDabc", Size: 100, MTime: mt, Hash: strings.Repeat("a", 64)}
+	thumbs := func(source string, failed bool) []models.CacheEntry {
 		meta := `{"source":"` + source + `"}`
 		var res []models.CacheEntry
 		for _, v := range []string{models.ThumbSmall, models.ThumbMedium} {
-			e := models.CacheEntry{Kind: models.CacheKindThumb, Variant: v, SourceSize: size, SourceMTime: mt, Meta: &meta}
+			e := models.CacheEntry{Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v, Meta: &meta}
 			if failed {
 				e.Error = new("boom")
 			} else {
-				e.Path = new("thumb/ab/x.webp")
+				e.Path = new("thumb/aa/x.webp")
 			}
 			res = append(res, e)
 		}
@@ -118,31 +121,30 @@ func TestInvalidation(t *testing.T) {
 	if !ThumbStale(src, nil) {
 		t.Error("no entries must be stale")
 	}
-	if ThumbStale(src, thumbs(100, "", false)) {
-		t.Error("fresh frame thumbnail must not be stale")
+	if ThumbStale(src, thumbs("", false)) {
+		t.Error("frame thumbnail must not be stale")
 	}
-	if !ThumbStale(src, thumbs(99, "", false)) {
-		t.Error("changed size must invalidate")
-	}
-	if !ThumbStale(src, thumbs(100, "", false)[:1]) {
+	if !ThumbStale(src, thumbs("", false)[:1]) {
 		t.Error("a missing variant must be stale")
 	}
 	withSidecar := src
 	withSidecar.ThumbPath = new("x.jpg")
-	if !ThumbStale(withSidecar, thumbs(100, "", false)) {
+	if !ThumbStale(withSidecar, thumbs("", false)) {
 		t.Error("a new sidecar must invalidate a frame thumbnail")
 	}
-	if ThumbStale(withSidecar, thumbs(100, "x.jpg", false)) {
-		t.Error("thumbnail from the current sidecar must be fresh")
+	if ThumbStale(withSidecar, thumbs("x.jpg", false)) || ThumbStale(withSidecar, thumbs("other name.jpg", false)) {
+		t.Error("a thumbnail from any sidecar serves every video with the file")
 	}
-	if ThumbStale(src, thumbs(100, "", true)) || !ThumbFailed(src, thumbs(100, "", true)) {
+	if ThumbStale(src, thumbs("x.jpg", false)) {
+		t.Error("a video without sidecar uses the sidecar thumbnail of a copy")
+	}
+	if ThumbStale(src, thumbs("", true)) || !ThumbFailed(thumbs("", true)) {
 		t.Error("a stored failure is neither stale nor retried by default")
 	}
 
-	moved := mt.Add(time.Second)
-	pv := []models.CacheEntry{{Kind: models.CacheKindPreview, Path: new("p.jpg"), SourceSize: 100, SourceMTime: mt}}
-	if PreviewStale(src, pv) || !PreviewStale(Source{Size: 100, MTime: moved}, pv) || !PreviewStale(src, nil) {
-		t.Error("preview invalidation by size/mtime")
+	pv := []models.CacheEntry{{Hash: src.Hash, Kind: models.CacheKindPreview, Path: new("p.jpg")}}
+	if PreviewStale(pv) || !PreviewStale(nil) || PreviewFailed(pv) {
+		t.Error("preview staleness")
 	}
 	st := &videoState{src: src, probe: &models.VideoProbe{SourceSize: 100, SourceMTime: mt, Error: new("x")}, entries: pv}
 	if st.needProbe(Want{}) || !st.needProbe(Want{Retry: true}) || !st.needProbe(Want{Force: true}) {
@@ -150,6 +152,10 @@ func TestInvalidation(t *testing.T) {
 	}
 	if st.needPreview(Want{Preview: false, Force: true}) || st.needPreview(Want{Preview: true}) || !st.needPreview(Want{Preview: true, Force: true}) {
 		t.Error("preview needs")
+	}
+	noHash := &videoState{src: Source{ID: "VIDabc", Size: 100, MTime: mt}}
+	if noHash.needThumb(Want{Thumb: true, Force: true}) || noHash.needPreview(Want{Preview: true, Force: true}) {
+		t.Error("nothing is generated without a file hash")
 	}
 }
 
@@ -283,7 +289,7 @@ func (f *fixture) video(name string) models.Video {
 
 func (f *fixture) entry(v models.Video, kind models.CacheKind, variant string) models.CacheEntry {
 	f.t.Helper()
-	e, err := f.db.GetCacheEntry(f.ctx, v.ID, kind, variant)
+	e, err := f.db.GetCacheEntry(f.ctx, v.CacheHash(), kind, variant)
 	if err != nil || e == nil {
 		f.t.Fatalf("cache entry %s/%s of %s: %v", kind, variant, v.RelPath, err)
 	}
@@ -329,7 +335,7 @@ func TestPlaylistJob(t *testing.T) {
 	if j.State != models.JobStateOK {
 		t.Fatalf("job %s: %v", j.State, j.Error)
 	}
-	if j.Result == nil || *j.Result != "2 Thumbnails, 2 Previews, 2 Probes, 3 Fehler" {
+	if j.Result == nil || *j.Result != "2 Thumbnails, 2 Previews, 2 Probes, 3 Prüfsummen, 3 Fehler" {
 		t.Fatalf("result %v", j.Result)
 	}
 	if got := listDir(t, f.root); len(got) != len(libFiles) {
@@ -337,6 +343,9 @@ func TestPlaylistJob(t *testing.T) {
 	}
 
 	a, b, c := f.video("a.mkv"), f.video("b.mp4"), f.video("c.mkv")
+	if a.CacheHash() != sha256File(t, filepath.Join(f.root, "a.mkv")) || *a.FileHashSize != a.Size || !a.FileHashMTime.Equal(a.MTime) {
+		t.Fatalf("hash of a: %v %v %v", a.FileHash, a.FileHashSize, a.FileHashMTime)
+	}
 
 	pa, err := f.db.GetVideoProbe(f.ctx, a.ID)
 	if err != nil || pa == nil || pa.Error != nil || pa.Duration == nil || *pa.Duration < 19.9 || *pa.VCodec != "mpeg4" || *pa.ACodec != "aac" || *pa.Width != 640 {
@@ -361,7 +370,7 @@ func TestPlaylistJob(t *testing.T) {
 	if err != nil || cfg.Width != 8*FrameW || cfg.Height != FrameH {
 		t.Fatalf("sprite of a: %+v %v", cfg, err)
 	}
-	if *pe.Path != "preview/"+string(a.ID)[3:5]+"/"+string(a.ID)+".jpg" {
+	if *pe.Path != "preview/"+a.CacheHash()[:2]+"/"+a.CacheHash()+".jpg" {
 		t.Fatalf("preview path %s", *pe.Path)
 	}
 
@@ -402,18 +411,21 @@ func TestPlaylistJob(t *testing.T) {
 		t.Fatalf("second run: %s %v", j.State, j.Result)
 	}
 
-	// a new mtime invalidates everything of that video, the cache files are replaced in place
+	// a new mtime only costs a new hash (and probe): the content and with it the cache stays
 	later := a.MTime.Add(time.Hour)
 	if err := os.Chtimes(filepath.Join(f.root, "a.mkv"), later, later); err != nil {
 		t.Fatal(err)
 	}
 	f.scan()
+	if f.video("a.mkv").FileHash != nil {
+		t.Fatal("the scanner must clear the hash of a changed file")
+	}
 	j = f.runPlaylist(false)
-	if j.State != models.JobStateOK || *j.Result != "1 Thumbnail, 1 Preview, 1 Probe" {
+	if j.State != models.JobStateOK || *j.Result != "1 Probe, 1 Prüfsumme" {
 		t.Fatalf("run after touch: %s %v", j.State, j.Result)
 	}
-	if pe2 := f.entry(f.video("a.mkv"), models.CacheKindPreview, ""); !pe2.Fresh(a.Size, later.Truncate(time.Millisecond)) || *pe2.Path != *pe.Path {
-		t.Fatalf("regenerated preview: %+v", pe2)
+	if pe2 := f.entry(f.video("a.mkv"), models.CacheKindPreview, ""); pe2.Version() != pe.Version() || *pe2.Path != *pe.Path {
+		t.Fatalf("preview regenerated after touch: %+v", pe2)
 	}
 
 	// retry tries the stored failures again; when every attempt fails the job fails
@@ -424,8 +436,10 @@ func TestPlaylistJob(t *testing.T) {
 
 	files := listDir(t, f.cache)
 	want := []string{
-		filepath.Join("preview", string(a.ID)[3:5], string(a.ID)+".jpg"),
-		filepath.Join("preview", string(b.ID)[3:5], string(b.ID)+".jpg"),
+		filepath.Join("preview", a.CacheHash()[:2], a.CacheHash()+".jpg"),
+		filepath.Join("preview", b.CacheHash()[:2], b.CacheHash()+".jpg"),
+		filepath.Join("thumb", a.CacheHash()[:2], a.CacheHash()+"-s.webp"),
+		filepath.Join("thumb", b.CacheHash()[:2], b.CacheHash()+"-m.webp"),
 	}
 	for _, w := range want {
 		if !contains(files, w) {
@@ -448,9 +462,10 @@ func TestVideoJobForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j = f.wait(j.ID); j.State != models.JobStateOK || *j.Result != "1 Thumbnail, 1 Preview, 1 Probe" {
+	if j = f.wait(j.ID); j.State != models.JobStateOK || *j.Result != "1 Thumbnail, 1 Preview, 1 Probe, 1 Prüfsumme" {
 		t.Fatalf("video job: %s %v %v", j.State, j.Result, j.Error)
 	}
+	v = f.video("v.mp4")
 	first := f.entry(v, models.CacheKindPreview, "")
 	time.Sleep(5 * time.Millisecond)
 
@@ -485,4 +500,14 @@ func assertWebP(t *testing.T, p string) {
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
 		t.Fatalf("%s is not a WebP file", p)
 	}
+}
+
+func sha256File(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }

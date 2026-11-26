@@ -70,16 +70,15 @@ func SpriteGrid(n int) (cols int, rows int) {
 	return cols, (n + cols - 1) / cols
 }
 
-// PreviewStale reports whether the preview entry is missing or belongs to an older file.
-func PreviewStale(src Source, entries []models.CacheEntry) bool {
-	e := findEntry(entries, models.CacheKindPreview, "")
-	return e == nil || !e.Fresh(src.Size, src.MTime)
+// PreviewStale reports whether the preview entry is missing.
+func PreviewStale(entries []models.CacheEntry) bool {
+	return findEntry(entries, models.CacheKindPreview, "") == nil
 }
 
-// PreviewFailed reports a stored failure for the current file; skipped unless retrying.
-func PreviewFailed(src Source, entries []models.CacheEntry) bool {
+// PreviewFailed reports a stored failure; skipped unless retrying.
+func PreviewFailed(entries []models.CacheEntry) bool {
 	e := findEntry(entries, models.CacheKindPreview, "")
-	return e != nil && e.Path == nil && e.Fresh(src.Size, src.MTime)
+	return e != nil && e.Path == nil
 }
 
 // preview extracts the frames with ffmpeg and composes them into one JPEG sprite.
@@ -88,17 +87,16 @@ func (s *Service) preview(ctx context.Context, lg Log, src Source, duration floa
 	if err == nil || ctx.Err() != nil {
 		return meta, size, err
 	}
-	cur, dbErr := s.db.GetCacheEntry(ctx, src.ID, models.CacheKindPreview, "")
+	cur, dbErr := s.db.GetCacheEntry(ctx, src.Hash, models.CacheKindPreview, "")
 	if dbErr != nil {
 		return nil, 0, dbErr
 	}
 	// a failed forced re-render keeps a valid sprite
-	if cur != nil && cur.Path != nil && cur.Fresh(src.Size, src.MTime) {
+	if cur != nil && cur.Path != nil {
 		return nil, 0, err
 	}
 	if dbErr := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-		VideoID: src.ID, Kind: models.CacheKindPreview, SourceSize: src.Size, SourceMTime: src.MTime,
-		Error: new(ErrorText(err)), CreatedAt: s.now(),
+		Hash: src.Hash, Kind: models.CacheKindPreview, Error: new(ErrorText(err)), CreatedAt: s.now(),
 	}); dbErr != nil {
 		return nil, 0, dbErr
 	}
@@ -162,7 +160,7 @@ func (s *Service) renderPreview(ctx context.Context, lg Log, src Source, duratio
 	cols, rows := SpriteGrid(len(frames))
 	sprite := ComposeSprite(frames, cols, rows)
 
-	rel := CachePath(models.CacheKindPreview, src.ID, "", ".jpg")
+	rel := CachePath(models.CacheKindPreview, src.Hash, "", ".jpg")
 	sdir, err := s.shardDir(rel)
 	if err != nil {
 		return nil, 0, err
@@ -178,8 +176,7 @@ func (s *Service) renderPreview(ctx context.Context, lg Log, src Source, duratio
 		return nil, 0, exerr.Wrap(err, "failed to encode preview meta").Build()
 	}
 	if err := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-		VideoID: src.ID, Kind: models.CacheKindPreview, Path: new(rel), Size: size, Meta: new(string(raw)),
-		SourceSize: src.Size, SourceMTime: src.MTime, CreatedAt: s.now(),
+		Hash: src.Hash, Kind: models.CacheKindPreview, Path: new(rel), Size: size, Meta: new(string(raw)), CreatedAt: s.now(),
 	}); err != nil {
 		return nil, 0, err
 	}

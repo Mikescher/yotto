@@ -187,9 +187,10 @@ func TestCachedTranscodeRoutes(t *testing.T) {
 
 	p := media.DefaultTranscodeSettings().Build()
 	meta, _ := json.Marshal(models.TranscodeMeta{Format: p.Format, Sig: p.Sig})
+	v = withHash(t, app.DB, v)
 	e := putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindTranscode, Variant: p.Variant, Path: new(media.CachePath(models.CacheKindTranscode, v.ID, p.Variant, p.Ext())),
-		Meta: new(string(meta)), SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: time.UnixMilli(1_790_000_000_000),
+		Hash: *v.FileHash, Kind: models.CacheKindTranscode, Variant: p.Variant, Path: new(media.CachePath(models.CacheKindTranscode, *v.FileHash, p.Variant, p.Ext())),
+		Meta: new(string(meta)), CreatedAt: time.UnixMilli(1_790_000_000_000),
 	}, "0123456789")
 
 	req := httptest.NewRequest(http.MethodGet, "/media/transcode/"+string(v.ID), nil)
@@ -198,7 +199,7 @@ func TestCachedTranscodeRoutes(t *testing.T) {
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "2345" || rec.Header().Get("Content-Type") != "video/mp4" {
 		t.Fatalf("range on cached transcode: %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
-	got, err := app.DB.GetCacheEntry(context.Background(), v.ID, e.Kind, e.Variant)
+	got, err := app.DB.GetCacheEntry(context.Background(), e.Hash, e.Kind, e.Variant)
 	if err != nil || got.LastAccessAt == nil {
 		t.Fatalf("playback must record the access: %+v %v", got, err)
 	}

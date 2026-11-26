@@ -246,6 +246,9 @@ func (a *Application) StartBackground(ctx context.Context) error {
 	a.Overview.WarmUp(a.stopping)
 	a.Notify.Start(a.stopping)
 	a.Media.RefreshCacheFigures()
+	if err := a.Media.CleanupOldLayout(ctx); err != nil {
+		return err
+	}
 	if err := a.Ytdlp.EnsureInstalled(ctx); err != nil {
 		return err
 	}

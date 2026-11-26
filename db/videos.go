@@ -36,7 +36,24 @@ func InsertVideo(ctx context.Context, q sq.Queryable, v models.Video) error {
 	return nil
 }
 
+// UpdateVideo writes the scanned state of a video. The file hash is kept while size/mtime still match the ones it
+// was computed for, else cleared; v's hash fields are ignored. Call it inside the scan's write transaction, so a
+// hash stored meanwhile is not lost.
 func UpdateVideo(ctx context.Context, q sq.Queryable, v models.Video) error {
+	type hashRow struct {
+		FileHash      *string `db:"file_hash"`
+		FileHashSize  *int64  `db:"file_hash_size"`
+		FileHashMTime *int64  `db:"file_hash_mtime"`
+	}
+	cur, err := sq.QuerySingleOpt[hashRow](ctx, q, "SELECT file_hash, file_hash_size, file_hash_mtime FROM videos WHERE id = :id", sq.PP{"id": v.ID}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return dbErr(err, "failed to query video")
+	}
+	v.FileHash, v.FileHashSize, v.FileHashMTime = nil, nil, nil
+	if cur != nil && cur.FileHash != nil && cur.FileHashSize != nil && cur.FileHashMTime != nil &&
+		*cur.FileHashSize == v.Size && *cur.FileHashMTime == v.MTime.UnixMilli() {
+		v.FileHash, v.FileHashSize, v.FileHashMTime = cur.FileHash, cur.FileHashSize, new(time.UnixMilli(*cur.FileHashMTime))
+	}
 	if _, err := sq.UpdateSingle(ctx, q, "videos", v, "id"); err != nil {
 		return dbErr(err, "failed to update video")
 	}
@@ -86,9 +103,9 @@ const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.sc
 
 const videoListFrom = `videos v
 	LEFT JOIN video_probes pr ON pr.video_id = v.id
-	LEFT JOIN cache_entries ts ON ts.video_id = v.id AND ts.kind = 'thumb' AND ts.variant = 's' AND ts.path IS NOT NULL
-	LEFT JOIN cache_entries tm ON tm.video_id = v.id AND tm.kind = 'thumb' AND tm.variant = 'm' AND tm.path IS NOT NULL
-	LEFT JOIN cache_entries pv ON pv.video_id = v.id AND pv.kind = 'preview' AND pv.variant = '' AND pv.path IS NOT NULL`
+	LEFT JOIN cache_entries ts ON ts.hash = v.file_hash AND ts.kind = 'thumb' AND ts.variant = 's' AND ts.path IS NOT NULL
+	LEFT JOIN cache_entries tm ON tm.hash = v.file_hash AND tm.kind = 'thumb' AND tm.variant = 'm' AND tm.path IS NOT NULL
+	LEFT JOIN cache_entries pv ON pv.hash = v.file_hash AND pv.kind = 'preview' AND pv.variant = '' AND pv.path IS NOT NULL`
 
 // ListLibraryVideos returns the videos of a playlist that are present on disk.
 func (d *Database) ListLibraryVideos(ctx context.Context, pid models.PlaylistID) ([]models.VideoListItem, error) {
@@ -141,6 +158,7 @@ type VideoFile struct {
 	MTime           time.Time         `db:"mtime"`
 	ThumbPath       *string           `db:"thumb_path"`
 	ScanSig         string            `db:"scan_sig"`
+	FileHash        *string           `db:"file_hash"`
 	MissingSince    *time.Time        `db:"missing_since"`
 	Root            string            `db:"root"`
 	PlaylistEnabled bool              `db:"playlist_enabled"`
@@ -149,7 +167,7 @@ type VideoFile struct {
 
 func (d *Database) GetVideoFile(ctx context.Context, id models.VideoID) (*VideoFile, error) {
 	r, err := sq.QuerySingleOpt[VideoFile](ctx, d.sq, `
-		SELECT v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.thumb_path, v.scan_sig, v.missing_since, l.path AS root,
+		SELECT v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.thumb_path, v.scan_sig, v.file_hash, v.missing_since, l.path AS root,
 		       p.enabled AS playlist_enabled, l.enabled AS library_enabled
 		FROM videos v
 		JOIN playlists p ON p.id = v.playlist_id

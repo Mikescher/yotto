@@ -20,11 +20,11 @@ func TestAdminCache(t *testing.T) {
 	login(t, c, pw)
 	ctx := context.Background()
 	pid, _ := libraryFixture(t, app)
-	v := videoByTitle(t, app, pid, "Über Alles")
+	v := withHash(t, app.DB, videoByTitle(t, app, pid, "Über Alles"))
 	if err := app.DB.UpsertCacheEntry(ctx, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, v.ID, "", ".jpg")), Size: 4096,
-		Meta:       new(`{"frames":2,"cols":2,"rows":1,"w":320,"h":180,"step":5,"times":[0,5]}`),
-		SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: time.Now(),
+		Hash: *v.FileHash, Kind: models.CacheKindPreview, Path: new(media.CachePath(models.CacheKindPreview, *v.FileHash, "", ".jpg")), Size: 4096,
+		Meta:      new(`{"frames":2,"cols":2,"rows":1,"w":320,"h":180,"step":5,"times":[0,5]}`),
+		CreatedAt: time.Now(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestAdminCache(t *testing.T) {
 	}
 
 	watch := c.get("/watch/" + string(v.ID) + "?tab=info").Body.String()
-	for _, want := range []string{"<dt>Thumbnail</dt>", "noch nicht erzeugt", "<dt>Preview</dt>", "2 Frames · 4.0 KB", `name="tab" value="info"`} {
+	for _, want := range []string{"<dt>Thumbnail</dt>", "noch nicht erzeugt", "<dt>Preview</dt>", "2 Frames · 4.0 KB", `name="tab" value="info"`, *v.FileHash} {
 		if !strings.Contains(watch, want) {
 			t.Errorf("watch info tab lacks %q", want)
 		}
@@ -83,19 +83,20 @@ func TestAdminCacheLargeIndex(t *testing.T) {
 	pp := sq.PP{"pid": pid, "n": videos, "now": now, "thumbmeta": `{"source":""}`, "tcmeta": `{"format":"webm"}`}
 	stmts := []string{
 		`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < :n)
-		 INSERT INTO videos (id, playlist_id, rel_path, size, mtime, scan_sig, title, first_seen_at, updated_at, missing_since)
+		 INSERT INTO videos (id, playlist_id, rel_path, size, mtime, scan_sig, title, first_seen_at, updated_at, missing_since,
+		                     file_hash, file_hash_size, file_hash_mtime)
 		 SELECT printf('VIDsyn%06d', i), :pid, printf('syn/%06d.mkv', i), 1000 + i, :now, 'x', printf('Video %d', i), :now, :now,
-		        CASE WHEN i % 50 = 0 THEN :now END
+		        CASE WHEN i % 50 = 0 THEN :now END, printf('%064x', i), 1000 + i, :now
 		 FROM s`,
-		`INSERT INTO cache_entries (video_id, kind, variant, path, size, meta, source_size, source_mtime, error, created_at)
-		 SELECT id, 'thumb', v.variant, 'thumb/sy/' || id || '-' || v.variant || '.webp', 20000, :thumbmeta, size, mtime, NULL, :now
+		`INSERT INTO cache_entries (hash, kind, variant, path, size, meta, error, created_at)
+		 SELECT file_hash, 'thumb', v.variant, 'thumb/' || substr(file_hash, 1, 2) || '/' || file_hash || '-' || v.variant || '.webp', 20000, :thumbmeta, NULL, :now
 		 FROM videos, (SELECT 's' AS variant UNION ALL SELECT 'm') v WHERE id LIKE 'VIDsyn%'`,
-		`INSERT INTO cache_entries (video_id, kind, variant, path, size, meta, source_size, source_mtime, error, created_at)
-		 SELECT id, 'preview', '', CASE WHEN rowid % 40 = 0 THEN NULL ELSE 'preview/sy/' || id || '.jpg' END, 300000, NULL, size, mtime,
+		`INSERT INTO cache_entries (hash, kind, variant, path, size, meta, error, created_at)
+		 SELECT file_hash, 'preview', '', CASE WHEN rowid % 40 = 0 THEN NULL ELSE 'preview/' || substr(file_hash, 1, 2) || '/' || file_hash || '.jpg' END, 300000, NULL,
 		        CASE WHEN rowid % 40 = 0 THEN 'broken' END, :now
 		 FROM videos WHERE id LIKE 'VIDsyn%'`,
-		`INSERT INTO cache_entries (video_id, kind, variant, path, size, meta, source_size, source_mtime, error, created_at)
-		 SELECT id, 'transcode', 'legacy', 'transcode/sy/' || id || '-legacy.webm', 50000000, :tcmeta, size, mtime, NULL, :now
+		`INSERT INTO cache_entries (hash, kind, variant, path, size, meta, error, created_at)
+		 SELECT file_hash, 'transcode', 'legacy', 'transcode/' || substr(file_hash, 1, 2) || '/' || file_hash || '-legacy.webm', 50000000, :tcmeta, NULL, :now
 		 FROM videos WHERE id LIKE 'VIDsyn%' AND rowid % 10 = 0`,
 	}
 	for _, s := range stmts {

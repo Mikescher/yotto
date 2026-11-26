@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,6 +115,10 @@ func (s *Service) CacheFigures(ctx context.Context) (CacheFigures, error) {
 	if err != nil {
 		return CacheFigures{}, err
 	}
+	totals, err := s.db.CacheTotals(ctx, p.Variant, p.Sig)
+	if err != nil {
+		return CacheFigures{}, err
+	}
 	res := CacheFigures{At: s.now(), Playlists: make(map[models.PlaylistID]CachePlaylistFigures, len(counts)), TranscodeLimit: int64(ts.CacheLimitGB) << 30}
 	for _, c := range counts {
 		res.Playlists[c.PlaylistID] = CachePlaylistFigures{Videos: c.Present, Missing: c.Missing}
@@ -124,7 +129,14 @@ func (s *Service) CacheFigures(ctx context.Context) (CacheFigures, error) {
 		row := res.Playlists[st.PlaylistID]
 		row.kind(st.Kind).add(st)
 		res.Playlists[st.PlaylistID] = row
-		res.Total.kind(st.Kind).add(st)
+		k := res.Total.kind(st.Kind)
+		k.OK += st.OK
+		k.Errors += st.Errors
+	}
+	// a file shared by playlists counts once in the total
+	for _, t := range totals {
+		k := res.Total.kind(t.Kind)
+		k.Files, k.Size, k.Orphans, k.OrphanSize = t.Files, t.Size, t.Orphans, t.OrphanSize
 	}
 	return res, nil
 }
@@ -271,17 +283,15 @@ func (s *Service) EnqueueMissing(ctx context.Context, pid models.PlaylistID, o j
 	return n, nil
 }
 
-// orphanFile reports entries the cache page counts as orphaned: everything of a video marked missing and
-// transcodes that neither the current profile nor the legacy rule uses for the current file.
+// orphanFile reports entries the cache page counts as orphaned and "Verwaiste löschen" removes: files no present
+// video has (only missing videos or none at all), and transcodes that neither the current profile nor the legacy
+// rule uses.
 func orphanFile(r db.CacheFileRow, p TranscodeProfile) bool {
-	if r.VideoMissing != nil {
+	if r.Present == 0 {
 		return true
 	}
 	if r.Kind != models.CacheKindTranscode {
 		return false
-	}
-	if r.SourceSize != r.VideoSize || r.SourceMTime != r.VideoMTime {
-		return true
 	}
 	switch r.Variant {
 	case models.TranscodeVariantLegacy:
@@ -307,7 +317,7 @@ func (s *Service) removeCacheFile(rel string) (int64, error) {
 	return fi.Size(), nil
 }
 
-// runCacheOrphans deletes files and entries of missing videos and unused transcodes.
+// runCacheOrphans deletes files and entries no present video has, and unused transcodes.
 func (s *Service) runCacheOrphans(ctx context.Context, r *jobs.Run, _ cacheMaintParams) error {
 	ts, err := s.TranscodeSettings(ctx)
 	if err != nil {
@@ -361,19 +371,24 @@ func (s *Service) runCacheOrphans(ctx context.Context, r *jobs.Run, _ cacheMaint
 	return nil
 }
 
-// deleteOrphan removes the file (if any) and the entry under the lock of the video, but only while the entry is
-// still the listed one and still orphaned: it may have been regenerated or its video may have come back since.
+// deleteOrphan removes the file (if any) and the entry under the content lock, but only while the entry is still the
+// listed one and still orphaned: it may have been regenerated or its video may have come back since.
 func (s *Service) deleteOrphan(ctx context.Context, v db.CacheFileRow, p TranscodeProfile) (int64, bool, error) {
-	unlock, err := s.lockCtx(ctx, v.VideoID)
+	return s.deleteEntryIf(ctx, v, func(cur db.CacheFileRow) bool { return orphanFile(cur, p) })
+}
+
+// deleteEntryIf removes file and entry of v under the content lock if the entry is unchanged and still matches.
+func (s *Service) deleteEntryIf(ctx context.Context, v db.CacheFileRow, match func(cur db.CacheFileRow) bool) (int64, bool, error) {
+	unlock, err := s.lockCtx(ctx, v.Hash)
 	if err != nil {
 		return 0, false, err
 	}
 	defer unlock()
-	cur, err := s.db.GetCacheFile(ctx, v.VideoID, v.Kind, v.Variant)
+	cur, err := s.db.GetCacheFile(ctx, v.Hash, v.Kind, v.Variant)
 	if err != nil {
 		return 0, false, err
 	}
-	if cur == nil || !sameCacheFile(*cur, v) || !orphanFile(*cur, p) {
+	if cur == nil || !sameCacheFile(*cur, v) || !match(*cur) {
 		return 0, false, nil
 	}
 	var n int64
@@ -382,12 +397,11 @@ func (s *Service) deleteOrphan(ctx context.Context, v db.CacheFileRow, p Transco
 			return 0, false, err
 		}
 	}
-	return n, true, s.db.DeleteCacheEntry(ctx, v.VideoID, v.Kind, v.Variant)
+	return n, true, s.db.DeleteCacheEntry(ctx, v.Hash, v.Kind, v.Variant)
 }
 
 func sameCacheFile(a db.CacheFileRow, b db.CacheFileRow) bool {
-	return equalPtr(a.Path, b.Path) && equalPtr(a.Meta, b.Meta) && a.CreatedAt == b.CreatedAt &&
-		a.SourceSize == b.SourceSize && a.SourceMTime == b.SourceMTime
+	return equalPtr(a.Path, b.Path) && equalPtr(a.Meta, b.Meta) && a.CreatedAt == b.CreatedAt
 }
 
 func equalPtr[T comparable](a *T, b *T) bool {
@@ -406,28 +420,34 @@ type ReconcileResult struct {
 	Missing     int
 	SizeFixed   int
 	IndexedSize int64
+	// Unowned counts entries (with or without file) whose hash no video row has any more, UnownedFreed their bytes.
+	Unowned      int
+	UnownedFreed int64
 }
 
 func (rr ReconcileResult) Summary() string {
-	return fmt.Sprintf("%d Dateien geprüft · %d ohne Eintrag gelöscht (%s) · %d Einträge ohne Datei entfernt · %d Größen korrigiert",
-		rr.Files, rr.Unindexed, fmtBytes(rr.Freed), rr.Missing, rr.SizeFixed)
+	return fmt.Sprintf("%d Dateien geprüft · %d ohne Eintrag gelöscht (%s) · %d Einträge ohne Video gelöscht (%s) · %d Einträge ohne Datei entfernt · %d Größen korrigiert",
+		rr.Files, rr.Unindexed, fmtBytes(rr.Freed), rr.Unowned, fmtBytes(rr.UnownedFreed), rr.Missing, rr.SizeFixed)
 }
 
-// runCacheReconcile compares the index with the files below thumb/, preview/ and transcode/: files without entry
-// are deleted (unless they are younger than reconcileGrace), entries without file are removed so the next run
-// generates them again, and wrong sizes are corrected.
+// runCacheReconcile first deletes entries whose hash no video row has any more (the file changed or the playlist is
+// gone; a missing video keeps its row and with it its cache), then compares the index with the files below thumb/,
+// preview/ and transcode/: files without entry are deleted (unless they are younger than reconcileGrace and named
+// like the current layout), entries without file are removed so the next run generates them again, and wrong sizes
+// are corrected.
 func (s *Service) runCacheReconcile(ctx context.Context, r *jobs.Run, _ cacheMaintParams) error {
 	res, err := s.ReconcileCache(ctx, r)
 	if err != nil {
 		return err
 	}
 	r.SetResult(res.Summary())
-	if res.Unindexed+res.Missing+res.SizeFixed > 0 {
+	if res.Unindexed+res.Missing+res.SizeFixed+res.Unowned > 0 {
 		r.Events().Add(events.Entry{
 			Type: models.EventCacheCleaned,
-			Text: fmt.Sprintf("Cache index reconciled: %d unindexed files deleted (%s), %d entries without file removed",
-				res.Unindexed, fmtBytes(res.Freed), res.Missing),
-			Details: map[string]any{"unindexed": res.Unindexed, "bytes": res.Freed, "missing": res.Missing, "size_fixed": res.SizeFixed},
+			Text: fmt.Sprintf("Cache index reconciled: %d unindexed files deleted (%s), %d entries without video deleted (%s), %d entries without file removed",
+				res.Unindexed, fmtBytes(res.Freed), res.Unowned, fmtBytes(res.UnownedFreed), res.Missing),
+			Details: map[string]any{"unindexed": res.Unindexed, "bytes": res.Freed, "unowned": res.Unowned, "unowned_bytes": res.UnownedFreed,
+				"missing": res.Missing, "size_fixed": res.SizeFixed},
 		})
 	}
 	return nil
@@ -441,6 +461,20 @@ func (s *Service) ReconcileCache(ctx context.Context, lg Log) (ReconcileResult, 
 	}
 	index := make(map[string]db.CacheFileRow, len(rows))
 	for _, row := range rows {
+		if row.Videos == 0 {
+			n, deleted, err := s.deleteEntryIf(ctx, row, func(cur db.CacheFileRow) bool { return cur.Videos == 0 })
+			if err != nil {
+				return res, err
+			}
+			if deleted {
+				res.Unowned++
+				res.UnownedFreed += n
+				if row.Path != nil {
+					lg.Logf("Ohne Video gelöscht: %s (%s)", *row.Path, fmtBytes(n))
+				}
+				continue
+			}
+		}
 		if row.Path != nil {
 			index[*row.Path] = row
 		}
@@ -481,14 +515,14 @@ func (s *Service) ReconcileCache(ctx context.Context, lg Log) (ReconcileResult, 
 				seen[rel] = true
 				res.IndexedSize += fi.Size()
 				if fi.Size() != row.Size {
-					if err := s.db.SetCacheEntrySize(ctx, row.VideoID, row.Kind, row.Variant, fi.Size()); err != nil {
+					if err := s.db.SetCacheEntrySize(ctx, row.Hash, row.Kind, row.Variant, fi.Size()); err != nil {
 						return err
 					}
 					res.SizeFixed++
 				}
 				return nil
 			}
-			if now.Sub(fi.ModTime()) < reconcileGrace {
+			if now.Sub(fi.ModTime()) < reconcileGrace && !oldLayoutName(de.Name()) {
 				res.Young++
 				return nil
 			}
@@ -527,15 +561,15 @@ func (s *Service) ReconcileCache(ctx context.Context, lg Log) (ReconcileResult, 
 	return res, nil
 }
 
-// dropIfGone removes the entry when its file is still missing under the video lock (it may have been regenerated
+// dropIfGone removes the entry when its file is still missing under the content lock (it may have been regenerated
 // since the index was read).
 func (s *Service) dropIfGone(ctx context.Context, lg Log, row db.CacheFileRow, res *ReconcileResult) error {
-	unlock, err := s.lockCtx(ctx, row.VideoID)
+	unlock, err := s.lockCtx(ctx, row.Hash)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	cur, err := s.db.GetCacheEntry(ctx, row.VideoID, row.Kind, row.Variant)
+	cur, err := s.db.GetCacheEntry(ctx, row.Hash, row.Kind, row.Variant)
 	if err != nil {
 		return err
 	}
@@ -545,10 +579,29 @@ func (s *Service) dropIfGone(ctx context.Context, lg Log, row db.CacheFileRow, r
 	if _, err := os.Stat(s.absCache(*cur.Path)); err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err := s.db.DeleteCacheEntry(ctx, row.VideoID, row.Kind, row.Variant); err != nil {
+	if err := s.db.DeleteCacheEntry(ctx, row.Hash, row.Kind, row.Variant); err != nil {
 		return err
 	}
 	lg.Logf("Eintrag ohne Datei entfernt: %s", *cur.Path)
 	res.Missing++
 	return nil
+}
+
+// oldLayoutName matches cache files named after video IDs (layout before the file hash); such a file is never indexed
+// again, so the reconcile deletes it without waiting for reconcileGrace.
+func oldLayoutName(name string) bool {
+	return strings.HasPrefix(name, "VID")
+}
+
+// CleanupOldLayout queues one reconcile when the migration to hash-named cache files left the marker setting; it
+// removes the files of the old layout (cache_entries was emptied).
+func (s *Service) CleanupOldLayout(ctx context.Context) error {
+	_, ok, err := s.db.GetSetting(ctx, models.SettingCacheOldLayoutCleanup)
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := s.EnqueueCacheReconcile(ctx, jobs.Options{Trigger: models.JobTriggerSystem}); err != nil {
+		return err
+	}
+	return s.db.DeleteSetting(ctx, models.SettingCacheOldLayoutCleanup)
 }

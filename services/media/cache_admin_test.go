@@ -3,6 +3,7 @@ package media
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,10 +11,14 @@ import (
 	"yotto/services/jobs"
 )
 
-// cacheFile writes a file below the cache dir and indexes it (path nil: a failure entry without file).
+// cacheFile writes a file below the cache dir and indexes it under the video's file hash (ext "": a failure entry
+// without file).
 func (f *fixture) cacheFile(v models.Video, kind models.CacheKind, variant string, ext string, size int, meta *string, write bool) string {
 	f.t.Helper()
-	rel := CachePath(kind, v.ID, variant, ext)
+	if v.FileHash == nil {
+		f.t.Fatalf("%s has no file hash", v.RelPath)
+	}
+	rel := CachePath(kind, *v.FileHash, variant, ext)
 	if write {
 		if _, err := f.media.shardDir(rel); err != nil {
 			f.t.Fatal(err)
@@ -22,8 +27,7 @@ func (f *fixture) cacheFile(v models.Video, kind models.CacheKind, variant strin
 			f.t.Fatal(err)
 		}
 	}
-	e := models.CacheEntry{VideoID: v.ID, Kind: kind, Variant: variant, Path: new(rel), Size: int64(size), Meta: meta,
-		SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: time.Now()}
+	e := models.CacheEntry{Hash: *v.FileHash, Kind: kind, Variant: variant, Path: new(rel), Size: int64(size), Meta: meta, CreatedAt: time.Now()}
 	if ext == "" {
 		e.Path, e.Size, e.Error = nil, 0, new("broken")
 	}
@@ -40,6 +44,20 @@ func (f *fixture) writeVideo(name string) {
 	}
 }
 
+// hashed computes and stores the file hash of a video like the media job and returns the updated row.
+func (f *fixture) hashed(name string) models.Video {
+	f.t.Helper()
+	st := &videoState{src: sourceOf(f.video(name), f.root)}
+	if hs := f.media.hashStates(f.ctx, nopLog{}, []*videoState{st}, nil); hs.Failed+hs.Changed > 0 {
+		f.t.Fatalf("hashing %s: %+v", name, hs)
+	}
+	v := f.video(name)
+	if v.FileHash == nil {
+		f.t.Fatalf("%s: no hash stored", name)
+	}
+	return v
+}
+
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
@@ -51,7 +69,7 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 		f.writeVideo(n)
 	}
 	f.scan()
-	a, b, c := f.video("a.mkv"), f.video("b.mkv"), f.video("c.mkv")
+	a, b, c := f.hashed("a.mkv"), f.hashed("b.mkv"), f.hashed("c.mkv")
 	frameMeta := new(`{"source":"","w":0,"h":0}`)
 
 	// a: complete thumbnails and preview, a transcode made with other settings (unused)
@@ -63,21 +81,25 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 	f.cacheFile(b, models.CacheKindThumb, models.ThumbSmall, "", 0, frameMeta, false)
 	goneRel := f.cacheFile(b, models.CacheKindPreview, "", ".jpg", 300, nil, false)
 	legacy := f.cacheFile(b, models.CacheKindTranscode, models.TranscodeVariantLegacy, ".webm", 500, nil, true)
-	if err := f.db.SetCacheEntrySize(f.ctx, b.ID, models.CacheKindTranscode, models.TranscodeVariantLegacy, 499); err != nil {
+	if err := f.db.SetCacheEntrySize(f.ctx, *b.FileHash, models.CacheKindTranscode, models.TranscodeVariantLegacy, 499); err != nil {
 		t.Fatal(err)
 	}
-	// c: preview of a video that disappears
+	// c: preview of a video that disappears (its row keeps the hash)
 	cPreview := f.cacheFile(c, models.CacheKindPreview, "", ".jpg", 400, nil, true)
 	if err := os.Remove(filepath.Join(f.root, "c.mkv")); err != nil {
 		t.Fatal(err)
 	}
 	f.scan()
+	// a file content no video row has any more (e.g. the file was replaced)
+	unowned := f.cacheFile(models.Video{RelPath: "gone", FileHash: new(strings.Repeat("e", 64))}, models.CacheKindPreview, "", ".jpg", 70, nil, true)
 
-	// files nobody indexed: an old one, a fresh one (maybe just being written) and the old viewer's files in the root
-	old := filepath.Join(f.cache, "preview", "zz", "VIDzzgone.jpg")
-	young := filepath.Join(f.cache, "thumb", "zz", "VIDzzyoung-s.webp")
+	// files nobody indexed: an old one, a fresh one (maybe just being written), a fresh one of the layout before the
+	// file hash, and the old viewer's files in the root
+	old := filepath.Join(f.cache, "preview", "zz", "zz00gone.jpg")
+	young := filepath.Join(f.cache, "thumb", "zz", "zz00young-s.webp")
+	youngOldLayout := filepath.Join(f.cache, "thumb", "ab", "VIDabyoung-s.webp")
 	legacyRoot := filepath.Join(f.cache, "prev_0123ABCD.dat")
-	for _, p := range []string{old, young, legacyRoot} {
+	for _, p := range []string{old, young, youngOldLayout, legacyRoot} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -101,13 +123,19 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 	if row.Thumb.OK != 1 || row.Thumb.Errors != 1 || row.Thumb.Size != 300 {
 		t.Errorf("thumbs %+v", row.Thumb)
 	}
-	if row.Preview.OK != 2 || row.Preview.Files != 3 || row.Preview.Orphans != 1 || row.Preview.OrphanSize != 400 {
+	if row.Preview.OK != 2 || row.Preview.Files != 3 {
 		t.Errorf("previews %+v", row.Preview)
 	}
-	if row.Transcode.OK != 1 || row.Transcode.Orphans != 1 || row.Transcode.OrphanSize != 1000 {
+	if row.Transcode.OK != 1 {
 		t.Errorf("transcodes %+v", row.Transcode)
 	}
-	if fig.Total.Size() != 300+1000+1000+499 || fig.Total.Errors() != 1 {
+	if tp := fig.Total.Preview; tp.Files != 4 || tp.Orphans != 2 || tp.OrphanSize != 400+70 {
+		t.Errorf("total previews %+v", tp)
+	}
+	if tt := fig.Total.Transcode; tt.Orphans != 1 || tt.OrphanSize != 1000 {
+		t.Errorf("total transcodes %+v", tt)
+	}
+	if fig.Total.Size() != 300+1000+1000+70+499 || fig.Total.Errors() != 1 {
 		t.Errorf("total size %d errors %d", fig.Total.Size(), fig.Total.Errors())
 	}
 
@@ -115,13 +143,17 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Unindexed != 1 || res.Freed != 50 || res.Young != 1 || res.Missing != 1 || res.SizeFixed != 1 {
+	if res.Unindexed != 2 || res.Freed != 100 || res.Young != 1 || res.Missing != 1 || res.SizeFixed != 1 || res.Unowned != 1 || res.UnownedFreed != 70 {
 		t.Errorf("reconcile %+v", res)
 	}
-	if exists(old) || !exists(young) || !exists(legacyRoot) {
-		t.Errorf("unindexed files: old %v young %v root %v", exists(old), exists(young), exists(legacyRoot))
+	if exists(old) || !exists(young) || exists(youngOldLayout) || !exists(legacyRoot) {
+		t.Errorf("unindexed files: old %v young %v young old layout %v root %v", exists(old), exists(young), exists(youngOldLayout), exists(legacyRoot))
 	}
-	if e, _ := f.db.GetCacheEntry(f.ctx, b.ID, models.CacheKindPreview, ""); e != nil {
+	if exists(f.media.absCache(unowned)) || !exists(f.media.absCache(cPreview)) {
+		t.Errorf("reconcile must delete the file no video has (%v) and keep the one of the missing video (%v)",
+			exists(f.media.absCache(unowned)), exists(f.media.absCache(cPreview)))
+	}
+	if e, _ := f.db.GetCacheEntry(f.ctx, *b.FileHash, models.CacheKindPreview, ""); e != nil {
 		t.Errorf("entry without file %s kept", goneRel)
 	}
 	if e := f.entry(b, models.CacheKindTranscode, models.TranscodeVariantLegacy); e.Size != 500 {
@@ -141,7 +173,7 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 	if !exists(f.media.absCache(legacy)) || !exists(legacyRoot) {
 		t.Error("orphan cleanup deleted a used file or a file outside the kind dirs")
 	}
-	if e, _ := f.db.GetCacheEntry(f.ctx, c.ID, models.CacheKindPreview, ""); e != nil {
+	if e, _ := f.db.GetCacheEntry(f.ctx, *c.FileHash, models.CacheKindPreview, ""); e != nil {
 		t.Error("entry of the missing video kept")
 	}
 	evs, err := f.db.ListRecentEvents(f.ctx, 50)

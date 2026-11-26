@@ -44,3 +44,8 @@ func (d *Database) InitSetting(ctx context.Context, key models.SettingKey, value
 	v, _, err := d.GetSetting(ctx, key)
 	return v, err
 }
+
+func (d *Database) DeleteSetting(ctx context.Context, key models.SettingKey) error {
+	_, err := d.exec(ctx, "DELETE FROM settings WHERE key = :k", sq.PP{"k": string(key)})
+	return err
+}

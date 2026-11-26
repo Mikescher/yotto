@@ -40,24 +40,26 @@ func ThumbSource(src Source) string {
 	return ""
 }
 
-// ThumbStale reports whether the s/m entries are missing or were made from another file or source.
+// ThumbStale reports whether the s/m entries are missing, or were made from a frame while the video has a sidecar
+// image now. A thumbnail from any sidecar serves every video with the same file, so copies and renamed files with
+// differently named (or no) sidecars do not regenerate each other's thumbnails.
 func ThumbStale(src Source, entries []models.CacheEntry) bool {
 	for _, want := range thumbVariants {
 		e := findEntry(entries, models.CacheKindThumb, want.name)
-		if e == nil || !e.Fresh(src.Size, src.MTime) {
+		if e == nil {
 			return true
 		}
-		if thumbMetaSource(e.Meta) != ThumbSource(src) {
+		if ThumbSource(src) != "" && thumbMetaSource(e.Meta) == "" {
 			return true
 		}
 	}
 	return false
 }
 
-// ThumbFailed reports a stored failure (for the current file and source when ThumbStale is false); skipped unless retrying.
-func ThumbFailed(src Source, entries []models.CacheEntry) bool {
+// ThumbFailed reports a stored failure (when ThumbStale is false); skipped unless retrying.
+func ThumbFailed(entries []models.CacheEntry) bool {
 	e := findEntry(entries, models.CacheKindThumb, models.ThumbSmall)
-	return e != nil && e.Path == nil && e.Fresh(src.Size, src.MTime)
+	return e != nil && e.Path == nil
 }
 
 func thumbMetaSource(raw *string) string {
@@ -109,12 +111,12 @@ func (s *Service) thumb(ctx context.Context, lg Log, src Source, duration float6
 		lastErr = err
 	}
 
-	entries, err := s.db.ListCacheEntries(ctx, src.ID)
+	entries, err := s.db.ListCacheEntries(ctx, src.Hash)
 	if err != nil {
 		return nil, err
 	}
 	// a failed forced re-render keeps valid thumbnails
-	if !ThumbStale(src, entries) && !ThumbFailed(src, entries) && findEntry(entries, models.CacheKindThumb, models.ThumbMedium).Path != nil {
+	if !ThumbStale(src, entries) && !ThumbFailed(entries) && findEntry(entries, models.CacheKindThumb, models.ThumbMedium).Path != nil {
 		return nil, lastErr
 	}
 
@@ -126,7 +128,7 @@ func (s *Service) thumb(ctx context.Context, lg Log, src Source, duration float6
 	}
 	for _, v := range thumbVariants {
 		if err := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-			VideoID: src.ID, Kind: models.CacheKindThumb, Variant: v.name, SourceSize: src.Size, SourceMTime: src.MTime,
+			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v.name,
 			Meta: new(string(failMeta)), Error: new(ErrorText(lastErr)), CreatedAt: now,
 		}); err != nil {
 			return nil, err
@@ -173,12 +175,12 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 			"[a]scale=w='min(iw,"+strconv.Itoa(ThumbWidthS)+")':h=-2[s];"+
 			"[b]scale=w='min(iw,"+strconv.Itoa(ThumbWidthM)+")':h=-2[m]")
 	for i, v := range thumbVariants {
-		rels[i] = CachePath(models.CacheKindThumb, src.ID, v.name, ".webp")
+		rels[i] = CachePath(models.CacheKindThumb, src.Hash, v.name, ".webp")
 		dir, err := s.shardDir(rels[i])
 		if err != nil {
 			return nil, err
 		}
-		tmps[i] = filepath.Join(dir, string(src.ID)+"-"+v.name+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp.webp")
+		tmps[i] = filepath.Join(dir, src.Hash+"-"+v.name+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp.webp")
 		args = append(args, "-map", "["+v.name+"]", "-frames:v", "1", "-fps_mode", "passthrough", "-c:v", "libwebp", "-quality", strconv.Itoa(v.q), tmps[i])
 	}
 
@@ -203,8 +205,8 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 		tmps[i] = ""
 		total += fi.Size()
 		if err := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-			VideoID: src.ID, Kind: models.CacheKindThumb, Variant: v.name, Path: new(rels[i]), Size: fi.Size(),
-			Meta: new(string(rawMeta)), SourceSize: src.Size, SourceMTime: src.MTime, CreatedAt: now,
+			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v.name, Path: new(rels[i]), Size: fi.Size(),
+			Meta: new(string(rawMeta)), CreatedAt: now,
 		}); err != nil {
 			return nil, err
 		}

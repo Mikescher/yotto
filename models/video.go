@@ -47,6 +47,20 @@ type Video struct {
 	FirstSeenAt  time.Time  `db:"first_seen_at"`
 	UpdatedAt    time.Time  `db:"updated_at"`
 	MissingSince *time.Time `db:"missing_since"`
+
+	// FileHash is the SHA-256 (hex) of the file, nil until the media job computed it for the current size/mtime;
+	// cache files are stored under it.
+	FileHash      *string    `db:"file_hash"`
+	FileHashSize  *int64     `db:"file_hash_size"`
+	FileHashMTime *time.Time `db:"file_hash_mtime"`
+}
+
+// CacheHash is FileHash or "" when it is not known yet.
+func (v Video) CacheHash() string {
+	if v.FileHash == nil {
+		return ""
+	}
+	return *v.FileHash
 }
 
 // VideoListItem is the slice of a video the library list renders; DescHead is the start of the description.

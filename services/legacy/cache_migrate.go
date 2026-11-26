@@ -62,8 +62,11 @@ const (
 	SkipNoDuration = "Dauer unbekannt"
 	SkipNoSidecar  = "Video hat kein Sidecar-Bild mehr"
 	SkipTaken      = "Datei schon einem anderen Video zugeordnet"
-	SkipChanged    = "Video seit der Erzeugung geändert"
+	// SkipFileChanged: size/mtime on disk differ from the last scan, so the file hash cannot be stored yet.
+	SkipFileChanged = "Datei seit dem letzten Scan geändert"
 )
+
+const hashLogInterval = 3 * time.Second
 
 const maxLegacyFrameSide = 4096
 
@@ -120,10 +123,32 @@ type CacheMigrateFailure struct {
 	Err     string
 }
 
+// CacheHashReport covers the file hashes of the videos with at least one legacy file.
+type CacheHashReport struct {
+	// Reused hashes came from the database; Files, Bytes and Duration count those computed in this run.
+	Reused   int
+	Files    int
+	Bytes    int64
+	Duration time.Duration
+	// Changed videos differ on disk from the last scan, Failed ones could not be read; their legacy files are
+	// skipped or failed.
+	Changed int
+	Failed  int
+}
+
+// Throughput is in bytes per second.
+func (h CacheHashReport) Throughput() float64 {
+	if h.Duration <= 0 {
+		return 0
+	}
+	return float64(h.Bytes) / h.Duration.Seconds()
+}
+
 type CacheMigrateReport struct {
 	DryRun bool
 	// Videos is the number of present yotto videos that got legacy candidate names.
 	Videos   int
+	Hash     CacheHashReport
 	Kinds    [legacyKindCount]CacheKindReport
 	Failures []CacheMigrateFailure
 	// Orphans are legacy files of a known kind without a video, Unknown the other entries of the legacy dir.
@@ -160,6 +185,17 @@ type cacheLibRow struct {
 	Path       string            `db:"path"`
 }
 
+type videoFiles struct {
+	v     *models.Video
+	files []*legacyFile
+}
+
+type hashResult struct {
+	hash    string
+	changed bool
+	err     error
+}
+
 type cacheMigrator struct {
 	opt CacheMigrateOptions
 	q   sq.Queryable
@@ -168,14 +204,19 @@ type cacheMigrator struct {
 	now time.Time
 	rep *CacheMigrateReport
 
-	probes  map[models.VideoID]*models.VideoProbe
-	entries map[models.VideoID][]models.CacheEntry
+	roots  map[models.PlaylistID]string
+	probes map[models.VideoID]*models.VideoProbe
+	// entries are keyed by file hash; taken-over kinds are added (also on a dry run), so a second video with the
+	// same file finds them present
+	entries map[string][]models.CacheEntry
 	streams map[string]bool
 }
 
 // MigrateCache takes the youtube-dl-viewer cache over into the yotto cache: previews become sprites, thumbnails
-// WebP s/m, transcodes are moved as variant "legacy", each indexed in cache_entries. q is read from; d is written
-// to and may be nil on a dry run. Files already taken over are left alone, so a second run changes nothing.
+// WebP s/m, transcodes are moved as variant "legacy", each named after the SHA-256 of the video file and indexed in
+// cache_entries. Videos with legacy files get their file hash computed (unless the database has it) and stored.
+// q is read from; d is written to and may be nil on a dry run, which computes the hashes but writes nothing. Files
+// already taken over are left alone, so a second run changes nothing.
 func MigrateCache(ctx context.Context, q sq.Queryable, d *db.Database, opt CacheMigrateOptions) (*CacheMigrateReport, error) {
 	if !opt.DryRun && d == nil {
 		return nil, exerr.New(yotto.ErrConfig, "database handle required unless dry run").Build()
@@ -219,30 +260,51 @@ func MigrateCache(ctx context.Context, q sq.Queryable, d *db.Database, opt Cache
 	}
 
 	matched := map[string]bool{}
-	for i, v := range videos {
-		if ctx.Err() != nil {
-			return m.rep, exerr.Wrap(ctx.Err(), "migration cancelled").Build()
-		}
-		if i > 0 && i%200 == 0 {
-			opt.Logf("%d / %d Videos", i, len(videos))
-		}
+	var work []videoFiles
+	for _, v := range videos {
+		var fs []*legacyFile
 		for _, kind := range LegacyKinds {
-			f := firstFile(files, cands[v.ID], kind)
-			if f == nil {
-				continue
+			if f := firstFile(files, cands[v.ID], kind); f != nil {
+				matched[f.name] = true
+				fs = append(fs, f)
 			}
-			matched[f.name] = true
-			m.process(ctx, v, f)
+		}
+		if len(fs) > 0 {
+			work = append(work, videoFiles{v: v, files: fs})
 		}
 	}
 	m.rep.Videos = len(videos)
-
 	for _, f := range files {
 		if !matched[f.name] {
 			m.rep.Orphans = append(m.rep.Orphans, f.name)
 		}
 	}
 	sort.Strings(m.rep.Orphans)
+
+	hashes, err := m.hashVideos(ctx, work)
+	if err != nil {
+		return m.rep, err
+	}
+
+	for i, w := range work {
+		if ctx.Err() != nil {
+			return m.rep, exerr.Wrap(ctx.Err(), "migration cancelled").Build()
+		}
+		if i > 0 && i%200 == 0 {
+			opt.Logf("%d / %d Videos", i, len(work))
+		}
+		hr := hashes[w.v.ID]
+		for _, f := range w.files {
+			switch {
+			case hr.err != nil:
+				m.count(w.v, f, outFailed, "", hr.err)
+			case hr.changed:
+				m.count(w.v, f, outSkipped, SkipFileChanged, nil)
+			default:
+				m.process(ctx, w.v, hr.hash, f)
+			}
+		}
+	}
 
 	if !opt.DryRun && m.rep.MigratedTotal() > 0 {
 		if err := m.writeEvent(ctx); err != nil {
@@ -331,6 +393,10 @@ func (m *cacheMigrator) candidates(ctx context.Context) ([]*models.Video, map[mo
 	if err != nil {
 		return nil, nil, exerr.Wrap(err, "failed to query videos").WithType(yotto.ErrDatabase).Build()
 	}
+	m.roots = make(map[models.PlaylistID]string, len(libs))
+	for _, l := range libs {
+		m.roots[l.PlaylistID] = l.Path
+	}
 	byPL := map[models.PlaylistID][]*models.Video{}
 	for i := range all {
 		byPL[all[i].PlaylistID] = append(byPL[all[i].PlaylistID], &all[i])
@@ -374,35 +440,157 @@ func (m *cacheMigrator) loadState(ctx context.Context) error {
 	if err != nil {
 		return exerr.Wrap(err, "failed to query cache entries").WithType(yotto.ErrDatabase).Build()
 	}
-	m.entries = map[models.VideoID][]models.CacheEntry{}
+	m.entries = map[string][]models.CacheEntry{}
 	for _, e := range entries {
-		m.entries[e.VideoID] = append(m.entries[e.VideoID], e)
+		m.entries[e.Hash] = append(m.entries[e.Hash], e)
 	}
 	return nil
 }
 
-func (m *cacheMigrator) entry(v *models.Video, kind models.CacheKind, variant string) *models.CacheEntry {
-	for i, e := range m.entries[v.ID] {
+// reusableHash is the stored file hash if it was computed for the row's current size/mtime, else "".
+func reusableHash(v *models.Video) string {
+	if v.FileHash == nil || *v.FileHash == "" || v.FileHashSize == nil || v.FileHashMTime == nil {
+		return ""
+	}
+	if *v.FileHashSize != v.Size || v.FileHashMTime.UnixMilli() != v.MTime.UnixMilli() {
+		return ""
+	}
+	return *v.FileHash
+}
+
+// hashVideos gets the file hash of every video in work: from the database or computed (and stored unless dry run).
+// The only error is cancellation; per-video problems are in the results.
+func (m *cacheMigrator) hashVideos(ctx context.Context, work []videoFiles) (map[models.VideoID]hashResult, error) {
+	hr := &m.rep.Hash
+	res := make(map[models.VideoID]hashResult, len(work))
+	var todo []*models.Video
+	var total int64
+	for _, w := range work {
+		if h := reusableHash(w.v); h != "" {
+			res[w.v.ID] = hashResult{hash: h}
+			hr.Reused++
+			continue
+		}
+		todo = append(todo, w.v)
+		total += w.v.Size
+	}
+	if len(todo) == 0 {
+		return res, nil
+	}
+	m.opt.Logf("Prüfsummen für %d Videos (%s), %d aus der Datenbank", len(todo), FormatBytes(total), hr.Reused)
+
+	start := time.Now()
+	last := start
+	var done int64
+	for i, v := range todo {
+		if ctx.Err() != nil {
+			hr.Duration = time.Since(start)
+			return res, exerr.Wrap(ctx.Err(), "migration cancelled").Build()
+		}
+		onRead := func(read int64) {
+			now := time.Now()
+			if now.Sub(last) < hashLogInterval {
+				return
+			}
+			last = now
+			m.opt.Logf("Prüfsummen %d/%d · %s / %s · %s/s", i+1, len(todo), FormatBytes(done+read), FormatBytes(total),
+				FormatBytes(int64(float64(done+read)/now.Sub(start).Seconds())))
+		}
+		h, changed, err := m.hashVideo(ctx, v, onRead)
+		done += v.Size
+		if ctx.Err() != nil {
+			hr.Duration = time.Since(start)
+			return res, exerr.Wrap(ctx.Err(), "migration cancelled").Build()
+		}
+		switch {
+		case err != nil:
+			hr.Failed++
+			m.opt.Logf("Prüfsumme fehlgeschlagen: %s: %s", v.Title, media.ErrorText(err))
+		case changed:
+			hr.Changed++
+			m.opt.Logf("Prüfsumme übersprungen, Datei seit dem letzten Scan geändert: %s", v.Title)
+		default:
+			hr.Files++
+			hr.Bytes += v.Size
+		}
+		res[v.ID] = hashResult{hash: h, changed: changed, err: err}
+	}
+	hr.Duration = time.Since(start)
+	m.opt.Logf("%d Prüfsummen über %s in %s (%s/s), %d geändert, %d fehlerhaft", hr.Files, FormatBytes(hr.Bytes),
+		hr.Duration.Round(time.Millisecond), FormatBytes(int64(hr.Throughput())), hr.Changed, hr.Failed)
+	return res, nil
+}
+
+// hashVideo computes the SHA-256 of the video file if size/mtime on disk equal the row before and after reading
+// (else changed) and stores it unless dry run.
+func (m *cacheMigrator) hashVideo(ctx context.Context, v *models.Video, onRead func(read int64)) (string, bool, error) {
+	p, err := videoPath(m.roots[v.PlaylistID], v.RelPath)
+	if err != nil {
+		return "", false, err
+	}
+	if changed, err := fileChanged(p, v); err != nil || changed {
+		return "", changed, err
+	}
+	h, err := media.HashFile(ctx, p, onRead)
+	if err != nil {
+		return "", false, err
+	}
+	if changed, err := fileChanged(p, v); err != nil || changed {
+		return "", changed, err
+	}
+	if !m.opt.DryRun {
+		stored, err := m.d.SetVideoHash(ctx, v.ID, h, v.Size, v.MTime)
+		if err != nil {
+			return "", false, err
+		}
+		if !stored {
+			return "", true, nil
+		}
+	}
+	return h, false, nil
+}
+
+// videoPath resolves rel below the library root; a relative root would resolve against the working directory.
+func videoPath(root string, rel string) (string, error) {
+	if !filepath.IsAbs(root) {
+		return "", exerr.New(yotto.ErrFilesystem, "library folder is not an absolute path").Str("root", root).Build()
+	}
+	p := filepath.FromSlash(rel)
+	if !filepath.IsLocal(p) {
+		return "", exerr.New(yotto.ErrFilesystem, "path leaves the library folder").Str("path", rel).Build()
+	}
+	return filepath.Join(root, p), nil
+}
+
+// fileChanged compares the file with the scanned size/mtime (the database keeps milliseconds).
+func fileChanged(p string, v *models.Video) (bool, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return false, exerr.Wrap(err, "video file not accessible").WithType(yotto.ErrFilesystem).Str("path", p).Build()
+	}
+	return fi.Size() != v.Size || fi.ModTime().UnixMilli() != v.MTime.UnixMilli(), nil
+}
+
+func (m *cacheMigrator) entry(hash string, kind models.CacheKind, variant string) *models.CacheEntry {
+	for i, e := range m.entries[hash] {
 		if e.Kind == kind && e.Variant == variant {
-			return &m.entries[v.ID][i]
+			return &m.entries[hash][i]
 		}
 	}
 	return nil
 }
 
-func (m *cacheMigrator) usable(v *models.Video, e *models.CacheEntry) bool {
-	return e != nil && e.Path != nil && e.Fresh(v.Size, v.MTime)
+func usable(e *models.CacheEntry) bool {
+	return e != nil && e.Path != nil
 }
 
-// changed: yotto already has an entry of the kind for an older version of the file, so the legacy file
-// (which carries no source version) most likely shows the old one as well.
-func (m *cacheMigrator) changed(v *models.Video, kind models.CacheKind, variants ...string) bool {
-	for _, variant := range variants {
-		if e := m.entry(v, kind, variant); e != nil && !e.Fresh(v.Size, v.MTime) {
-			return true
-		}
+// remember records a taken-over entry, so later videos with the same file hash find it.
+func (m *cacheMigrator) remember(e models.CacheEntry) {
+	if cur := m.entry(e.Hash, e.Kind, e.Variant); cur != nil {
+		*cur = e
+		return
 	}
-	return false
+	m.entries[e.Hash] = append(m.entries[e.Hash], e)
 }
 
 type outcome int
@@ -414,22 +602,25 @@ const (
 	outFailed
 )
 
-func (m *cacheMigrator) process(ctx context.Context, v *models.Video, f *legacyFile) {
+func (m *cacheMigrator) process(ctx context.Context, v *models.Video, hash string, f *legacyFile) {
 	var out outcome
 	var reason string
 	var err error
 	switch f.kind {
 	case LegacyPreview:
-		out, reason, err = m.preview(ctx, v, f)
+		out, reason, err = m.preview(ctx, v, hash, f)
 	case LegacyThumb:
-		out, reason, err = m.thumb(ctx, v, f)
+		out, reason, err = m.thumb(ctx, v, hash, f)
 	case LegacyStream:
-		out, reason, err = m.stream(ctx, v, f)
+		out, reason, err = m.stream(ctx, hash, f)
 	}
+	m.count(v, f, out, reason, err)
+}
+
+func (m *cacheMigrator) count(v *models.Video, f *legacyFile, out outcome, reason string, err error) {
 	if err != nil {
 		out = outFailed
 	}
-
 	k := &m.rep.Kinds[f.kind]
 	switch out {
 	case outMigrated:
@@ -443,17 +634,10 @@ func (m *cacheMigrator) process(ctx context.Context, v *models.Video, f *legacyF
 		k.Skipped[reason]++
 	case outFailed:
 		k.Failed++
-		msg := errorText(err)
+		msg := media.ErrorText(err)
 		m.rep.Failures = append(m.rep.Failures, CacheMigrateFailure{File: f.name, VideoID: v.ID, Title: v.Title, Err: msg})
 		m.opt.Logf("fehlerhaft: %s (%s): %s", f.name, v.Title, msg)
 	}
-}
-
-func errorText(err error) string {
-	if ee := exerr.FromError(err); ee != nil && ee.Message != "" {
-		return ee.Message
-	}
-	return err.Error()
 }
 
 func (m *cacheMigrator) readLegacy(f *legacyFile) ([]byte, error) {
@@ -474,12 +658,9 @@ func videoDuration(v *models.Video, p *models.VideoProbe) float64 {
 	return 0
 }
 
-func (m *cacheMigrator) preview(ctx context.Context, v *models.Video, f *legacyFile) (outcome, string, error) {
-	if m.usable(v, m.entry(v, models.CacheKindPreview, "")) {
+func (m *cacheMigrator) preview(ctx context.Context, v *models.Video, hash string, f *legacyFile) (outcome, string, error) {
+	if usable(m.entry(hash, models.CacheKindPreview, "")) {
 		return outPresent, "", nil
-	}
-	if m.changed(v, models.CacheKindPreview, "") {
-		return outSkipped, SkipChanged, nil
 	}
 	dur := videoDuration(v, m.probes[v.ID])
 	if dur <= 0 {
@@ -493,29 +674,28 @@ func (m *cacheMigrator) preview(ctx context.Context, v *models.Video, f *legacyF
 	if err != nil {
 		return outFailed, "", err
 	}
-	if m.opt.DryRun {
-		return outMigrated, "", nil
-	}
-
-	rel := media.CachePath(models.CacheKindPreview, v.ID, "", ".jpg")
-	dir, err := m.shardDir(rel)
-	if err != nil {
-		return outFailed, "", err
-	}
-	size, err := media.WriteJPEG(dir, filepath.Base(rel), sprite)
-	if err != nil {
-		return outFailed, "", err
-	}
 	raw, err := json.Marshal(meta)
 	if err != nil {
 		return outFailed, "", exerr.Wrap(err, "failed to encode preview meta").Build()
 	}
-	if err := m.d.UpsertCacheEntry(ctx, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindPreview, Path: new(rel), Size: size, Meta: new(string(raw)),
-		SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: m.now,
-	}); err != nil {
+	rel := media.CachePath(models.CacheKindPreview, hash, "", ".jpg")
+	e := models.CacheEntry{Hash: hash, Kind: models.CacheKindPreview, Path: new(rel), Meta: new(string(raw)), CreatedAt: m.now}
+	if m.opt.DryRun {
+		m.remember(e)
+		return outMigrated, "", nil
+	}
+
+	dir, err := m.shardDir(rel)
+	if err != nil {
 		return outFailed, "", err
 	}
+	if e.Size, err = media.WriteJPEG(dir, filepath.Base(rel), sprite); err != nil {
+		return outFailed, "", err
+	}
+	if err := m.d.UpsertCacheEntry(ctx, e); err != nil {
+		return outFailed, "", err
+	}
+	m.remember(e)
 	return outMigrated, "", nil
 }
 
@@ -599,15 +779,12 @@ func fillGaps(frames []image.Image) {
 	}
 }
 
-func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, f *legacyFile) (outcome, string, error) {
-	if v.ThumbPath == nil {
-		return outSkipped, SkipNoSidecar, nil
-	}
-	if m.thumbsCurrent(v) {
+func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string, f *legacyFile) (outcome, string, error) {
+	if m.thumbsPresent(v, hash) {
 		return outPresent, "", nil
 	}
-	if m.changed(v, models.CacheKindThumb, models.ThumbSmall, models.ThumbMedium) {
-		return outSkipped, SkipChanged, nil
+	if v.ThumbPath == nil {
+		return outSkipped, SkipNoSidecar, nil
 	}
 	data, err := m.readLegacy(f)
 	if err != nil {
@@ -625,14 +802,18 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, f *legacyFil
 	if SniffImage(src) == "" {
 		return outFailed, "", exerr.New(yotto.ErrValidation, "no usable image in thumbnail file").Build()
 	}
-	if m.opt.DryRun {
-		return outMigrated, "", nil
-	}
-
 	meta, err := json.Marshal(models.ThumbMeta{Source: *v.ThumbPath})
 	if err != nil {
 		return outFailed, "", exerr.Wrap(err, "failed to encode thumb meta").Build()
 	}
+	if m.opt.DryRun {
+		for _, name := range []string{models.ThumbSmall, models.ThumbMedium} {
+			rel := media.CachePath(models.CacheKindThumb, hash, name, ".webp")
+			m.remember(models.CacheEntry{Hash: hash, Kind: models.CacheKindThumb, Variant: name, Path: new(rel), Meta: new(string(meta)), CreatedAt: m.now})
+		}
+		return outMigrated, "", nil
+	}
+
 	type variant struct {
 		name    string
 		width   int
@@ -657,12 +838,12 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, f *legacyFil
 		}
 	}()
 	for i, vr := range variants {
-		rels[i] = media.CachePath(models.CacheKindThumb, v.ID, vr.name, ".webp")
+		rels[i] = media.CachePath(models.CacheKindThumb, hash, vr.name, ".webp")
 		dir, err := m.shardDir(rels[i])
 		if err != nil {
 			return outFailed, "", err
 		}
-		tmps[i] = filepath.Join(dir, string(v.ID)+"-"+vr.name+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp.webp")
+		tmps[i] = filepath.Join(dir, hash+"-"+vr.name+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp.webp")
 		if vr.copy != nil {
 			if err := os.WriteFile(tmps[i], vr.copy, 0o644); err != nil {
 				return outFailed, "", exerr.Wrap(err, "failed to write thumbnail").WithType(yotto.ErrFilesystem).Build()
@@ -680,24 +861,31 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, f *legacyFil
 			return outFailed, "", exerr.Wrap(err, "failed to move thumbnail into the cache").WithType(yotto.ErrFilesystem).Build()
 		}
 		tmps[i] = ""
-		if err := m.d.UpsertCacheEntry(ctx, models.CacheEntry{
-			VideoID: v.ID, Kind: models.CacheKindThumb, Variant: vr.name, Path: new(rels[i]), Size: fi.Size(),
-			Meta: new(string(meta)), SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: m.now,
-		}); err != nil {
+		e := models.CacheEntry{
+			Hash: hash, Kind: models.CacheKindThumb, Variant: vr.name, Path: new(rels[i]), Size: fi.Size(),
+			Meta: new(string(meta)), CreatedAt: m.now,
+		}
+		if err := m.d.UpsertCacheEntry(ctx, e); err != nil {
 			return outFailed, "", err
 		}
+		m.remember(e)
 	}
 	return outMigrated, "", nil
 }
 
-func (m *cacheMigrator) thumbsCurrent(v *models.Video) bool {
+// thumbsPresent mirrors the server rule: s and m exist, and were made from a sidecar if the video has one now
+// (which sidecar does not matter: it serves every video with the same file).
+func (m *cacheMigrator) thumbsPresent(v *models.Video, hash string) bool {
 	for _, name := range []string{models.ThumbSmall, models.ThumbMedium} {
-		e := m.entry(v, models.CacheKindThumb, name)
-		if !m.usable(v, e) || e.Meta == nil {
+		e := m.entry(hash, models.CacheKindThumb, name)
+		if !usable(e) {
 			return false
 		}
+		if v.ThumbPath == nil {
+			continue
+		}
 		var tm models.ThumbMeta
-		if json.Unmarshal([]byte(*e.Meta), &tm) != nil || tm.Source != *v.ThumbPath {
+		if e.Meta == nil || json.Unmarshal([]byte(*e.Meta), &tm) != nil || tm.Source == "" {
 			return false
 		}
 	}
@@ -736,13 +924,10 @@ func (m *cacheMigrator) ffmpegWebP(ctx context.Context, img []byte, width int, q
 	return nil
 }
 
-func (m *cacheMigrator) stream(ctx context.Context, v *models.Video, f *legacyFile) (outcome, string, error) {
+func (m *cacheMigrator) stream(ctx context.Context, hash string, f *legacyFile) (outcome, string, error) {
 	// only the legacy variant counts: an entry of a profile may carry an outdated signature and be dropped by the server
-	if m.usable(v, m.entry(v, models.CacheKindTranscode, models.TranscodeVariantLegacy)) {
+	if usable(m.entry(hash, models.CacheKindTranscode, models.TranscodeVariantLegacy)) {
 		return outPresent, "", nil
-	}
-	if m.changed(v, models.CacheKindTranscode, models.TranscodeVariantLegacy) {
-		return outSkipped, SkipChanged, nil
 	}
 	if m.streams[f.name] {
 		return outSkipped, SkipTaken, nil
@@ -753,11 +938,17 @@ func (m *cacheMigrator) stream(ctx context.Context, v *models.Video, f *legacyFi
 	if err := checkWebM(src); err != nil {
 		return outFailed, "", err
 	}
+	meta, err := json.Marshal(models.TranscodeMeta{Format: "webm"})
+	if err != nil {
+		return outFailed, "", exerr.Wrap(err, "failed to encode transcode meta").Build()
+	}
+	rel := media.CachePath(models.CacheKindTranscode, hash, models.TranscodeVariantLegacy, ".webm")
+	e := models.CacheEntry{Hash: hash, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new(rel), Meta: new(string(meta)), CreatedAt: m.now}
 	if m.opt.DryRun {
+		m.remember(e)
 		return outMigrated, "", nil
 	}
 
-	rel := media.CachePath(models.CacheKindTranscode, v.ID, models.TranscodeVariantLegacy, ".webm")
 	if _, err := m.shardDir(rel); err != nil {
 		return outFailed, "", err
 	}
@@ -778,16 +969,11 @@ func (m *cacheMigrator) stream(ctx context.Context, v *models.Video, f *legacyFi
 	if err != nil {
 		return outFailed, "", exerr.Wrap(err, "failed to stat transcode").WithType(yotto.ErrFilesystem).Build()
 	}
-	meta, err := json.Marshal(models.TranscodeMeta{Format: "webm"})
-	if err != nil {
-		return outFailed, "", exerr.Wrap(err, "failed to encode transcode meta").Build()
-	}
-	if err := m.d.UpsertCacheEntry(ctx, models.CacheEntry{
-		VideoID: v.ID, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new(rel), Size: fi.Size(),
-		Meta: new(string(meta)), SourceSize: v.Size, SourceMTime: v.MTime, CreatedAt: m.now,
-	}); err != nil {
+	e.Size = fi.Size()
+	if err := m.d.UpsertCacheEntry(ctx, e); err != nil {
 		return outFailed, "", err
 	}
+	m.remember(e)
 	return outMigrated, "", nil
 }
 
@@ -851,7 +1037,10 @@ func (m *cacheMigrator) shardDir(rel string) (string, error) {
 
 func (m *cacheMigrator) writeEvent(ctx context.Context) error {
 	r := m.rep
-	details := map[string]any{"legacy_dir": m.opt.LegacyDir, "copied": r.Copied, "failed": len(r.Failures), "orphans": len(r.Orphans)}
+	details := map[string]any{
+		"legacy_dir": m.opt.LegacyDir, "copied": r.Copied, "failed": len(r.Failures), "orphans": len(r.Orphans),
+		"hashed": r.Hash.Files, "hashes_reused": r.Hash.Reused,
+	}
 	for _, k := range LegacyKinds {
 		kr := r.Kinds[k]
 		details[k.String()] = map[string]any{"files": kr.Files, "migrated": kr.Migrated, "present": kr.Present, "skipped": kr.SkippedTotal(), "failed": kr.Failed}
@@ -859,4 +1048,17 @@ func (m *cacheMigrator) writeEvent(ctx context.Context) error {
 	text := fmt.Sprintf("Legacy cache migrated: %d previews, %d thumbnails, %d transcodes",
 		r.Kinds[LegacyPreview].Migrated, r.Kinds[LegacyThumb].Migrated, r.Kinds[LegacyStream].Migrated)
 	return events.New(m.d, nil).Write(ctx, events.Entry{Type: models.EventCacheMigrated, Text: text, Details: details})
+}
+
+// FormatBytes renders a byte count for log and report lines.
+func FormatBytes(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%d B", n)
 }

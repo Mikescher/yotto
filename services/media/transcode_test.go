@@ -140,15 +140,15 @@ func TestSplitArgs(t *testing.T) {
 func TestPlanEviction(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC) }
 	items := []cacheItem{
-		{VideoID: "VIDa", Size: 40, Recency: day(5)},
-		{VideoID: "VIDb", Size: 30, Recency: day(1)},
-		{VideoID: "VIDc", Size: 20, Recency: day(9)},
-		{VideoID: "VIDd", Size: 10, Recency: day(3)},
+		{Hash: "VIDa", Size: 40, Recency: day(5)},
+		{Hash: "VIDb", Size: 30, Recency: day(1)},
+		{Hash: "VIDc", Size: 20, Recency: day(9)},
+		{Hash: "VIDd", Size: 10, Recency: day(3)},
 	}
 	ids := func(v []cacheItem) string {
 		var s []string
 		for _, it := range v {
-			s = append(s, string(it.VideoID))
+			s = append(s, it.Hash)
 		}
 		return strings.Join(s, ",")
 	}
@@ -180,29 +180,25 @@ func TestPlanEviction(t *testing.T) {
 }
 
 func TestUsableTranscode(t *testing.T) {
-	mt := time.UnixMilli(1_700_000_000_000)
 	p := DefaultTranscodeSettings().Build()
 	meta := func(sig string) *string { return new(`{"format":"mp4","sig":"` + sig + `"}`) }
-	cur := models.CacheEntry{Kind: models.CacheKindTranscode, Variant: p.Variant, Path: new("transcode/ab/x.mp4"), Meta: meta(p.Sig), SourceSize: 10, SourceMTime: mt}
-	legacy := models.CacheEntry{Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new("transcode/ab/x-legacy.webm"), SourceSize: 10, SourceMTime: mt}
+	cur := models.CacheEntry{Kind: models.CacheKindTranscode, Variant: p.Variant, Path: new("transcode/ab/x.mp4"), Meta: meta(p.Sig)}
+	legacy := models.CacheEntry{Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new("transcode/ab/x-legacy.webm")}
 
-	if e := UsableTranscode(10, mt, []models.CacheEntry{legacy, cur}, p); e == nil || e.Variant != p.Variant {
+	if e := UsableTranscode([]models.CacheEntry{legacy, cur}, p); e == nil || e.Variant != p.Variant {
 		t.Fatal("the current profile wins")
-	}
-	if UsableTranscode(11, mt, []models.CacheEntry{cur}, p) != nil || UsableTranscode(10, mt.Add(time.Second), []models.CacheEntry{cur}, p) != nil {
-		t.Fatal("a changed file invalidates the transcode")
 	}
 	old := cur
 	old.Meta = meta("000000000000")
-	if UsableTranscode(10, mt, []models.CacheEntry{old}, p) != nil {
+	if UsableTranscode([]models.CacheEntry{old}, p) != nil {
 		t.Fatal("other settings invalidate the transcode")
 	}
-	if e := UsableTranscode(10, mt, []models.CacheEntry{old, legacy}, p); e == nil || e.Variant != models.TranscodeVariantLegacy {
+	if e := UsableTranscode([]models.CacheEntry{old, legacy}, p); e == nil || e.Variant != models.TranscodeVariantLegacy {
 		t.Fatal("a legacy transcode of the same file stays usable")
 	}
 	failed := cur
 	failed.Path, failed.Error = nil, new("boom")
-	if UsableTranscode(10, mt, []models.CacheEntry{failed}, p) != nil || !transcodeFailed(Source{Size: 10, MTime: mt}, []models.CacheEntry{failed}, p) {
+	if UsableTranscode([]models.CacheEntry{failed}, p) != nil || !transcodeFailed([]models.CacheEntry{failed}, p) {
 		t.Fatal("failure entry")
 	}
 
@@ -257,18 +253,15 @@ func TestTranscodeJob(t *testing.T) {
 
 	a := f.video("a.mkv")
 	e := f.entry(a, models.CacheKindTranscode, ProfileH264)
-	if e.Path == nil || *e.Path != "transcode/"+string(a.ID)[3:5]+"/"+string(a.ID)+"-h264.mp4" || e.Size == 0 {
+	if e.Path == nil || *e.Path != "transcode/"+a.CacheHash()[:2]+"/"+a.CacheHash()+"-h264.mp4" || e.Size == 0 {
 		t.Fatalf("transcode entry: %+v", e)
 	}
 	p, err := ffprobeFile(f, filepath.Join(f.cache, *e.Path))
 	if err != nil || p.VCodec == nil || *p.VCodec != "h264" || p.ACodec == nil || *p.ACodec != "aac" || *p.Height != 240 || *p.Width != 426 {
 		t.Fatalf("transcoded file: %+v %v", p, err)
 	}
-	if got, _ := f.db.GetCacheEntry(f.ctx, f.video("b.mp4").ID, models.CacheKindTranscode, ProfileH264); got != nil {
-		t.Fatal("a web-compatible file must not be transcoded")
-	}
-	if got, _ := f.db.GetCacheEntry(f.ctx, f.video("c.mkv").ID, models.CacheKindTranscode, ProfileH264); got != nil {
-		t.Fatal("a file without probe is not transcoded")
+	if f.video("b.mp4").FileHash != nil || f.video("c.mkv").FileHash != nil {
+		t.Fatal("web-compatible files and files without probe are neither hashed nor transcoded")
 	}
 	evs, err := f.db.ListRecentEvents(f.ctx, 20)
 	if err != nil {
@@ -284,24 +277,24 @@ func TestTranscodeJob(t *testing.T) {
 
 	// changed settings make the file outdated: the next run replaces it
 	setSetting(t, f.db, models.SettingTranscodeCRF, "30")
-	if got, _ := f.media.CachedTranscode(f.ctx, a.ID, a.Size, a.MTime); got != nil {
+	if got, _ := f.media.CachedTranscode(f.ctx, a.CacheHash()); got != nil {
 		t.Fatal("a transcode with other settings must not be used")
 	}
 	if j = f.runTranscodes(false); !strings.HasPrefix(*j.Result, "1 Transcode (") {
 		t.Fatalf("run after setting change: %v", j.Result)
 	}
-	if got, _ := f.media.CachedTranscode(f.ctx, a.ID, a.Size, a.MTime); got == nil {
+	if got, _ := f.media.CachedTranscode(f.ctx, a.CacheHash()); got == nil {
 		t.Fatal("regenerated transcode must be usable")
 	}
 
-	// a changed file invalidates; switching the profile deletes the outdated file on cleanup
-	later := a.MTime.Add(time.Hour)
-	if err := os.Chtimes(filepath.Join(f.root, "a.mkv"), later, later); err != nil {
-		t.Fatal(err)
-	}
+	// new content gets a new hash; the transcode of the old content has no video any more and goes on cleanup
+	f.ffmpeg("-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=10", "-c:v", "mpeg4", "a.mkv")
 	f.scan()
 	a2 := f.video("a.mkv")
-	if got, _ := f.media.CachedTranscode(f.ctx, a2.ID, a2.Size, a2.MTime); got != nil {
+	if a2.FileHash != nil {
+		t.Fatal("the scanner must clear the hash of a changed file")
+	}
+	if got, _ := f.media.CachedTranscode(f.ctx, a2.CacheHash()); got != nil {
 		t.Fatal("transcode of the old file must not be used")
 	}
 	res, err := f.media.CleanupTranscodes(f.ctx, nil, nil)
@@ -314,30 +307,34 @@ func TestTranscodeJob(t *testing.T) {
 
 	// a full cache: a file played after a.mkv was downloaded is not evicted for it, the run stops without work
 	setSetting(t, f.db, models.SettingTranscodeCacheLimit, "1")
-	bv := f.video("b.mp4")
-	big := models.CacheEntry{VideoID: bv.ID, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy,
-		Path: new("transcode/xx/big.webm"), Size: 1 << 30, SourceSize: bv.Size, SourceMTime: bv.MTime, CreatedAt: time.Now()}
+	bv := f.hashed("b.mp4")
+	big := models.CacheEntry{Hash: *bv.FileHash, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy,
+		Path: new("transcode/xx/big.webm"), Size: 1 << 30, CreatedAt: time.Now()}
 	if err := f.db.UpsertCacheEntry(f.ctx, big); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.TouchCacheEntry(f.ctx, big.VideoID, big.Kind, big.Variant, later.Add(time.Hour)); err != nil {
+	if err := f.db.TouchCacheEntry(f.ctx, big.Hash, big.Kind, big.Variant, a2.MTime.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if j = f.runTranscodes(false); j.State != models.JobStateOK || *j.Result != "1 übersprungen (Cache voll)" {
 		t.Fatalf("full cache: %s %v", j.State, j.Result)
 	}
-	if got, _ := f.db.GetCacheEntry(f.ctx, a2.ID, models.CacheKindTranscode, ProfileH264); got != nil {
+	a2 = f.video("a.mkv")
+	if a2.FileHash == nil || *a2.FileHash == a.CacheHash() {
+		t.Fatalf("the transcode job must hash the new content: %v", a2.FileHash)
+	}
+	if got, _ := f.db.GetCacheEntry(f.ctx, a2.CacheHash(), models.CacheKindTranscode, ProfileH264); got != nil {
 		t.Fatal("nothing may be transcoded into a full cache")
 	}
 
 	// played before a.mkv was downloaded: a.mkv takes its place
-	if err := f.db.TouchCacheEntry(f.ctx, big.VideoID, big.Kind, big.Variant, bv.MTime); err != nil {
+	if err := f.db.TouchCacheEntry(f.ctx, big.Hash, big.Kind, big.Variant, bv.MTime); err != nil {
 		t.Fatal(err)
 	}
 	if j = f.runTranscodes(false); !strings.HasPrefix(*j.Result, "1 Transcode (") {
 		t.Fatalf("run with an evictable entry: %v", j.Result)
 	}
-	if got, _ := f.db.GetCacheEntry(f.ctx, big.VideoID, big.Kind, big.Variant); got != nil {
+	if got, _ := f.db.GetCacheEntry(f.ctx, big.Hash, big.Kind, big.Variant); got != nil {
 		t.Fatal("the least recently used transcode must be evicted")
 	}
 }

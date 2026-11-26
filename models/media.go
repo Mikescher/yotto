@@ -33,24 +33,19 @@ const (
 	ThumbMedium = "m"
 )
 
-// CacheEntry indexes one generated file below the cache dir; the cache page reads only this table.
-// Path is nil when generation failed.
+// CacheEntry indexes one generated file below the cache dir; the cache page reads only this table. Entries belong to
+// the content of a video file (Hash = videos.file_hash), so videos with the same file share them, and a changed file
+// gets new entries. Path is nil when generation failed.
 type CacheEntry struct {
-	VideoID      VideoID    `db:"video_id"`
+	Hash         string     `db:"hash"`
 	Kind         CacheKind  `db:"kind"`
 	Variant      string     `db:"variant"`
 	Path         *string    `db:"path"`
 	Size         int64      `db:"size"`
 	Meta         *string    `db:"meta"`
-	SourceSize   int64      `db:"source_size"`
-	SourceMTime  time.Time  `db:"source_mtime"`
 	Error        *string    `db:"error"`
 	CreatedAt    time.Time  `db:"created_at"`
 	LastAccessAt *time.Time `db:"last_access_at"`
-}
-
-func (e CacheEntry) Fresh(size int64, mtime time.Time) bool {
-	return e.SourceSize == size && e.SourceMTime.Equal(mtime)
 }
 
 // Version changes whenever the file is regenerated; media URLs carry it for immutable caching.

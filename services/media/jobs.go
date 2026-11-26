@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"yotto"
@@ -120,22 +121,46 @@ func (s *Service) loadStates(ctx context.Context, pid models.PlaylistID, root st
 	for i := range probes {
 		byProbe[probes[i].VideoID] = &probes[i]
 	}
-	byEntry := map[models.VideoID][]models.CacheEntry{}
+	byHash := map[string][]models.CacheEntry{}
 	for _, e := range entries {
-		byEntry[e.VideoID] = append(byEntry[e.VideoID], e)
+		byHash[e.Hash] = append(byHash[e.Hash], e)
 	}
 	res := make([]*videoState, 0, len(vids))
 	for _, v := range vids {
 		if v.MissingSince != nil {
 			continue
 		}
-		res = append(res, &videoState{src: sourceOf(v, root), probe: byProbe[v.ID], entries: byEntry[v.ID]})
+		src := sourceOf(v, root)
+		res = append(res, &videoState{src: src, probe: byProbe[v.ID], entries: byHash[src.Hash]})
 	}
 	return res, nil
 }
 
-// runPlaylist probes, then makes thumbnails for all videos, then previews (thumbnails first: they are what the
-// library shows). Only a run in which every attempt failed counts as failed job; single failures are stored per video.
+// reloadEntries reads the entries of states marked loadEntries (e.g. hash just computed: another video with the same
+// file may have made them).
+func (s *Service) reloadEntries(ctx context.Context, states []*videoState, kinds ...models.CacheKind) error {
+	for _, st := range states {
+		if st.src.Hash == "" || !st.loadEntries {
+			continue
+		}
+		st.loadEntries = false
+		st.entries = nil
+		all, err := s.db.ListCacheEntries(ctx, st.src.Hash)
+		if err != nil {
+			return err
+		}
+		for _, e := range all {
+			if slices.Contains(kinds, e.Kind) {
+				st.entries = append(st.entries, e)
+			}
+		}
+	}
+	return nil
+}
+
+// runPlaylist hashes the files without hash, probes, then makes thumbnails for all videos, then previews
+// (thumbnails first: they are what the library shows). Only a run in which every attempt failed counts as failed
+// job; single failures are stored per file.
 func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams) error {
 	pl, err := s.db.GetPlaylist(ctx, p.PlaylistID)
 	if err != nil {
@@ -161,6 +186,18 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 		return err
 	}
 
+	var stats Stats
+	if w.Thumb || w.Preview {
+		r.Logf("%s: %d Videos, %d ohne Prüfsumme", pl.FullName(), len(states), countUnhashed(states))
+		stats.addHashes(s.hashStates(ctx, r, states, r.SetProgress))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := s.reloadEntries(ctx, states, models.CacheKindThumb, models.CacheKindPreview); err != nil {
+			return err
+		}
+	}
+
 	var first, second []*videoState
 	for _, st := range states {
 		if st.needProbe(w) || st.needThumb(w) {
@@ -175,7 +212,6 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 		pl.FullName(), len(states), len(first), len(second), onOff(w.Thumb), onOff(w.Preview), retryText(w))
 	r.Progress(0, total)
 
-	var stats Stats
 	b := r.Events()
 	done := int64(0)
 	for _, st := range first {
@@ -209,8 +245,18 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 	return stats.err()
 }
 
+func countUnhashed(states []*videoState) int {
+	n := 0
+	for _, st := range states {
+		if st.src.Hash == "" {
+			n++
+		}
+	}
+	return n
+}
+
 func (st Stats) err() error {
-	if st.Failed == 0 || st.Probes+st.Thumbs+st.Previews > 0 {
+	if st.Failed == 0 || st.Hashes+st.Probes+st.Thumbs+st.Previews > 0 {
 		return nil
 	}
 	return exerr.Wrap(st.firstErr, fmt.Sprintf("%d of %d failed", st.Failed, st.Failed)).WithType(yotto.ErrProcess).Build()
@@ -238,14 +284,17 @@ func (s *Service) runVideo(ctx context.Context, r *jobs.Run, p VideoParams) erro
 	if err != nil {
 		return err
 	}
-	entries, err := s.db.ListCacheEntries(ctx, v.ID)
-	if err != nil {
-		return err
-	}
-	st := &videoState{src: sourceOf(*v, lib.Path), probe: probe, entries: entries}
+	st := &videoState{src: sourceOf(*v, lib.Path), probe: probe, loadEntries: true}
 	w := Want{Thumb: true, Preview: true, Retry: true, Force: p.Force}
 
 	var stats Stats
+	stats.addHashes(s.hashSource(ctx, r, st))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err := s.reloadEntries(ctx, []*videoState{st}, models.CacheKindThumb, models.CacheKindPreview); err != nil {
+		return err
+	}
 	s.stepProbeThumb(ctx, r, r.Events(), st, w, &stats)
 	if ctx.Err() == nil {
 		s.stepPreview(ctx, r, r.Events(), st, w, &stats)

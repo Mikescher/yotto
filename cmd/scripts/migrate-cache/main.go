@@ -1,5 +1,7 @@
 // migrate-cache takes the youtube-dl-viewer cache (prev_*.dat, thumb_*.dat, stream_*.webm) over into the yotto
-// cache and indexes it in cache_entries. Run it while the yotto server is stopped.
+// cache and indexes it in cache_entries. yotto names cache files after the SHA-256 of the video file, so every video
+// with legacy files is read completely once (unless its hash is in the database); the hashes are stored, a dry run
+// computes them too. Run it while the yotto server is stopped.
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"yotto"
 	"yotto/db"
@@ -126,7 +129,7 @@ func run(o options) error {
 }
 
 // openQueryOnly opens the database without migrations and with SQLite's query_only pragma, so a dry run
-// cannot write; it fails if the schema predates the cache tables.
+// cannot write; it fails if the schema predates the hash-keyed cache.
 func openQueryOnly(ctx context.Context, path string) (sq.DB, func(), error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, nil, exerr.Wrap(err, "database not found").WithType(yotto.ErrConfig).Str("path", path).Build()
@@ -144,7 +147,12 @@ func openQueryOnly(ctx context.Context, path string) (sq.DB, func(), error) {
 		closeDB()
 		return nil, nil, exerr.Wrap(err, "failed to read schema").WithType(yotto.ErrDatabase).Build()
 	}
-	if n != 2 {
+	var hashCol int
+	if err := xdb.GetContext(ctx, &hashCol, "SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name = 'file_hash'"); err != nil {
+		closeDB()
+		return nil, nil, exerr.Wrap(err, "failed to read schema").WithType(yotto.ErrDatabase).Build()
+	}
+	if n != 2 || hashCol != 1 {
 		closeDB()
 		return nil, nil, exerr.New(yotto.ErrConfig, "database schema is too old for a dry run; start yotto once or run without --dry-run").Build()
 	}
@@ -158,12 +166,19 @@ func printReport(r *legacy.CacheMigrateReport, o options) {
 		fmt.Println("DRY RUN – nichts wurde verändert")
 	}
 	fmt.Printf("Legacy-Cache %s → %s\n", o.legacyDir, o.cacheDir)
-	fmt.Printf("%d yotto-Videos mit Legacy-Pfad\n\n", r.Videos)
+	fmt.Printf("%d yotto-Videos mit Legacy-Pfad\n", r.Videos)
+	h := r.Hash
+	stored := ""
+	if r.DryRun && h.Files > 0 {
+		stored = ", nicht gespeichert"
+	}
+	fmt.Printf("Prüfsummen: %d berechnet (%s in %s, %s/s%s), %d aus der Datenbank, %d Dateien geändert, %d nicht lesbar\n\n",
+		h.Files, legacy.FormatBytes(h.Bytes), h.Duration.Round(time.Millisecond), legacy.FormatBytes(int64(h.Throughput())), stored, h.Reused, h.Changed, h.Failed)
 
 	fmt.Printf("%-14s %8s %10s %12s %10s %12s %11s %10s\n", "Art", "Dateien", "Größe", newLabel, "vorhanden", "übersprungen", "fehlerhaft", "ohne Video")
 	for _, k := range legacy.LegacyKinds {
 		kr := r.Kinds[k]
-		fmt.Printf("%-14s %8d %10s %12d %10d %12d %11d %10d\n", k, kr.Files, fmtBytes(kr.Bytes), kr.Migrated, kr.Present, kr.SkippedTotal(), kr.Failed, kr.Orphans())
+		fmt.Printf("%-14s %8d %10s %12d %10d %12d %11d %10d\n", k, kr.Files, legacy.FormatBytes(kr.Bytes), kr.Migrated, kr.Present, kr.SkippedTotal(), kr.Failed, kr.Orphans())
 	}
 	files, matched := r.Totals()
 	quote := 100.0
@@ -209,16 +224,4 @@ func printSome(label string, names []string) {
 		}
 		fmt.Println("  " + n)
 	}
-}
-
-func fmtBytes(n int64) string {
-	switch {
-	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%d KB", n>>10)
-	}
-	return fmt.Sprintf("%d B", n)
 }
