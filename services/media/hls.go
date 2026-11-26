@@ -34,7 +34,8 @@ const (
 	// produced segments further behind the last request are deleted
 	hlsKeepBehind = 5
 
-	// ffmpeg reads the first seconds at full speed, then at this multiple of real time
+	// ffmpeg reads the first seconds at full speed, then at this multiple of real time; after a pause it catches up
+	// at full speed with that pace
 	hlsBurstSeconds = 30
 	hlsReadRate     = 1.5
 
@@ -46,6 +47,13 @@ const (
 	hlsSessionIdle = 10 * time.Minute
 	hlsJanitorTick = 5 * time.Second
 	hlsPoll        = 100 * time.Millisecond
+)
+
+// the janitor pauses an encoder more than hlsPauseAhead segments ahead of the last request; a request resumes it
+// once it is at most hlsResumeAhead segments ahead
+var (
+	hlsPauseAhead  = 20
+	hlsResumeAhead = 10
 )
 
 // hlsSegmentWait bounds how long one segment request waits for the encoder; below hlsProcIdle, so the janitor
@@ -128,6 +136,8 @@ type hlsSession struct {
 	mu sync.Mutex
 	// unix nanos of the last segment request
 	last atomic.Int64
+	// segment of the last request
+	want int
 	proc *hlsProc
 	// the janitor dropped the session and its directory; a request holding it looks the session up again
 	removed bool
@@ -137,6 +147,7 @@ type hlsProc struct {
 	start int
 	// first segment at or after start that is not complete yet; only the session's request goroutines move it
 	next   int
+	ctrl   *cmdext.ProcessControl
 	cancel context.CancelFunc
 	done   chan struct{}
 	// valid after done: ffmpeg failed (not cancelled by yotto)
@@ -230,14 +241,24 @@ func (s *Service) hlsList() []*hlsSession {
 	return res
 }
 
-// hlsSweep stops encoders nobody requested segments from and removes sessions idle for long; all = shutdown.
+// hlsSweep stops encoders nobody requested segments from, pauses encoders far ahead of their player and removes
+// sessions idle for long; all = shutdown.
 func (s *Service) hlsSweep(now time.Time, all bool) {
 	for _, ss := range s.hlsList() {
 		ss.mu.Lock()
 		// read under the lock: a request stores last before it takes the lock
 		idle := now.Sub(time.Unix(0, ss.last.Load()))
-		if p := ss.proc; p != nil && !p.ended() && (all || idle > hlsProcIdle) {
-			p.stop()
+		if p := ss.proc; p != nil && !p.ended() {
+			if all || idle > hlsProcIdle {
+				p.stop()
+			} else if !p.ctrl.Paused() {
+				ss.advanceLocked()
+				if p.next-ss.want > hlsPauseAhead {
+					if err := p.ctrl.Pause(); err != nil && !errors.Is(err, cmdext.ErrNotRunning) {
+						log.Warn().Err(err).Str("session", ss.id).Msg("Failed to pause HLS encoder")
+					}
+				}
+			}
 		}
 		remove := all || idle > hlsSessionIdle
 		if remove {
@@ -348,6 +369,15 @@ func (s *Service) HLSSegment(ctx context.Context, sid string, src Source, count 
 			// the file changed under the session: nothing produced so far is valid
 			ss.resetLocked()
 			ss.size, ss.mtime = src.Size, src.MTime
+		}
+		ss.want = n
+		if p := ss.proc; p != nil && !p.ended() && p.ctrl.Paused() {
+			ss.advanceLocked()
+			if p.next-n <= hlsResumeAhead {
+				if err := p.ctrl.Resume(); err != nil && !errors.Is(err, cmdext.ErrNotRunning) {
+					log.Warn().Err(err).Str("session", ss.id).Msg("Failed to resume HLS encoder")
+				}
+			}
 		}
 		if f, err := os.Open(file); err == nil {
 			ss.dropBehindLocked(n)
@@ -477,7 +507,7 @@ func (s *Service) restartHLS(ctx context.Context, ss *hlsSession, input string, 
 	}
 
 	pctx, cancel := context.WithCancel(base)
-	p := &hlsProc{start: n, next: n, cancel: cancel, done: make(chan struct{})}
+	p := &hlsProc{start: n, next: n, ctrl: cmdext.NewProcessControl(), cancel: cancel, done: make(chan struct{})}
 	ss.proc = p
 	args := ts.HLSProfile().HLSArgs(input, n)
 	go func() {
@@ -490,6 +520,7 @@ func (s *Service) restartHLS(ctx context.Context, ss *hlsSession, input string, 
 			Args(args).
 			Context(pctx).
 			KillProcessGroup().
+			Control(p.ctrl).
 			InheritEnv().
 			Dir(ss.dir).
 			ListenStderr(stderr.add).

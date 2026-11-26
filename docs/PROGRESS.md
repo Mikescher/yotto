@@ -88,7 +88,7 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
 - **Bibliothek ohne Login** (Z. 194) – Gast-Account, Standard aus.
 - **HLS für iOS, Chrome, Android** (Z. 199, 202) – ein fortlaufender ffmpeg je Zuschauer, immer H.264; Firefox behält Live-Stream mit eigener Leiste. Große Erweiterung, auf echtem iPhone ungeprüft.
 - **Signierte HLS-URL im HTML der Watch-Seite** (Z. 201, 208) – 24 h für alle Segmente.
-- **HLS-Vorlauf bleibt bis Session-Ende auf Platte** (Z. 210) – ~0,5 GB je Zuschauer (2 h, 720p) unter `<data>/tmp`.
+- **HLS-Encoder pausiert bei 2 min Vorsprung** (Z. 218) – per SIGSTOP; ein angehaltener Encoder hält seinen Live-Platz.
 
 ### Vor M9 zu tun
 
@@ -117,11 +117,6 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
 - iPhone/iOS-Safari (HLS), echter YouTube-Download, echter API-Sync + TVC-Upload + Lösch-SCN, echter LLM-Aufruf,
   Nextcloud-WebDAV, Order-Push gegen das echte Remote, "Überfällig" live, CI-Deploy,
   migrate-cache ≥ 95 % (Risiken: runconf-Pfade, inzwischen ersetzte Dateien, Umlaute).
-
-**goext-Wünsche** (goext wurde nicht geändert)
-- ginext/HTTP-Server: Header-Timeout (Slowloris).
-- Dateien bei frühem Client-Abbruch schließen (M2-Review).
-- `cmdext`: Prozess pausieren/fortsetzen (SIGSTOP/SIGCONT), um den HLS-Vorlauf zu begrenzen.
 
 ---
 

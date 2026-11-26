@@ -268,3 +268,90 @@ func TestHLSStalledEncoder(t *testing.T) {
 		t.Errorf("session dirs left: %v", dirs)
 	}
 }
+
+// TestHLSPauseAhead: the janitor pauses an encoder far ahead of the last request, a request close to it resumes it.
+func TestHLSPauseAhead(t *testing.T) {
+	requireFFmpeg(t)
+	f := newFixture(t)
+	name := "hls-pause.mkv"
+	f.ffmpeg("-f", "lavfi", "-i", "testsrc2=duration=200:size=320x180:rate=10", "-f", "lavfi", "-i", "sine=duration=200:sample_rate=8000",
+		"-c:v", "mpeg4", "-q:v", "20", "-c:a", "mp2", "-shortest", name)
+	st, err := os.Stat(filepath.Join(f.root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := Source{ID: models.NewVideoID(), PlaylistID: f.pl.ID, Root: f.root, RelPath: name, Size: st.Size(), MTime: st.ModTime()}
+	ctx, cancel := context.WithCancel(context.Background())
+	f.media.StartHLS(ctx)
+	defer func() {
+		cancel()
+		f.media.WaitHLSStopped(5 * time.Second)
+	}()
+
+	oldPause, oldResume := hlsPauseAhead, hlsResumeAhead
+	hlsPauseAhead, hlsResumeAhead = 2, 1
+	defer func() { hlsPauseAhead, hlsResumeAhead = oldPause, oldResume }()
+
+	count := len(HLSSegments(200))
+	fh, err := f.media.HLSSegment(context.Background(), "PAUSEAHD", src, count, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fh.Close()
+	ss, err := f.media.hlsSession("PAUSEAHD", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// highest completed segment; requests delete segments behind them
+	top := func() int {
+		m, _ := filepath.Glob(filepath.Join(ss.dir, "seg-*.ts"))
+		res := -1
+		for _, file := range m {
+			if i, ok := segIndex(filepath.Base(file)); ok {
+				res = max(res, i)
+			}
+		}
+		return res
+	}
+	waitUntil(t, "encoder ahead", func() bool { return top() > 3 })
+
+	f.media.hlsSweep(time.Now(), false)
+	ss.mu.Lock()
+	p := ss.proc
+	ss.mu.Unlock()
+	if !p.ctrl.Paused() {
+		t.Fatal("encoder not paused")
+	}
+	time.Sleep(300 * time.Millisecond)
+	before := top()
+	time.Sleep(time.Second)
+	if after := top(); after != before {
+		t.Fatalf("paused encoder wrote segments (%d -> %d)", before, after)
+	}
+
+	// still far ahead of segment 1: stays paused
+	fh, err = f.media.HLSSegment(context.Background(), "PAUSEAHD", src, count, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fh.Close()
+	if !p.ctrl.Paused() {
+		t.Fatal("resumed although far ahead")
+	}
+
+	fh, err = f.media.HLSSegment(context.Background(), "PAUSEAHD", src, count, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fh.Close()
+	if p.ctrl.Paused() {
+		t.Fatal("encoder not resumed")
+	}
+	waitUntil(t, "segments after resume", func() bool { return top() > before })
+	ss.mu.Lock()
+	same := ss.proc == p
+	ss.mu.Unlock()
+	if !same {
+		t.Error("resume restarted the encoder")
+	}
+}
