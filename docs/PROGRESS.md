@@ -291,3 +291,7 @@ Paketplan:
 
 ### M5 · Sperre bei vielen Entfernungen entfernt · 697f38e
 - Fehlerfreie API-Antwort gilt (Schwelle, Freigabe-Button, Job-Parameter weg); Fehler, Antwort ohne `items` und leere Liste bei bekanntem Stand übernehmen weiter nichts.
+
+### M2 · Cache per SHA-256 der Videodatei · 45b569a, 016eb86
+- `videos.file_hash` (+ Größe/mtime), Hash-Phase vor Probe/Thumbs/Previews und für Transcode-Kandidaten; `cache_entries` an der Prüfsumme (Migration 0016 leert, einmaliger Abgleich entfernt das alte Layout), migrate-cache hasht selbst und speichert.
+- Echt geprüft (Kids, Kill la Kill Parody Shorts): 69 Dateien / 625 MB mit 520–560 MB/s (warmer Page-Cache); Hover, Timeline, gecachter Transcode, HLS, Cache-Seite hell/dunkel ohne Konsolenfehler. Der restliche lokale Cache ist leer, bis „Erzeugen“ läuft.
