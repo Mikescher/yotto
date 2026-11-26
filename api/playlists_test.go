@@ -63,7 +63,7 @@ func TestAdminPlaylists(t *testing.T) {
 	}
 
 	body := c.get(loc).Body.String()
-	for _, want := range []string{"Playlist angelegt", `value="Fav"`, `value="Grp"`, "Ordner vorhanden", `<option value="detailed" selected`, "bald · M6"} {
+	for _, want := range []string{"Playlist angelegt", `value="Fav"`, `value="Grp"`, "Ordner vorhanden", `<option value="detailed" selected`, "bald · M7"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail page lacks %q", want)
 		}

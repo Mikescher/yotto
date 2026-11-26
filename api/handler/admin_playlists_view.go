@@ -13,6 +13,7 @@ import (
 	"yotto/api/reqctx"
 	"yotto/models"
 	"yotto/services/apisync"
+	"yotto/services/download"
 	"yotto/services/fsprobe"
 	"yotto/services/jobs"
 	"yotto/services/ordersync"
@@ -34,6 +35,8 @@ var playlistFlash = map[string]string{
 	"orderpush": "Order-Export gestartet.",
 	"apisync":   "API-Sync gestartet.",
 }
+
+const brokenTasksMsg = "Download-Tasks unvollständig übertragen; bitte die Seite neu laden."
 
 type playlistURI struct {
 	ID models.PlaylistID `uri:"id" binding:"required"`
@@ -70,6 +73,49 @@ type playlistForm struct {
 	APITVCEnabled    bool   `form:"api_tvc_enabled"`
 	APITVCConnection string `form:"api_tvc_connection"`
 	APITVCFolder     string `form:"api_tvc_folder"`
+
+	DLEnabled bool   `form:"dl_enabled"`
+	DLCron    string `form:"dl_cron"`
+	DLNotify  bool   `form:"dl_notify"`
+	DLDryRun  bool   `form:"dl_dry_run"`
+	// one entry per task row, in form order
+	DLTaskID          []string `form:"dl_task_id"`
+	DLTaskName        []string `form:"dl_task_name"`
+	DLTaskEnabled     []string `form:"dl_task_enabled"`
+	DLTaskPreset      []string `form:"dl_task_preset"`
+	DLTaskTemplate    []string `form:"dl_task_template"`
+	DLTaskTargetConn  []string `form:"dl_task_target_conn"`
+	DLTaskTargetPath  []string `form:"dl_task_target_path"`
+	DLTaskArchiveConn []string `form:"dl_task_archive_conn"`
+	DLTaskArchivePath []string `form:"dl_task_archive_path"`
+}
+
+// downloadInput collects the task rows; rows of different lengths mean a broken form.
+func (f playlistForm) downloadInput() (*download.Input, bool) {
+	n := len(f.DLTaskID)
+	for _, l := range [][]string{f.DLTaskName, f.DLTaskEnabled, f.DLTaskPreset, f.DLTaskTemplate, f.DLTaskTargetConn, f.DLTaskTargetPath,
+		f.DLTaskArchiveConn, f.DLTaskArchivePath} {
+		if len(l) != n {
+			return nil, false
+		}
+	}
+	cfg := models.NewPlaylistDownload("")
+	cfg.Enabled, cfg.Notify, cfg.DryRun = f.DLEnabled, f.DLNotify, f.DLDryRun
+	in := &download.Input{Config: cfg, Cron: f.DLCron}
+	for i := range n {
+		in.Tasks = append(in.Tasks, models.DownloadTask{
+			ID:                  models.DownloadTaskID(strings.TrimSpace(f.DLTaskID[i])),
+			Name:                f.DLTaskName[i],
+			Enabled:             f.DLTaskEnabled[i] == "1",
+			PresetID:            models.PresetID(f.DLTaskPreset[i]),
+			OutputTemplate:      f.DLTaskTemplate[i],
+			TargetConnectionID:  optConn(f.DLTaskTargetConn[i]),
+			TargetPath:          f.DLTaskTargetPath[i],
+			ArchiveConnectionID: optConn(f.DLTaskArchiveConn[i]),
+			ArchivePath:         f.DLTaskArchivePath[i],
+		})
+	}
+	return in, true
 }
 
 func optConn(v string) *models.ConnectionID {
@@ -99,8 +145,12 @@ func (f playlistForm) input() playlists.Input {
 		Enabled: f.APIEnabled, ConnectionID: optConn(f.APIConnection), ReverseOrder: f.APIReverse, Notify: f.APINotify, DryRun: f.APIDryRun,
 		TVCEnabled: f.APITVCEnabled, TVCConnectionID: optConn(f.APITVCConnection), TVCFolder: f.APITVCFolder,
 	}
-	return playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order,
+	in := playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order,
 		APISync: api, APISyncCron: f.APICron}
+	if dl, ok := f.downloadInput(); ok {
+		in.Download = dl
+	}
+	return in
 }
 
 func actorID(ctx context.Context) *models.AccountID {
@@ -166,6 +216,7 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 		return ginext.Error(err)
 	}
 	for i := range d.Rows {
+		d.Rows[i].DownloadEnabled = d.Rows[i].HasDownload()
 		for _, o := range orders {
 			if o.PlaylistID == d.Rows[i].ID && o.Enabled {
 				d.Rows[i].OrderEnabled = true
@@ -228,7 +279,28 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 			}
 			_, sel.APISyncing = syncing[apisync.TypeSync+":"+string(sel.ID)]
 			sel.APISyncMassRemoval = sel.APISyncState != nil && sel.APISyncState.LastError != nil && apisync.IsMassRemoval(*sel.APISyncState.LastError)
+
+			if sel.DownloadState, err = h.app.DB.GetPlaylistDownload(ctx, sel.ID); err != nil {
+				return ginext.Error(err)
+			}
+			stored, err := h.app.DB.ListDownloadTasks(ctx, &sel.ID)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			sel.StoredTasks = map[models.DownloadTaskID]models.DownloadTask{}
+			for _, t := range stored {
+				sel.StoredTasks[t.ID] = t
+			}
+			dlActive, err := h.app.Jobs.ActiveKeys(ctx, download.TypePlaylist)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			_, sel.DownloadRunning = dlActive[download.TypePlaylist+":"+string(sel.ID)]
 		}
+		if sel.Presets, err = h.app.DB.ListPresets(ctx); err != nil {
+			return ginext.Error(err)
+		}
+		sel.YtdlpInstalled = h.app.Ytdlp.Installed()
 		if sel.YouTubeConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeYouTube); err != nil {
 			return ginext.Error(err)
 		}
@@ -276,6 +348,11 @@ func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm
 		f.APISync = *in.APISync
 	}
 	f.APISyncCron = in.APISyncCron
+	if in.Download != nil {
+		f.Download = *in.Download
+	} else {
+		f.Download = download.Input{Config: models.NewPlaylistDownload(id), Cron: download.DefaultCron}
+	}
 	return f
 }
 
@@ -324,6 +401,11 @@ func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*v
 	if sc != nil {
 		f.APISyncCron = sc.Cron
 	}
+	in, err := h.app.Playlists.LoadInput(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	f.Download = *in.Download
 	return f, nil
 }
 
@@ -350,7 +432,8 @@ func (h Handler) AdminPlaylistNewPage(pctx ginext.PreContext) ginext.HTTPRespons
 	defer ctx.Cancel()
 
 	return h.renderPlaylists(ctx, http.StatusOK, &views.PlaylistForm{Enabled: true, Library: models.NewPlaylistLibrary(""),
-		APISync: models.NewPlaylistAPISync(""), APISyncCron: apisync.DefaultCron}, "")
+		APISync: models.NewPlaylistAPISync(""), APISyncCron: apisync.DefaultCron,
+		Download: download.Input{Config: models.NewPlaylistDownload(""), Cron: download.DefaultCron}}, "")
 }
 
 func (h Handler) AdminPlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
@@ -381,6 +464,11 @@ func (h Handler) AdminPlaylistCreate(pctx ginext.PreContext) ginext.HTTPResponse
 	defer ctx.Cancel()
 
 	in := f.input()
+	if in.Download == nil {
+		form := formFromInput("", in)
+		form.Error = brokenTasksMsg
+		return h.renderPlaylists(ctx, http.StatusBadRequest, form, "")
+	}
 	p, err := h.app.Playlists.Create(ctx, in, actorID(ctx))
 	if err != nil {
 		if exerr.IsType(err, yotto.ErrValidation) {
@@ -408,6 +496,11 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 	defer ctx.Cancel()
 
 	in := f.input()
+	if in.Download == nil {
+		form := formFromInput(u.ID, in)
+		form.Error = brokenTasksMsg
+		return h.renderPlaylists(ctx, http.StatusBadRequest, form, "")
+	}
 	_, changed, err := h.app.Playlists.Update(ctx, u.ID, in, actorID(ctx))
 	if err != nil {
 		if exerr.IsType(err, yotto.ErrValidation) {
@@ -420,7 +513,9 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 	if len(changed) == 0 {
 		return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "unchanged"))
 	}
-	if in.Library.Enabled && slices.ContainsFunc(changed, func(c string) bool { return !strings.HasPrefix(c, "order.") }) {
+	if in.Library.Enabled && slices.ContainsFunc(changed, func(c string) bool {
+		return !strings.HasPrefix(c, "order.") && !strings.HasPrefix(c, "download.")
+	}) {
 		if _, err := h.app.Library.EnqueueScan(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
 			return ginext.Error(err)
 		}

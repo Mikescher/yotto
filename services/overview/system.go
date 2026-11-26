@@ -27,6 +27,12 @@ const (
 // Tools whose version the overview shows; the first line of "<tool> -version" is parsed.
 var Tools = []string{"ffmpeg", "ffprobe"}
 
+// extraTool is a tool registered by another service, e.g. yt-dlp at its own path.
+type extraTool struct {
+	name  string
+	probe func(ctx context.Context) ToolVersion
+}
+
 type ToolVersion struct {
 	Name    string
 	Version string
@@ -111,12 +117,29 @@ func (c *toolCache) probe(ctx context.Context, name string) ToolVersion {
 	return ToolVersion{Name: name, Version: strings.TrimSpace(line)}
 }
 
-// ToolVersions returns the versions of Tools (cached; probed in parallel when expired).
+// RegisterTool adds a tool whose version the service behind probe determines (and caches) itself.
+func (s *Service) RegisterTool(name string, probe func(ctx context.Context) ToolVersion) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.extraTools = append(s.extraTools, extraTool{name: name, probe: probe})
+}
+
+// ToolVersions returns the versions of Tools and the registered tools (cached; probed in parallel when expired).
 func (s *Service) ToolVersions(ctx context.Context) []ToolVersion {
-	res := make([]ToolVersion, len(Tools))
+	s.mu.Lock()
+	extra := append([]extraTool(nil), s.extraTools...)
+	s.mu.Unlock()
+	res := make([]ToolVersion, len(Tools)+len(extra))
 	var wg sync.WaitGroup
 	for i, t := range Tools {
 		wg.Go(func() { res[i] = s.tools.get(ctx, t) })
+	}
+	for i, t := range extra {
+		wg.Go(func() {
+			v := t.probe(ctx)
+			v.Name = t.name
+			res[len(Tools)+i] = v
+		})
 	}
 	wg.Wait()
 	return res

@@ -11,6 +11,7 @@ import { LiveRegion } from "./controllers/live-region";
 import { Player } from "./controllers/player";
 import { PlaylistPicker } from "./controllers/playlist-picker";
 import { RowLink } from "./controllers/row-link";
+import { TaskList } from "./controllers/task-list";
 import { ThemeMenu } from "./controllers/theme-menu";
 import { register, start } from "./core/registry";
 import { initTheme } from "./core/theme";
@@ -31,6 +32,7 @@ register("jobs-pill", JobsPill);
 register("jobs-page", JobsPage);
 register("job-log", JobLog);
 register("live-region", LiveRegion);
+register("task-list", TaskList);
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
 else start();

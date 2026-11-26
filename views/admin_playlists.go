@@ -6,6 +6,7 @@ import (
 
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/download"
 )
 
 type AdminPlaylistsData struct {
@@ -18,10 +19,11 @@ type AdminPlaylistsData struct {
 type PlaylistRow struct {
 	models.PlaylistOverview
 	// "", "queued" or "running"
-	ScanState      string
-	Selected       bool
-	OrderEnabled   bool
-	APISyncEnabled bool
+	ScanState       string
+	Selected        bool
+	OrderEnabled    bool
+	APISyncEnabled  bool
+	DownloadEnabled bool
 }
 
 // PlaylistForm is the detail form; ID is empty for a new playlist.
@@ -61,6 +63,14 @@ type PlaylistForm struct {
 	YouTubeConns       []models.Connection
 	WebDAVConns        []models.Connection
 	Quota              []db.APIQuota
+
+	Download download.Input
+	// DownloadState is the stored module (nil = never configured), StoredTasks the stored tasks with their run state
+	DownloadState   *models.PlaylistDownload
+	StoredTasks     map[models.DownloadTaskID]models.DownloadTask
+	DownloadRunning bool
+	Presets         []models.YtdlpPreset
+	YtdlpInstalled  bool
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }
@@ -136,7 +146,6 @@ type moduleStub struct {
 }
 
 var laterModules = []moduleStub{
-	{"Download", "Neue Videos per yt-dlp laden", "M6"},
 	{"Thumbnail-Export", "Fehlende Thumbnails als Datei neben die Videos schreiben", "M7"},
 }
 

@@ -14,6 +14,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/apisync"
+	"yotto/services/download"
 	"yotto/services/events"
 	"yotto/services/jobs"
 	"yotto/services/ordersync"
@@ -41,8 +42,8 @@ func New(d *db.Database, ev *events.Service) *Service {
 }
 
 // Input is everything an admin edits on a playlist; Library is the library module (always stored, Enabled switches it).
-// Order is the order module, APISync the API-sync module with its schedule APISyncCron ("" = default); nil keeps
-// the stored one.
+// Order is the order module, APISync the API-sync module with its schedule APISyncCron ("" = default), Download
+// the download module with its tasks; nil keeps the stored one.
 type Input struct {
 	Name              string
 	Group             string
@@ -52,6 +53,7 @@ type Input struct {
 	Order             *models.PlaylistOrder
 	APISync           *models.PlaylistAPISync
 	APISyncCron       string
+	Download          *download.Input
 }
 
 func validationErr(msg string) error {
@@ -134,6 +136,16 @@ func (s *Service) normalize(ctx context.Context, in *Input, self *models.Playlis
 		}
 	}
 
+	if dl := in.Download; dl != nil {
+		libs, err := s.libraryPaths(ctx, self, l)
+		if err != nil {
+			return err
+		}
+		if err := download.Validate(ctx, s.db, dl, in.YoutubePlaylistID, libs); err != nil {
+			return err
+		}
+	}
+
 	if o := in.Order; o != nil {
 		o.Filename = strings.TrimSpace(o.Filename)
 		if o.Enabled || o.Filename != "" {
@@ -204,6 +216,16 @@ func (s *Service) Create(ctx context.Context, in Input, actor *models.AccountID)
 			return nil, err
 		}
 		details["apisync"] = apisyncFields(*in.APISync, in.APISyncCron)
+	}
+	if in.Download != nil {
+		if err := s.saveDownload(ctx, p.ID, in.Download, now); err != nil {
+			return nil, err
+		}
+		f, err := s.downloadFields(ctx, *in.Download)
+		if err != nil {
+			return nil, err
+		}
+		details["download"] = f
 	}
 	if err := s.events.Write(ctx, events.Entry{
 		Type:       models.EventPlaylistCreated,
@@ -286,6 +308,23 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 			diff("apisync."+k, oldFields[k], newFields[k])
 		}
 	}
+	if in.Download != nil {
+		oldIn, err := s.loadDownload(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		oldFields, err := s.downloadFields(ctx, oldIn)
+		if err != nil {
+			return nil, nil, err
+		}
+		newFields, err := s.downloadFields(ctx, *in.Download)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, k := range downloadFieldOrder {
+			diff("download."+k, oldFields[k], newFields[k])
+		}
+	}
 	if len(changes) == 0 {
 		return p, nil, nil
 	}
@@ -317,11 +356,17 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 			return nil, nil, err
 		}
 	}
+	if in.Download != nil {
+		if err := s.saveDownload(ctx, id, in.Download, now); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	fields := make([]string, 0, len(changes))
 	order := append([]string{"name", "group", "youtube_playlist_id", "enabled", "library"}, prefixed("library.", libraryFieldOrder)...)
 	order = append(order, prefixed("order.", orderFieldOrder)...)
-	for _, k := range append(order, prefixed("apisync.", apisyncFieldOrder)...) {
+	order = append(order, prefixed("apisync.", apisyncFieldOrder)...)
+	for _, k := range append(order, prefixed("download.", downloadFieldOrder)...) {
 		if _, ok := changes[k]; ok {
 			fields = append(fields, k)
 		}
@@ -471,4 +516,154 @@ func derefStr(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+var downloadFieldOrder = []string{"enabled", "cron", "notify", "dry_run", "tasks"}
+
+func (s *Service) downloadFields(ctx context.Context, in download.Input) (map[string]any, error) {
+	presets, err := s.db.ListPresets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	presetNames := map[models.PresetID]string{}
+	for _, p := range presets {
+		presetNames[p.ID] = p.Name
+	}
+	conns, err := s.db.ListConnections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	connNames := map[models.ConnectionID]string{}
+	for _, c := range conns {
+		connNames[c.ID] = c.Name
+	}
+	tasks := make([]string, len(in.Tasks))
+	for i, t := range in.Tasks {
+		conn := ""
+		if t.TargetConnectionID != nil {
+			conn = connNames[*t.TargetConnectionID]
+		}
+		tasks[i] = download.TaskSummary(t, presetNames[t.PresetID], conn)
+	}
+	return map[string]any{
+		"enabled": in.Config.Enabled, "cron": in.Cron, "notify": in.Config.Notify, "dry_run": in.Config.DryRun, "tasks": tasks,
+	}, nil
+}
+
+// loadDownload is the stored download module (defaults if it was never configured).
+func (s *Service) loadDownload(ctx context.Context, pid models.PlaylistID) (download.Input, error) {
+	res := download.Input{Config: models.NewPlaylistDownload(pid), Cron: download.DefaultCron}
+	m, err := s.db.GetPlaylistDownload(ctx, pid)
+	if err != nil {
+		return res, err
+	}
+	if m != nil {
+		res.Config = *m
+	}
+	if s.Schedules != nil {
+		sc, err := s.Schedules.Schedule(ctx, models.DownloadScheduleKey(pid))
+		if err != nil {
+			return res, err
+		}
+		if sc != nil {
+			res.Cron = sc.Cron
+		}
+	}
+	if res.Tasks, err = s.db.ListDownloadTasks(ctx, &pid); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// saveDownload stores the module, its tasks (new ones get an id) and its schedule (enabled with the module; a never
+// enabled module gets none).
+func (s *Service) saveDownload(ctx context.Context, pid models.PlaylistID, in *download.Input, now time.Time) error {
+	cfg := in.Config
+	cfg.PlaylistID, cfg.UpdatedAt = pid, now
+	for i := range in.Tasks {
+		t := &in.Tasks[i]
+		if t.ID == "" {
+			t.ID = models.NewDownloadTaskID()
+			t.CreatedAt = now
+		}
+		t.PlaylistID, t.UpdatedAt = pid, now
+	}
+	if err := s.db.SavePlaylistDownload(ctx, cfg, in.Tasks); err != nil {
+		return err
+	}
+	if s.Schedules == nil {
+		return nil
+	}
+	cur, err := s.Schedules.Schedule(ctx, models.DownloadScheduleKey(pid))
+	if err != nil {
+		return err
+	}
+	if cur == nil && !cfg.Enabled {
+		return nil
+	}
+	return s.Schedules.SetSchedule(ctx, download.ScheduleFor(pid, in.Cron, cfg.Enabled))
+}
+
+// libraryPaths are the library folders of all playlists, with lib in place of the stored one of self.
+func (s *Service) libraryPaths(ctx context.Context, self *models.PlaylistID, lib *models.PlaylistLibrary) ([]string, error) {
+	libs, err := s.db.ListPlaylistLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var res []string
+	for _, l := range libs {
+		if self != nil && l.PlaylistID == *self {
+			continue
+		}
+		res = append(res, l.Path)
+	}
+	if lib != nil && lib.Path != "" {
+		res = append(res, lib.Path)
+	}
+	return res, nil
+}
+
+// LoadInput is the stored state of a playlist as Update takes it.
+func (s *Service) LoadInput(ctx context.Context, id models.PlaylistID) (Input, error) {
+	p, err := s.db.GetPlaylist(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	if p == nil {
+		return Input{}, exerr.New(yotto.ErrEntityNotFound, "playlist not found").Str("id", string(id)).Build()
+	}
+	in := Input{Name: p.Name, Group: p.Group, YoutubePlaylistID: derefStr(p.YoutubePlaylistID), Enabled: p.Enabled}
+	lib, err := s.db.GetPlaylistLibrary(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	if lib != nil {
+		in.Library = *lib
+	} else {
+		in.Library = models.NewPlaylistLibrary(id)
+		in.Library.Enabled = false
+	}
+	ord, err := s.db.GetPlaylistOrder(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	if ord != nil {
+		in.Order = ord
+	}
+	api, err := s.db.GetPlaylistAPISync(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	if api != nil {
+		in.APISync = api
+		if in.APISyncCron, err = s.storedCron(ctx, id); err != nil {
+			return Input{}, err
+		}
+	}
+	dl, err := s.loadDownload(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	in.Download = &dl
+	return in, nil
 }

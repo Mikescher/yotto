@@ -87,7 +87,10 @@ templ playlistTable(rows []PlaylistRow) {
 							if r.APISyncEnabled {
 								<span class="chip acc">API-Sync</span>
 							}
-							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled {
+							if r.DownloadEnabled {
+								<span class="chip acc">Download</span>
+							}
+							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled && !r.DownloadEnabled {
 								<span class="faint">–</span>
 							}
 						</td>
@@ -260,6 +263,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			</div>
 			@orderModule(f)
 			@apisyncModule(f)
+			@downloadModule(f)
 			for i, m := range laterModules {
 				<div class="mod soon">
 					<div class="mh">
@@ -456,6 +460,144 @@ templ connSelect(id string, name string, conns []models.Connection, sel *models.
 templ apisyncStatusCell(f PlaylistForm) {
 	{{ dot, text, detail := apisyncStatus(f) }}
 	<span class="scan-st" title={ apisyncTooltip(f) }>
+		if dot == "" {
+			<span class="spin"></span>
+		} else {
+			<span class={ "dot", dot }></span>
+		}
+		<span class="muted num">
+			{ text }
+			if detail != "" {
+				<span class="hide-m">· { detail }</span>
+			}
+		</span>
+	</span>
+}
+
+templ downloadModule(f PlaylistForm) {
+	<div class="mod" id="download">
+		<div class="mh">
+			<input class="sw" type="checkbox" name="dl_enabled" value="1" checked?={ f.Download.Config.Enabled } aria-label="Download aktiv" id="f-dl"/>
+			<label for="f-dl"><b>Download</b></label>
+			<span class="muted">Neue Videos der YouTube-Playlist per yt-dlp laden und ablegen</span>
+			if !f.IsNew() {
+				<span class="mh-r">
+					@downloadStatusCell(f)
+				</span>
+			}
+		</div>
+		<div class="mb">
+			<div class="form">
+				<span class="lbl">Quelle</span>
+				<div>
+					if f.YoutubePlaylistID == "" {
+						<span class="warn-text">Oben fehlt die YouTube-Playlist.</span>
+					} else {
+						<span class="muted">Playlist <span class="mono">{ f.YoutubePlaylistID }</span> (Feld oben)</span>
+					}
+					if !f.YtdlpInstalled {
+						<span class="warn-text">· yt-dlp ist noch nicht installiert: <a href="/admin/ytdlp">yt-dlp</a></span>
+					}
+				</div>
+				<label for="f-dl-cron">Zeitplan</label>
+				<input id="f-dl-cron" name="dl_cron" type="text" value={ f.Download.Cron } placeholder="0 3 */3 * *" class="mono narrow" autocomplete="off" spellcheck="false"/>
+				<div class="hint">Cron (5 Felder); Standard alle 3 Tage um 3 Uhr. Tasks laufen nach „ältester letzter Erfolg zuerst“.</div>
+				<label for="f-dl-notify">Benachrichtigung</label>
+				<div><label><input id="f-dl-notify" class="sw" type="checkbox" name="dl_notify" value="1" checked?={ f.Download.Config.Notify }/> SCN je neuem Video (Kanal YT-DL)</label></div>
+				<label for="f-dl-dry">Dry-Run</label>
+				<div><label><input id="f-dl-dry" class="sw" type="checkbox" name="dl_dry_run" value="1" checked?={ f.Download.Config.DryRun }/> Nur simulieren (<span class="mono">--simulate</span>), nichts ablegen oder senden</label></div>
+				<span class="lbl">Tasks</span>
+				<div class="dl-tasks" data-ctrl="task-list">
+					<div class="dl-list">
+						for _, t := range f.Download.Tasks {
+							@downloadTask(f, t)
+						}
+					</div>
+					<template>
+						@downloadTask(f, newDownloadTask(f))
+					</template>
+					<div class="dl-add">
+						<button type="button" class="btn" data-action="add" disabled?={ len(f.Presets) == 0 }>
+							@iconPlus()
+							<span>Task</span>
+						</button>
+						if len(f.Presets) == 0 {
+							<span class="warn-text">Erst ein Preset anlegen: <a href="/admin/ytdlp">yt-dlp</a></span>
+						} else {
+							<span class="faint">Je Task ein Preset und ein Ziel, z. B. Video nach Videos/… und mp3 nach Musik/…</span>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+templ downloadTask(f PlaylistForm, t models.DownloadTask) {
+	<div class="dl-task">
+		<input type="hidden" name="dl_task_id" value={ string(t.ID) }/>
+		<div class="dl-th">
+			<input type="text" name="dl_task_name" value={ t.Name } placeholder="Name, z. B. Video" aria-label="Task-Name" class="dl-name" autocomplete="off"/>
+			<select name="dl_task_preset" aria-label="Preset" title="Preset (Verwaltung → yt-dlp)">
+				for _, p := range f.Presets {
+					<option value={ string(p.ID) } selected?={ presetSelected(t.PresetID, p) }>{ p.Name }</option>
+				}
+			</select>
+			<select name="dl_task_enabled" aria-label="Task aktiv">
+				<option value="1" selected?={ t.Enabled }>aktiv</option>
+				<option value="0" selected?={ !t.Enabled }>pausiert</option>
+			</select>
+			<span class="dl-act">
+				if t.ID != "" {
+					<button type="button" class="btn" disabled title="Startet diesen Task sofort; folgt mit dem Download-Job">Jetzt ausführen</button>
+				}
+				<button type="button" class="btn danger" data-action="remove" title="Task beim Speichern löschen">Entfernen</button>
+			</span>
+		</div>
+		<div class="dl-grid">
+			<span class="lbl">Dateiname</span>
+			<input type="text" name="dl_task_template" value={ t.OutputTemplate } class="mono" aria-label="Dateiname (yt-dlp Output-Template)" placeholder="%(upload_date)s - %(title)s.%(ext)s" autocomplete="off" spellcheck="false"/>
+			<span class="lbl">Ziel</span>
+			<div class="dl-loc">
+				@locationSelect("dl_task_target_conn", "Ziel-Verbindung", f.WebDAVConns, t.TargetConnectionID)
+				<input type="text" name="dl_task_target_path" value={ t.TargetPath } class="mono" aria-label="Zielordner" placeholder="Videos/Youtube/Favorites" data-role="target" autocomplete="off" spellcheck="false"/>
+			</div>
+			<span class="lbl">Archive</span>
+			<div class="dl-loc">
+				@locationSelect("dl_task_archive_conn", "Archive-Verbindung", f.WebDAVConns, t.ArchiveConnectionID)
+				<input type="text" name="dl_task_archive_path" value={ t.ArchivePath } class="mono" aria-label="Archive-Datei" placeholder="Videos/Youtube/Favorites.archive" data-role="archive" autocomplete="off" spellcheck="false"/>
+			</div>
+		</div>
+		if st, ok := f.taskState(t); ok {
+			<div class="dl-st">
+				if st.LastError != nil {
+					<span class="err-text">Fehler</span>
+					if st.LastRunAt != nil {
+						{ RelTime(*st.LastRunAt) }
+					}
+					· { *st.LastError }
+				} else if st.LastSuccessAt != nil {
+					<span class="ok-text">ok</span> { RelTime(*st.LastSuccessAt) }
+				} else {
+					noch nie gelaufen
+				}
+			</div>
+		}
+	</div>
+}
+
+templ locationSelect(name string, label string, conns []models.Connection, sel *models.ConnectionID) {
+	<select name={ name } aria-label={ label }>
+		<option value="" selected?={ sel == nil }>Lokal</option>
+		for _, c := range conns {
+			<option value={ string(c.ID) } selected?={ connSelected(sel, c) }>{ c.Name }</option>
+		}
+	</select>
+}
+
+templ downloadStatusCell(f PlaylistForm) {
+	{{ dot, text, detail := downloadStatus(f) }}
+	<span class="scan-st">
 		if dot == "" {
 			<span class="spin"></span>
 		} else {

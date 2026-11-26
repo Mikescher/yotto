@@ -172,6 +172,22 @@ func (d *Database) ListPlaylistOverviews(ctx context.Context) ([]models.Playlist
 	if err != nil {
 		return nil, err
 	}
+	dls, err := d.ListPlaylistDownloads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := d.ListDownloadTasks(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	dlMap := make(map[models.PlaylistID]models.PlaylistDownload, len(dls))
+	for _, m := range dls {
+		dlMap[m.PlaylistID] = m
+	}
+	taskCount := map[models.PlaylistID]int{}
+	for _, t := range tasks {
+		taskCount[t.PlaylistID]++
+	}
 	syncMap := make(map[models.PlaylistID]models.PlaylistAPISync, len(syncs))
 	for _, a := range syncs {
 		syncMap[a.PlaylistID] = a
@@ -198,6 +214,10 @@ func (d *Database) ListPlaylistOverviews(ctx context.Context) ([]models.Playlist
 		if a, ok := syncMap[p.ID]; ok {
 			o.APISync = &a
 		}
+		if m, ok := dlMap[p.ID]; ok {
+			o.Download = &m
+		}
+		o.DownloadTasks = taskCount[p.ID]
 		if c, ok := yt[p.ID]; ok {
 			o.YTListed, o.YTGone = c.Present+c.Unavailable, c.Removed
 		}

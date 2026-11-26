@@ -68,6 +68,8 @@ type Service struct {
 	sources []ProblemSource
 	tools   *toolCache
 
+	extraTools []extraTool
+
 	disks     *fsprobe.Cached[[]Disk]
 	cacheDisk *fsprobe.Cached[Disk]
 }

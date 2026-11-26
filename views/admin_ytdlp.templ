@@ -1,0 +1,333 @@
+package views
+
+import (
+	"strconv"
+	"strings"
+
+	"yotto/services/ytdlp"
+)
+
+templ AdminYtdlpPage(d AdminYtdlpData) {
+	@AdminLayout("yt-dlp", "ytdlp") {
+		<div class="lhead">
+			<h1>yt-dlp</h1>
+			<div class="stats">
+				<span class="mono">
+					if d.Status.Tool.Version != "" {
+						{ d.Status.Tool.Version }
+					} else {
+						nicht installiert
+					}
+				</span>
+				<span>Auto-Update täglich</span>
+			</div>
+			<div class="act">
+				<form method="post" action="/admin/ytdlp/update">
+					@CSRFField()
+					<button class="btn" type="submit" disabled?={ d.Status.Updating } title="Neueste Version prüfen und bei Bedarf installieren">
+						@iconRefresh()
+						<span>
+							if d.Status.Updating {
+								Update läuft
+							} else {
+								Jetzt updaten
+							}
+						</span>
+					</button>
+				</form>
+				<a class="btn pri" href="/admin/ytdlp/presets/new#preset">
+					@iconPlus()
+					<span>Preset</span>
+				</a>
+			</div>
+		</div>
+		if d.Flash != "" {
+			<div class="note" role="status">{ d.Flash }</div>
+		}
+		<div class="yt-page">
+			@ytdlpInstallBox(d)
+			@presetsBox(d)
+			if d.Selected != nil {
+				@presetDetail(*d.Selected)
+			}
+			@ytdlpSettingsBox(d)
+			@cookiesBox(d)
+		</div>
+	}
+}
+
+templ ytdlpInstallBox(d AdminYtdlpData) {
+	{{ cls, text := versionChip(d.Status) }}
+	<div class="box" id="install">
+		<header>Installation</header>
+		<div class="bd">
+			<dl class="kv ov-kv">
+				<dt>yt-dlp</dt>
+				<dd>
+					if d.Status.Tool.Version != "" {
+						<span class="mono">{ d.Status.Tool.Version }</span>
+					}
+					<span class={ "chip", cls }>{ text }</span>
+				</dd>
+				<dt>Zuletzt geprüft</dt>
+				<dd class="muted">
+					if d.Status.State.CheckedAt != nil {
+						<span title={ FormatTime(*d.Status.State.CheckedAt) }>{ RelTime(*d.Status.State.CheckedAt) }</span>
+						if d.Status.State.Latest != "" {
+							· neueste Version <span class="mono">{ d.Status.State.Latest }</span>
+						}
+					} else {
+						noch nie
+					}
+				</dd>
+				if d.Status.State.Error != "" {
+					<dt>Letzter Fehler</dt>
+					<dd class="err-text">{ d.Status.State.Error }</dd>
+				}
+				if d.Status.State.InstalledAt != nil {
+					<dt>Installiert</dt>
+					<dd class="muted"><span title={ FormatTime(*d.Status.State.InstalledAt) }>{ RelTime(*d.Status.State.InstalledAt) }</span></dd>
+				}
+				<dt>Pfad</dt>
+				<dd class="mono faint ov-path">{ d.Status.Binary }</dd>
+				<dt>deno</dt>
+				<dd>
+					if d.Status.Deno.Error != "" {
+						<span class="chip warn">{ d.Status.Deno.Error }</span>
+						<span class="faint">JavaScript-Runtime, die yt-dlp für YouTube braucht</span>
+					} else {
+						<span class="mono">{ d.Status.Deno.Version }</span>
+					}
+				</dd>
+			</dl>
+		</div>
+	</div>
+}
+
+templ presetsBox(d AdminYtdlpData) {
+	<div class="box" id="presets">
+		<header>
+			<span>Presets</span>
+			<span class="chip">{ strconv.Itoa(len(d.Presets)) }</span>
+		</header>
+		if len(d.Presets) == 0 {
+			<div class="bd">
+				<div class="empty">
+					<b>Keine Presets</b>
+					<p>Download-Tasks brauchen ein Preset mit den yt-dlp-Optionen, z. B. Format und Untertitel.</p>
+				</div>
+			</div>
+		} else {
+			<div class="bd flush">
+				<div class="tbl-wrap">
+					<table class="tbl click preset-tbl">
+						<thead>
+							<tr>
+								<th>Name</th>
+								<th>Argumente</th>
+								<th class="hide-m">Verwendet von</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, p := range d.Presets {
+								<tr class={ templ.KV("sel", presetRowSelected(d, p.ID)) } data-ctrl="row-link" data-href={ presetHref(p.ID) }>
+									<td>
+										<a href={ templ.URL(presetHref(p.ID)) }><b class="mono">{ p.Name }</b></a>
+										if p.Description != "" {
+											<div class="faint preset-desc">{ p.Description }</div>
+										}
+									</td>
+									<td class="mono preset-args">{ argsOneLine(p.Args) }</td>
+									<td class="hide-m">
+										if len(p.Usages) == 0 {
+											<span class="faint">–</span>
+										} else {
+											<span class="chip" title={ usageText(p.Usages) }>{ tasksLabel(len(p.Usages)) }</span>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ presetDetail(f PresetForm) {
+	<div class="box pl-detail" id="preset">
+		<header>
+			<span class="mono">{ f.title() }</span>
+			<div class="act">
+				if !f.IsNew() {
+					<button class="btn danger" type="submit" form="preset-delete" disabled?={ len(f.Usages) > 0 } title={ presetDeleteTitle(f) }>Löschen</button>
+				}
+				<button class="btn pri" type="submit" form="preset-form">Speichern</button>
+			</div>
+		</header>
+		if f.Error != "" {
+			<div class="bd">
+				<div class="note bad" role="alert">{ f.Error }</div>
+			</div>
+		}
+		if !f.IsNew() {
+			<form id="preset-delete" method="post" action={ templ.URL("/admin/ytdlp/presets/" + string(f.ID) + "/delete") } data-ctrl="confirm" data-confirm={ "Preset „" + f.Name + "“ löschen?" }>
+				@CSRFField()
+			</form>
+		}
+		<form id="preset-form" method="post" action={ templ.URL(f.action()) } autocomplete="off">
+			@CSRFField()
+			<div class="bd">
+				<div class="form">
+					<label for="p-name">Name</label>
+					<input id="p-name" name="name" type="text" value={ f.Name } required class="mono narrow" placeholder="mkv-best" spellcheck="false"/>
+					<label for="p-desc">Beschreibung</label>
+					<input id="p-desc" name="description" type="text" value={ f.Description } placeholder="z. B. Beste Qualität als MKV"/>
+					<label for="p-args">Argumente</label>
+					<textarea id="p-args" name="args" rows="8" spellcheck="false" placeholder={ "--format \"bestvideo+bestaudio/best\"\n--write-info-json" }>{ f.Args }</textarea>
+					<div class="hint">
+						Syntax einer yt-dlp-Konfigurationsdatei: Anführungszeichen wie in der Shell, <span class="mono">#</span> für Kommentare.
+						Output, Archive, Cookies, Proxy, Rate-Limit und Sleep setzt yotto selbst.
+					</div>
+					if !f.IsNew() {
+						<span class="lbl">Verwendet von</span>
+						<div>
+							if len(f.Usages) == 0 {
+								<span class="faint">keinem Task</span>
+							} else {
+								for i, u := range f.Usages {
+									if i > 0 {
+										<span class="faint">, </span>
+									}
+									<a href={ templ.URL("/admin/playlists/" + string(u.PlaylistID) + "#download") }>{ u.Playlist } · { u.Task }</a>
+								}
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</form>
+	</div>
+}
+
+templ ytdlpSettingsBox(d AdminYtdlpData) {
+	<div class="box" id="settings">
+		<header>
+			<span>Globale Optionen</span>
+			<span class="chip">für alle Tasks</span>
+			<div class="act">
+				<button class="btn pri" type="submit" form="ytdlp-settings">Speichern</button>
+			</div>
+		</header>
+		if d.ErrorAt == "settings" {
+			<div class="bd">
+				<div class="note bad" role="alert">{ d.Error }</div>
+			</div>
+		}
+		<form id="ytdlp-settings" method="post" action="/admin/ytdlp/settings#settings" autocomplete="off">
+			@CSRFField()
+			<div class="bd">
+				<div class="form">
+					<span class="lbl">Immer</span>
+					<div class="mono muted yt-fixed">--ignore-config { strings.Join(ytdlp.FixedArgs, " ") } --newline</div>
+					<label for="y-args">Globale Argumente</label>
+					<textarea id="y-args" name="global_args" rows="3" spellcheck="false" placeholder="--embed-metadata">{ d.Settings.GlobalArgs }</textarea>
+					<div class="hint">Nach dem Preset angehängt; gleiche Syntax wie Presets.</div>
+					<label for="y-rate">Rate-Limit</label>
+					<input id="y-rate" name="rate_limit" type="text" value={ d.Settings.RateLimit } class="mono narrow" placeholder="500K"/>
+					<div class="hint">Bytes pro Sekunde (<span class="mono">--limit-rate</span>), z. B. 500K oder 2M; leer = unbegrenzt.</div>
+					<label for="y-sreq">Sleep zwischen Requests</label>
+					<input id="y-sreq" name="sleep_requests" type="text" value={ d.Settings.SleepRequests } class="mono narrow" placeholder="2"/>
+					<div class="hint">Sekunden (<span class="mono">--sleep-requests</span>)</div>
+					<label for="y-sint">Sleep vor Downloads</label>
+					<input id="y-sint" name="sleep_interval" type="text" value={ d.Settings.SleepInterval } class="mono narrow" placeholder="5"/>
+					<div class="hint">Sekunden vor jedem Video (<span class="mono">--sleep-interval</span>)</div>
+					<label for="y-smax">Maximaler Sleep</label>
+					<input id="y-smax" name="max_sleep_interval" type="text" value={ d.Settings.MaxSleepInterval } class="mono narrow" placeholder="leer"/>
+					<div class="hint">Optional: zufällig zwischen „Sleep vor Downloads“ und diesem Wert (<span class="mono">--max-sleep-interval</span>)</div>
+					<label for="y-proxy">Proxy</label>
+					<input id="y-proxy" name="proxy" type="password" class="mono" autocomplete="new-password" spellcheck="false" placeholder={ proxyPlaceholder(d.Settings.ProxySet) }/>
+					<div class="hint">
+						z. B. <span class="mono">socks5://host:1080</span>; wird nie angezeigt oder protokolliert.
+						if d.Settings.ProxySet {
+							<label class="yt-clear"><input type="checkbox" name="proxy_clear" value="1"/> Proxy entfernen</label>
+						}
+					</div>
+				</div>
+			</div>
+		</form>
+		if d.Example != "" {
+			<div class="bd yt-example">
+				<div class="lbl">Beispiel mit Preset <span class="mono">{ d.ExampleName }</span></div>
+				<pre class="mono">{ d.Example }</pre>
+			</div>
+		}
+	</div>
+}
+
+templ cookiesBox(d AdminYtdlpData) {
+	{{ cls, text := cookieChip(d.Cookies, d.Now) }}
+	<div class="box" id="cookies">
+		<header>
+			<span>Cookies</span>
+			<span class={ "chip", cls }>{ text }</span>
+		</header>
+		if d.ErrorAt == "cookies" {
+			<div class="bd">
+				<div class="note bad" role="alert">{ d.Error }</div>
+			</div>
+		}
+		<div class="bd">
+			<div class="form">
+				if d.Cookies != nil {
+					<span class="lbl">Datei</span>
+					<div class="muted">
+						{ FormatInt(int64(d.Cookies.Info.Total)) } Cookies, davon { FormatInt(int64(d.Cookies.Info.YouTube)) } für youtube.com
+						· hochgeladen <span title={ FormatTime(d.Cookies.UploadedAt) }>{ RelTime(d.Cookies.UploadedAt) }</span>
+					</div>
+					if d.Cookies.Error != "" {
+						<span class="lbl">Fehler</span>
+						<div class="err-text">{ d.Cookies.Error }</div>
+					}
+					<span class="lbl">Anmeldung</span>
+					<div>
+						if len(d.Cookies.Info.Auth) == 0 {
+							<span class="warn-text">Keine YouTube-Anmelde-Cookies (LOGIN_INFO, SID, …) gefunden.</span>
+						} else {
+							<span class="muted">
+								{ authNames(d.Cookies.Info) }
+								if d.Cookies.Info.ExpiresAt != nil {
+									· frühester Ablauf { FormatTime(*d.Cookies.Info.ExpiresAt) }
+								}
+							</span>
+						}
+					</div>
+				}
+				<label for="y-cookies">
+					if d.Cookies != nil {
+						Ersetzen
+					} else {
+						Hochladen
+					}
+				</label>
+				<form method="post" action="/admin/ytdlp/cookies#cookies" enctype="multipart/form-data" class="yt-upload">
+					@CSRFField()
+					<input id="y-cookies" type="file" name="cookies" accept=".txt,text/plain" required/>
+					<button class="btn" type="submit">cookies.txt hochladen</button>
+				</form>
+				<div class="hint">
+					Netscape-Format, z. B. per Browser-Erweiterung exportiert. Gespeichert unter dem Datenverzeichnis (nur für yotto lesbar), nie ausgeliefert;
+					yt-dlp bekommt sie per <span class="mono">--cookies</span>. YouTube kann Cookies auch vor dem Ablaufdatum ungültig machen.
+				</div>
+				if d.Cookies != nil {
+					<span class="lbl"></span>
+					<form method="post" action="/admin/ytdlp/cookies/delete#cookies" data-ctrl="confirm" data-confirm="Cookie-Datei löschen? yt-dlp lädt danach ohne Anmeldung.">
+						@CSRFField()
+						<button class="btn danger" type="submit">Cookie-Datei löschen</button>
+					</form>
+				}
+			</div>
+		</div>
+	</div>
+}

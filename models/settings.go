@@ -33,3 +33,17 @@ const (
 func SettingJobParallelism(pool string) SettingKey {
 	return SettingKey("job_parallelism." + pool)
 }
+
+const (
+	// yt-dlp page (services/ytdlp); SettingYtdlpProxy is a secret
+	SettingYtdlpGlobalArgs       SettingKey = "ytdlp.global_args"
+	SettingYtdlpRateLimit        SettingKey = "ytdlp.rate_limit"
+	SettingYtdlpSleepRequests    SettingKey = "ytdlp.sleep_requests"
+	SettingYtdlpSleepInterval    SettingKey = "ytdlp.sleep_interval"
+	SettingYtdlpMaxSleepInterval SettingKey = "ytdlp.max_sleep_interval"
+	SettingYtdlpProxy            SettingKey = "ytdlp.proxy"
+	// JSON of ytdlp.State, written by the update job
+	SettingYtdlpState SettingKey = "ytdlp.state"
+	// set once the default presets were created; deleted defaults stay deleted
+	SettingYtdlpPresetsSeeded SettingKey = "ytdlp.presets_seeded"
+)

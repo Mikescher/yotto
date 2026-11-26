@@ -170,7 +170,7 @@ func (r *Run) Errorf(format string, args ...any) {
 
 // LogCommand writes a command line, for processes run without Command (e.g. many short ones logged only on failure).
 func (r *Run) LogCommand(program string, args []string) {
-	r.writeLine(LevelCommand, quoteCommand(program, args))
+	r.writeLine(LevelCommand, QuoteCommand(program, args))
 }
 
 // LogOutput writes process output.
@@ -279,7 +279,12 @@ func (r *Run) flush() {
 // environment inherited, working directory dir, stdout and stderr line by line into the job log.
 // The command line is logged right away. Add options (Timeout, FailOnExitCode, …) and call Run.
 func (r *Run) Command(ctx context.Context, dir string, program string, args ...string) *cmdext.CommandRunner {
-	r.writeLine(LevelCommand, quoteCommand(program, args))
+	return r.CommandShown(ctx, dir, QuoteCommand(program, args), program, args...)
+}
+
+// CommandShown is Command with the logged command line given by the caller, for arguments carrying secrets.
+func (r *Run) CommandShown(ctx context.Context, dir string, shown string, program string, args ...string) *cmdext.CommandRunner {
+	r.writeLine(LevelCommand, shown)
 	out := func(line string) { r.writeLine(LevelOutput, line) }
 	return cmdext.Runner(program).
 		Args(args).
@@ -311,14 +316,19 @@ func (r *Run) Exec(ctx context.Context, dir string, program string, args ...stri
 	}
 }
 
-func quoteCommand(program string, args []string) string {
+// QuoteCommand renders a command line for the job log, shell-quoted where needed.
+func QuoteCommand(program string, args []string) string {
 	parts := make([]string, 0, len(args)+1)
 	for _, a := range append([]string{program}, args...) {
-		if a != "" && !strings.ContainsAny(a, " \t\n\"'\\$`;&|<>()*?[]{}!#~") {
-			parts = append(parts, a)
-		} else {
-			parts = append(parts, "'"+strings.ReplaceAll(a, "'", `'\''`)+"'")
-		}
+		parts = append(parts, QuoteArg(a))
 	}
 	return strings.Join(parts, " ")
+}
+
+// QuoteArg shell-quotes one argument where needed.
+func QuoteArg(a string) string {
+	if a != "" && !strings.ContainsAny(a, " \t\n\"'\\$`;&|<>()*?[]{}!#~") {
+		return a
+	}
+	return "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 }

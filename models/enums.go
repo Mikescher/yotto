@@ -45,6 +45,11 @@ const (
 	EventTVCWritten           EventType = "tvc.written"            // TVC aktualisiert
 	EventOrderReordered       EventType = "order.reordered"        // Reihenfolge von YouTube übernommen
 	EventYTImported           EventType = "yt.imported"            // TVC-Historie importiert
+	EventYtdlpUpdated         EventType = "ytdlp.updated"          // yt-dlp aktualisiert
+	EventYtdlpCookies         EventType = "ytdlp.cookies"          // Cookies geändert
+	EventPresetCreated        EventType = "preset.created"         // Preset angelegt
+	EventPresetUpdated        EventType = "preset.updated"         // Preset geändert
+	EventPresetDeleted        EventType = "preset.deleted"         // Preset gelöscht
 )
 
 type JobState string //@enum:type

@@ -142,6 +142,11 @@ var eventChips = map[models.EventType][2]string{
 	models.EventTVCWritten:           {"TVC", "ok"},
 	models.EventOrderReordered:       {"Order", ""},
 	models.EventYTImported:           {"TVC-Import", "acc"},
+	models.EventYtdlpUpdated:         {"yt-dlp", "ok"},
+	models.EventYtdlpCookies:         {"yt-dlp", ""},
+	models.EventPresetCreated:        {"Preset", "acc"},
+	models.EventPresetUpdated:        {"Preset", ""},
+	models.EventPresetDeleted:        {"Preset", "warn"},
 }
 
 func eventChipLabel(t models.EventType) string {

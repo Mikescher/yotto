@@ -61,11 +61,14 @@ func NewPlaylistLibrary(id PlaylistID) PlaylistLibrary {
 // PlaylistOverview is one row of the admin playlist list.
 type PlaylistOverview struct {
 	Playlist
-	Library      *PlaylistLibrary
-	APISync      *PlaylistAPISync
-	VideoCount   int64
-	MissingCount int64
-	TotalSize    int64
+	Library  *PlaylistLibrary
+	APISync  *PlaylistAPISync
+	Download *PlaylistDownload
+	// DownloadTasks counts the configured download tasks.
+	DownloadTasks int
+	VideoCount    int64
+	MissingCount  int64
+	TotalSize     int64
 	// YTListed counts the entries of the YouTube playlist (unavailable ones included), YTGone those removed since.
 	YTListed int64
 	YTGone   int64
@@ -77,6 +80,10 @@ func (p PlaylistOverview) HasLibrary() bool {
 
 func (p PlaylistOverview) HasAPISync() bool {
 	return p.APISync != nil && p.APISync.Enabled
+}
+
+func (p PlaylistOverview) HasDownload() bool {
+	return p.Download != nil && p.Download.Enabled
 }
 
 // HasSyncedAPI: the API sync is on and its stored state comes from a successful sync, not only from an imported or

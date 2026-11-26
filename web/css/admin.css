@@ -150,3 +150,36 @@ a.hc:hover .ct { color: var(--fg); }
 .conn-tbl td:first-child a { color: inherit; }
 .pl-detail > .bd.conn-head { padding-bottom: 0; }
 .conn-head .note:last-child { margin-bottom: 0; }
+
+.dl-tasks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dl-list { display: flex; flex-direction: column; gap: 6px; }
+.dl-list:empty { display: none; }
+.dl-task { display: flex; flex-direction: column; gap: 5px; max-width: 680px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+.dl-th { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.form .dl-th input.dl-name { flex: 1 1 140px; width: auto; max-width: none; }
+.form .dl-th select { width: auto; }
+.dl-act { display: flex; gap: 6px; margin-left: auto; }
+.dl-grid { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+.dl-grid > .lbl { color: var(--fg-2); font-size: 12px; }
+.form .dl-task input[type=text] { max-width: none; }
+.dl-loc { display: flex; gap: 6px; min-width: 0; }
+.form .dl-loc select { flex: 0 1 auto; width: auto; max-width: 160px; }
+.form .dl-loc input[type=text] { flex: 1 1 auto; }
+.dl-st { color: var(--fg-3); font-size: 11.5px; overflow-wrap: anywhere; }
+.dl-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+@media (max-width: 600px) {
+  .dl-grid { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .dl-act { margin-left: 0; }
+}
+
+.yt-page .box { margin-bottom: 10px; }
+.preset-tbl td { vertical-align: top; }
+.preset-args { font-size: 11.5px; color: var(--fg-2); overflow-wrap: anywhere; }
+.preset-desc { font-size: 11.5px; }
+.yt-fixed { font-size: 11.5px; overflow-wrap: anywhere; }
+.yt-clear { display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; color: var(--fg-2); cursor: pointer; }
+.yt-upload { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.yt-upload input[type=file] { max-width: 100%; font-size: 12px; }
+.yt-example { border-top: 1px solid var(--line); }
+.yt-example .lbl { color: var(--fg-2); font-size: 12px; margin-bottom: 3px; }
+.yt-example pre { margin: 0; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }

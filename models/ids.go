@@ -26,3 +26,7 @@ type VideoID string //@csid:type [VID]
 type JobID string //@csid:type [JOB]
 
 type ConnectionID string //@csid:type [CON]
+
+type PresetID string //@csid:type [YTP]
+
+type DownloadTaskID string //@csid:type [DLT]

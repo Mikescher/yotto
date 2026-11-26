@@ -1,0 +1,1 @@
+ytdl --config-location "$CFG" --no-write-playlist-metafiles --no-overwrites --restrict-filenames --ignore-errors --download-archive "$ARCHIVE" --output $DLDIR/$OUTFMT --limit-rate "500K" --proxy "socks5://PROXY" --sleep-requests 2 --sleep-interval 5 "https://www.youtube.com/playlist?list=PLAYLIST"

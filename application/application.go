@@ -13,6 +13,7 @@ import (
 	"yotto/services/apisync"
 	"yotto/services/auth"
 	"yotto/services/connections"
+	"yotto/services/download"
 	"yotto/services/events"
 	"yotto/services/jobs"
 	"yotto/services/library"
@@ -23,6 +24,7 @@ import (
 	"yotto/services/overview"
 	"yotto/services/playlists"
 	"yotto/services/settings"
+	"yotto/services/ytdlp"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -43,6 +45,8 @@ type Application struct {
 	Conns     *connections.Service
 	Notify    *notify.Service
 	APISync   *apisync.Service
+	Ytdlp     *ytdlp.Service
+	Download  *download.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -94,13 +98,19 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Conns.RegisterUsage(app.Order.Usages)
 	app.Library.AfterScan = app.Order.AfterScan
 	app.APISync = apisync.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Order)
+	app.Ytdlp = ytdlp.New(database, ev, app.Jobs, app.Settings, ytdlp.Config{DataDir: conf.DataDir})
+	app.Download = download.New(database, ev, app.Jobs, app.Conns, app.Ytdlp)
 	app.Playlists.Schedules = app.Jobs
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
 	app.Overview.RegisterModule(app.Media.HealthModule())
 	app.Overview.RegisterModule(app.Order.HealthModule())
 	app.Overview.RegisterModule(app.APISync.HealthModule())
+	app.Overview.RegisterModule(app.Download.HealthModule())
 	app.Overview.RegisterProblemSource(app.Notify.Problems)
+	app.Overview.RegisterProblemSource(app.ytdlpProblems)
+	app.Overview.RegisterTool("yt-dlp", toolFunc(app.Ytdlp.Version))
+	app.Overview.RegisterTool("deno", toolFunc(app.Ytdlp.DenoVersion))
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()
 	}
@@ -130,6 +140,9 @@ func (a *Application) initSettings(ctx context.Context) error {
 	a.MediaURLs = auth.NewMediaSigner(a.hmacSecret)
 
 	if err := a.Settings.Init(ctx); err != nil {
+		return err
+	}
+	if err := a.Ytdlp.Init(ctx); err != nil {
 		return err
 	}
 	return a.Jobs.PersistSchedules(ctx)
@@ -209,6 +222,9 @@ func (a *Application) StartBackground(ctx context.Context) error {
 	a.Overview.WarmUp(a.stopping)
 	a.Notify.Start(a.stopping)
 	a.Media.RefreshCacheFigures()
+	if err := a.Ytdlp.EnsureInstalled(ctx); err != nil {
+		return err
+	}
 	return a.Library.EnqueueStartupScan(ctx)
 }
 

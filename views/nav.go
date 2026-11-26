@@ -16,7 +16,7 @@ var AdminNav = []AdminNavItem{
 	{Key: "playlists", Label: "Playlists", Href: "/admin/playlists"},
 	{Key: "jobs", Label: "Jobs", Href: "/admin/jobs"},
 	{Key: "cache", Label: "Cache", Href: "/admin/cache"},
-	{Key: "ytdlp", Label: "yt-dlp", Href: "/admin/ytdlp", Milestone: "M6"},
+	{Key: "ytdlp", Label: "yt-dlp", Href: "/admin/ytdlp"},
 	{Key: "connections", Label: "Verbindungen", Href: "/admin/connections"},
 	{Key: "access", Label: "Zugang", Href: "/admin/access", Milestone: "M8"},
 	{Key: "settings", Label: "Einstellungen", Href: "/admin/settings"},
