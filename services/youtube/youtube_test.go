@@ -330,3 +330,81 @@ func TestParseDuration(t *testing.T) {
 		}
 	}
 }
+
+// A 200 without an items list (proxy, captive portal) must never read as an empty playlist.
+func TestMissingItemsIsError(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{})
+	})
+	if items, err := c.PlaylistItems(context.Background(), "PL1"); err == nil {
+		t.Fatalf("want error, got %d items", len(items))
+	}
+	if _, err := c.Videos(context.Background(), []string{"a"}); err == nil {
+		t.Fatal("Videos: want error")
+	}
+	c2, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"items": []any{}})
+	})
+	if items, err := c2.PlaylistItems(context.Background(), "PL1"); err != nil || len(items) != 0 {
+		t.Fatalf("empty playlist: %v %v", items, err)
+	}
+}
+
+func TestRateLimit403Retried(t *testing.T) {
+	var calls atomic.Int32
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			googleError(w, 403, "rateLimitExceeded", "Rate Limit Exceeded", "")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": []any{}})
+	})
+	if _, err := c.PlaylistItems(context.Background(), "PL1"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d", calls.Load())
+	}
+}
+
+func TestReasonFromErrorInfo(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 400, map[string]any{"error": map[string]any{
+			"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT",
+			"errors":  []any{map[string]any{"reason": "badRequest", "domain": "global"}},
+			"details": []any{map[string]any{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}},
+		}})
+	})
+	err := c.Ping(context.Background())
+	if Reason(err) != "API_KEY_INVALID" {
+		t.Fatalf("reason %q (%v)", Reason(err), err)
+	}
+}
+
+func TestKeyNotSentOnCrossHostRedirect(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Goog-Api-Key") != "" {
+			leaked.Store(true)
+		}
+		writeJSON(w, 200, map[string]any{"items": []any{}})
+	}))
+	t.Cleanup(other.Close)
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
+	})
+	if err := c.Ping(context.Background()); err == nil {
+		t.Fatal("cross-host redirect must fail")
+	}
+	if leaked.Load() {
+		t.Fatal("api key sent to the redirect target")
+	}
+}
+
+func TestParseDurationOverflow(t *testing.T) {
+	for _, s := range []string{"PT9223372036.9S", "P7000000WT9000000000000S", "PT4611686018427387904S"} {
+		if d, err := ParseDuration(s); err == nil {
+			t.Errorf("ParseDuration(%q) = %v, want error", s, d)
+		}
+	}
+}

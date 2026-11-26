@@ -451,3 +451,33 @@ func TestSSHKeyFile(t *testing.T) {
 		t.Fatalf("shell words: %q", words)
 	}
 }
+
+// The M3 settings, migrated into a Git connection, still push to the same repository.
+func TestPushThroughMigratedConnection(t *testing.T) {
+	ctx := context.Background()
+	f := newPushFixture(t)
+	for k, v := range map[models.SettingKey]string{"order.git_remote": f.remote, "order.git_branch": "master"} {
+		if err := f.d.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.MigrateRepoSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := f.svc.RepoConfig(ctx)
+	if err != nil || cfg.Remote != f.remote {
+		t.Fatalf("repo config: %+v %v", cfg, err)
+	}
+	f.addNew(t, "zzzNEWzzz02", "Via connection")
+	res, err := f.svc.push(ctx, &testCommander{t: t}, cfg, f.targets(t), false)
+	if err != nil || len(changedFiles(res)) != 1 {
+		t.Fatalf("push: %+v %v", res, err)
+	}
+	if !strings.Contains(remoteFile(t, f.remote, "Favorites.txt"), "zzzNEWzzz02") {
+		t.Fatal("remote file not updated")
+	}
+	evs, err := f.d.ListEvents(ctx, db.EventFilter{Types: []models.EventType{models.EventConnectionCreated}}, 10, 0)
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("events: %+v %v", evs, err)
+	}
+}

@@ -705,3 +705,123 @@ func TestValidation(t *testing.T) {
 		t.Fatal(".. must be rejected")
 	}
 }
+
+// A redirect must not turn a write into a GET that reports success.
+func TestWriteRedirectFails(t *testing.T) {
+	var got []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/old/") {
+			http.Redirect(w, r, "/new/"+strings.TrimPrefix(r.URL.Path, "/old/"), http.StatusMovedPermanently)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{URL: srv.URL + "/old/", User: "u", Password: "p"}, Options{Retry: httpx.Backoff{Attempts: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.dirs.Store("d", struct{}{})
+	err = c.Put(t.Context(), "d/a.mp4", strings.NewReader("abc"), 3)
+	if se, ok := httpx.AsStatus(err); !ok || se.Status != http.StatusMovedPermanently {
+		t.Fatalf("Put: want 301 error, got %v", err)
+	}
+	if err := c.Delete(t.Context(), "x"); err == nil {
+		t.Fatal("Delete: redirect must fail")
+	}
+	for _, r := range got {
+		if strings.HasPrefix(r, "GET ") {
+			t.Fatalf("redirect followed: %q", got)
+		}
+	}
+}
+
+func TestDeleteMultiStatusFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/x/locked</d:href><d:status>HTTP/1.1 423 Locked</d:status></d:response></d:multistatus>`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{URL: srv.URL + "/dav/"}, Options{Retry: httpx.Backoff{Attempts: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Delete(t.Context(), "x"); err == nil {
+		t.Fatal("Delete with 207 must fail")
+	}
+	if err := c.Move(t.Context(), "x", "y", false); err == nil {
+		t.Fatal("Move with 207 must fail")
+	}
+}
+
+// The server answers before reading the body; the retry must send the whole file again, unaffected by the
+// transport still reading the first attempt's body (run with -race).
+func TestPutRetryEarlyResponse(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<18)
+	var mu sync.Mutex
+	attempts := 0
+	var stored []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		attempts++
+		n := attempts
+		mu.Unlock()
+		if n == 1 {
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		stored = b
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{URL: srv.URL + "/dav/"}, Options{Retry: httpx.Backoff{Attempts: 3, Initial: time.Millisecond}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "f.bin")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PutFile(t.Context(), "f.bin", path); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 2 || !bytes.Equal(stored, data) {
+		t.Fatalf("attempts %d, stored %d bytes, want %d", attempts, len(stored), len(data))
+	}
+}
+
+func TestDryRunDrainsPipe(t *testing.T) {
+	f := newFake()
+	c, _ := setup(t, f, func(_ *Config, o *Options) { o.DryRun = true })
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pw.Write(bytes.Repeat([]byte("x"), 1<<20))
+		_ = pw.Close()
+		done <- err
+	}()
+	if err := c.Put(t.Context(), "p.bin", pr, -1); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer blocked")
+	}
+	if len(f.requests()) != 0 {
+		t.Fatalf("dry-run sent %q", f.requests())
+	}
+}

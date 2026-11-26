@@ -4,7 +4,10 @@ package httpx
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,6 +28,8 @@ type StatusError struct {
 	Message string
 	// RetryAfter from the Retry-After header (0 = none).
 	RetryAfter time.Duration
+	// Temporary marks a status that is normally final as worth repeating (YouTube's 403 rateLimitExceeded).
+	Temporary bool
 }
 
 func (e *StatusError) Error() string {
@@ -54,12 +59,32 @@ func NewStatusError(resp *http.Response, reason string, message string) *StatusE
 		e.Method = resp.Request.Method
 		e.URL = Redact(resp.Request.URL)
 	}
-	if v := resp.Header.Get("Retry-After"); v != "" {
+	if v := strings.TrimSpace(resp.Header.Get("Retry-After")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			e.RetryAfter = time.Duration(n) * time.Second
+		} else if t, err := http.ParseTime(v); err == nil {
+			e.RetryAfter = max(time.Until(t), 0)
 		}
 	}
 	return e
+}
+
+var errRedirect = errors.New("redirect")
+
+// WithoutCrossHostRedirects returns a copy of hc that refuses redirects to another host. Go drops only
+// Authorization and Cookie on such a redirect; keys in other headers or in a re-sent body (307/308) would leak.
+func WithoutCrossHostRedirects(hc *http.Client) *http.Client {
+	c := *hc
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("%w: stopped after 10 redirects", errRedirect)
+		}
+		if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+			return fmt.Errorf("%w: refused redirect to %s", errRedirect, Redact(req.URL))
+		}
+		return nil
+	}
+	return &c
 }
 
 // Redact returns scheme://host/path: user info and query (API keys) are dropped.
@@ -100,6 +125,9 @@ func Retryable(err error) bool {
 		return false
 	}
 	if se, ok := AsStatus(err); ok {
+		if se.Temporary {
+			return true
+		}
 		switch se.Status {
 		case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests:
 			return true
@@ -111,6 +139,13 @@ func Retryable(err error) bool {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
+	}
+	var certErr *tls.CertificateVerificationError
+	var uaErr x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var invErr x509.CertificateInvalidError
+	if errors.As(err, &certErr) || errors.As(err, &uaErr) || errors.As(err, &hostErr) || errors.As(err, &invErr) || errors.Is(err, errRedirect) {
+		return false
 	}
 	var ne net.Error
 	if errors.As(err, &ne) {
@@ -130,8 +165,12 @@ type Backoff struct {
 	OnRetry func(attempt int, wait time.Duration, err error)
 }
 
+// MaxRetryAfter bounds a server's Retry-After; asked to wait longer, Do gives up instead.
+const MaxRetryAfter = 5 * time.Minute
+
 // Do runs fn until it succeeds, returns a non-retryable error (Retryable) or the attempts are used up.
-// A Retry-After of a StatusError extends the wait (bounded by Max).
+// A Retry-After of a StatusError extends the wait beyond Max (a retry before it would fail again), up to
+// MaxRetryAfter.
 func (b Backoff) Do(ctx context.Context, fn func(ctx context.Context) error) error {
 	attempts := max(b.Attempts, 1)
 	wait := b.Initial
@@ -141,11 +180,14 @@ func (b Backoff) Do(ctx context.Context, fn func(ctx context.Context) error) err
 			return err
 		}
 		w := wait
-		if se, ok := AsStatus(err); ok && se.RetryAfter > w {
-			w = se.RetryAfter
-		}
 		if b.Max > 0 && w > b.Max {
 			w = b.Max
+		}
+		if se, ok := AsStatus(err); ok && se.RetryAfter > w {
+			if se.RetryAfter > MaxRetryAfter {
+				return err
+			}
+			w = se.RetryAfter
 		}
 		if b.OnRetry != nil {
 			b.OnRetry(attempt, w, err)

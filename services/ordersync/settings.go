@@ -6,6 +6,7 @@ import (
 
 	"yotto/models"
 	"yotto/services/connections"
+	"yotto/services/events"
 	"yotto/services/settings"
 
 	"github.com/rs/zerolog/log"
@@ -84,6 +85,13 @@ func (s *Service) MigrateRepoSettings(ctx context.Context) error {
 		return err
 	}
 	if err := s.db.MigrateSettingsToConnection(ctx, c, models.SettingOrderConnection, legacyRepoSettings); err != nil {
+		return err
+	}
+	if err := s.events.Write(ctx, events.Entry{
+		Type:    models.EventConnectionCreated,
+		Text:    "Connection created: " + c.Name + " (Git) from the order repository settings",
+		Details: map[string]any{"id": c.ID, "type": c.Type, "name": c.Name, "remote": cfg.Remote, "branch": cfg.Branch, "sshKey": cfg.SSHKey != ""},
+	}); err != nil {
 		return err
 	}
 	log.Info().Str("connection", string(c.ID)).Msg("Moved the order repository settings into a Git connection")

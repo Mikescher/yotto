@@ -67,6 +67,7 @@ func New(cfg Config, o Options) (*Client, error) {
 	if hc == nil {
 		hc = httpx.NewClient(30 * time.Second)
 	}
+	hc = httpx.WithoutCrossHostRedirects(hc)
 	retry := o.Retry
 	if retry.Attempts == 0 {
 		retry.Attempts, retry.Initial, retry.Max = 3, 2*time.Second, 20*time.Second
@@ -119,7 +120,8 @@ type Video struct {
 
 type apiPlaylistItems struct {
 	NextPageToken string `json:"nextPageToken"`
-	Items         []struct {
+	// Items is nil when the response has none at all (not even []): not an API response, never an empty playlist.
+	Items []struct {
 		Snippet struct {
 			PublishedAt            string `json:"publishedAt"`
 			Title                  string `json:"title"`
@@ -172,11 +174,37 @@ type apiError struct {
 		Errors  []struct {
 			Reason string `json:"reason"`
 		} `json:"errors"`
+		// ErrorInfo of newer responses: errors[].reason is then often just "badRequest", the detail says API_KEY_INVALID
+		Details []struct {
+			Type   string `json:"@type"`
+			Reason string `json:"reason"`
+		} `json:"details"`
 	} `json:"error"`
 }
 
+func (ae apiError) reason() string {
+	reason := ""
+	if len(ae.Error.Errors) > 0 {
+		reason = ae.Error.Errors[0].Reason
+	}
+	if reason == "" || reason == "badRequest" || reason == "forbidden" {
+		for _, d := range ae.Error.Details {
+			if d.Reason != "" && strings.HasSuffix(d.Type, "google.rpc.ErrorInfo") {
+				return d.Reason
+			}
+		}
+	}
+	if reason == "" {
+		reason = ae.Error.Status
+	}
+	return reason
+}
+
+var errNoItems = exerr.New(yotto.ErrExternal, "YouTube API response has no items list").Build()
+
 // PlaylistItemsPages calls fn with each page (up to 50 items) of the playlist, in playlist order.
-// An error from fn stops the paging and is returned as is.
+// An error from fn stops the paging and is returned as is. The pages form the playlist only if the result is nil:
+// a later page may still fail, so nothing may be concluded (e.g. deletions) from the pages seen before.
 func (c *Client) PlaylistItemsPages(ctx context.Context, playlistID string, fn func(page []PlaylistItem) error) error {
 	if strings.TrimSpace(playlistID) == "" {
 		return exerr.New(yotto.ErrValidation, "Es ist keine Playlist-ID angegeben.").Build()
@@ -197,6 +225,9 @@ func (c *Client) PlaylistItemsPages(ctx context.Context, playlistID string, fn f
 		var res apiPlaylistItems
 		if err := c.get(ctx, "playlistItems", q, &res); err != nil {
 			return exerr.Wrap(err, "failed to list playlist items").WithType(yotto.ErrExternal).Str("playlist", playlistID).Int("page", page).Build()
+		}
+		if res.Items == nil {
+			return exerr.Wrap(errNoItems, "failed to list playlist items").Str("playlist", playlistID).Int("page", page).Build()
 		}
 		items := make([]PlaylistItem, 0, len(res.Items))
 		for _, it := range res.Items {
@@ -260,10 +291,12 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 		q := url.Values{}
 		q.Set("part", "snippet,contentDetails,status,statistics")
 		q.Set("id", strings.Join(batch, ","))
-		q.Set("maxResults", strconv.Itoa(pageSize))
 		var res apiVideos
 		if err := c.get(ctx, "videos", q, &res); err != nil {
 			return nil, exerr.Wrap(err, "failed to list videos").WithType(yotto.ErrExternal).Int("ids", len(batch)).Build()
+		}
+		if res.Items == nil {
+			return nil, exerr.Wrap(errNoItems, "failed to list videos").Int("ids", len(batch)).Build()
 		}
 		for _, it := range res.Items {
 			d, _ := ParseDuration(it.ContentDetails.Duration)
@@ -350,16 +383,14 @@ func (c *Client) once(ctx context.Context, u string) ([]byte, error) {
 		var ae apiError
 		if json.Unmarshal(raw, &ae) == nil && (ae.Error.Message != "" || ae.Error.Status != "" || len(ae.Error.Errors) > 0) {
 			msg = ae.Error.Message
-			if len(ae.Error.Errors) > 0 {
-				reason = ae.Error.Errors[0].Reason
-			}
-			if reason == "" {
-				reason = ae.Error.Status
-			}
+			reason = ae.reason()
 		} else {
 			msg = string(raw)
 		}
-		return nil, httpx.NewStatusError(resp, reason, strings.ReplaceAll(msg, c.key, "***"))
+		se := httpx.NewStatusError(resp, reason, strings.ReplaceAll(msg, c.key, "***"))
+		// Google sends per-minute limits as 403 as well; only the daily quota is final
+		se.Temporary = reason == "rateLimitExceeded" || reason == "userRateLimitExceeded"
+		return nil, se
 	}
 
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))

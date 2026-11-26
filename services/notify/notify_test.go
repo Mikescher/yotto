@@ -414,3 +414,46 @@ func TestSkipCountsForSchedule(t *testing.T) {
 	}
 	assertTitles(t, f)
 }
+
+// Re-enabling a long disabled schedule or changing its cron gives it the full n runs again.
+func TestOverdueAfterReenable(t *testing.T) {
+	old := time.Date(2026, 10, 1, 4, 0, 0, 0, time.Local)
+	enabled := time.Date(2026, 11, 20, 12, 0, 0, 0, time.Local)
+	sc := models.Schedule{Cron: "30 4 * * *", Enabled: true, CreatedAt: old.Add(-time.Hour), LastSuccessAt: &old, UpdatedAt: enabled}
+	overdue, deadline, err := Overdue(sc, 2, enabled.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overdue {
+		t.Fatal("re-enabled schedule must not be overdue at once")
+	}
+	if want := time.Date(2026, 11, 22, 4, 45, 0, 0, time.Local); !deadline.Equal(want) {
+		t.Fatalf("deadline %v, want %v", deadline, want)
+	}
+}
+
+// A success stored after the schedule list was read must not produce an overdue notification.
+func TestOverdueUsesFreshSchedule(t *testing.T) {
+	f := newSCNFake(t)
+	h := newHarness(t, "")
+	h.useSCN(f)
+	h.jobs.DeclareSchedule("test.fresh", "test.task", brokenParams{Name: "F"}, "@every 1h", nil)
+	h.start()
+	defer h.jobs.Stop()
+	ctx := context.Background()
+	fresh, err := h.db.GetSchedule(ctx, "test.fresh")
+	if err != nil || fresh == nil {
+		t.Fatal(err)
+	}
+	stale := jobs.ScheduleInfo{Schedule: *fresh, TypeLabel: "Testaufgabe"}
+	now := stale.CreatedAt.Add(5 * time.Hour)
+	h.svc.now = func() time.Time { return now }
+	if err := h.db.MarkScheduleSuccess(ctx, "test.fresh", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.checkSchedule(ctx, stale, 2, now); err != nil {
+		t.Fatal(err)
+	}
+	h.idle()
+	assertTitles(t, f)
+}

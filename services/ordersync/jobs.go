@@ -169,7 +169,7 @@ func (s *Service) runPushJob(ctx context.Context, r *jobs.Run, p PushParams) err
 // In dry-run it only logs what it would commit.
 func (s *Service) push(ctx context.Context, cmd commander, cfg RepoConfig, targets []pushTarget, dry bool) ([]pushResult, error) {
 	if cfg.Remote == "" {
-		return nil, exerr.New(yotto.ErrConfig, "order repository not configured (Einstellungen → Order-Repository)").Build()
+		return nil, exerr.New(yotto.ErrConfig, "order repository not configured (Einstellungen → Order-Repository → Git-Verbindung)").Build()
 	}
 	if err := connections.ValidateRemote(cfg.Remote); err != nil {
 		return nil, err

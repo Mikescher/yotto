@@ -52,7 +52,8 @@ func New(key string, serverURL string, hc *http.Client) (*Client, error) {
 	if hc == nil {
 		hc = httpx.NewClient(15 * time.Second)
 	}
-	return &Client{Key: key, ServerURL: serverURL, HTTP: hc}, nil
+	// the key is in the body, which a 307/308 would re-send to another host
+	return &Client{Key: key, ServerURL: serverURL, HTTP: httpx.WithoutCrossHostRedirects(hc)}, nil
 }
 
 // Send posts one message. Errors carry an *httpx.StatusError for HTTP failures; the exerr type is one of goext/scn's

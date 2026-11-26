@@ -219,6 +219,8 @@ func explainStatus(t models.ConnectionType, se *httpx.StatusError) string {
 			return "Ordner nicht gefunden: URL prüfen (Nextcloud: …/remote.php/dav/files/<benutzer>/)."
 		case 405, 501:
 			return "Unter dieser URL antwortet kein WebDAV-Server."
+		case 301, 302, 303, 307, 308:
+			return "Der Server leitet weiter (" + code + "): URL prüfen (https statt http? Nextcloud: …/remote.php/dav/files/<benutzer>/)."
 		case 507:
 			return "Speicher auf dem WebDAV-Server voll."
 		}
@@ -235,8 +237,10 @@ func explainStatus(t models.ConnectionType, se *httpx.StatusError) string {
 		switch se.Reason {
 		case "keyInvalid", "API_KEY_INVALID":
 			return "API-Key ungültig."
-		case "quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "RESOURCE_EXHAUSTED":
+		case "quotaExceeded", "dailyLimitExceeded", "RESOURCE_EXHAUSTED":
 			return "Kontingent der YouTube Data API erschöpft (Reset um Mitternacht pazifischer Zeit)."
+		case "rateLimitExceeded", "userRateLimitExceeded":
+			return "Rate-Limit der YouTube Data API erreicht, später erneut versuchen."
 		case "accessNotConfigured", "SERVICE_DISABLED":
 			return "YouTube Data API v3 ist im Google-Cloud-Projekt des Keys nicht aktiviert."
 		case "ipRefererBlocked", "forbidden", "PERMISSION_DENIED":

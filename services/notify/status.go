@@ -43,12 +43,15 @@ func (s *Service) Report(ctx context.Context, subj Subject, failure error) error
 
 // report: errText "" = ok.
 func (s *Service) report(ctx context.Context, subj Subject, errText string) error {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	return s.reportLocked(ctx, subj, errText)
+}
+
+func (s *Service) reportLocked(ctx context.Context, subj Subject, errText string) error {
 	if subj.Kind == "" {
 		subj.Kind = models.StatusKindCustom
 	}
-	s.statusMu.Lock()
-	defer s.statusMu.Unlock()
-
 	ctx = context.WithoutCancel(ctx)
 	now := s.now()
 	cur, err := s.db.GetStatusState(ctx, subj.Key)
@@ -200,27 +203,35 @@ func OverdueKey(scheduleKey string) string {
 }
 
 func (s *Service) resolveOverdue(ctx context.Context, scheduleKey string) error {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
 	cur, err := s.db.GetStatusState(ctx, OverdueKey(scheduleKey))
 	if err != nil || cur == nil || !cur.Failing {
 		return err
 	}
-	return s.report(ctx, Subject{Key: cur.Key, Kind: cur.Kind, Label: cur.Label, PlaylistID: cur.PlaylistID, JobType: cur.JobType}, "")
+	return s.reportLocked(ctx, Subject{Key: cur.Key, Kind: cur.Kind, Label: cur.Label, PlaylistID: cur.PlaylistID, JobType: cur.JobType}, "")
 }
 
 // overdueGrace leaves the scheduler time to queue and start the due run.
 const overdueGrace = 15 * time.Minute
 
 // Overdue reports the deadline after which sc counts as overdue: n scheduled runs after the last success (or after
-// the schedule was created) plus a grace period.
+// the schedule was created) plus a grace period. A later change of cron or enabled flag restarts the count, so a
+// re-enabled schedule gets its full n runs.
 func Overdue(sc models.Schedule, n int, now time.Time) (bool, time.Time, error) {
 	sch, err := jobs.ParseCron(sc.Cron)
 	if err != nil {
 		return false, time.Time{}, err
 	}
 	t := sc.CreatedAt
-	if sc.LastSuccessAt != nil {
+	if sc.LastSuccessAt != nil && sc.LastSuccessAt.After(t) {
 		t = *sc.LastSuccessAt
 	}
+	if sc.UpdatedAt.After(t) {
+		t = sc.UpdatedAt
+	}
+	// the scheduler evaluates cron in local time
+	t = t.Local()
 	for range max(n, 1) {
 		t = sch.Next(t)
 		if t.IsZero() {
@@ -250,48 +261,13 @@ func (s *Service) CheckOverdue(ctx context.Context) error {
 	}
 	known := map[string]bool{}
 	for _, sc := range scheds {
-		key := OverdueKey(sc.Key)
-		known[key] = true
-		cur, err := s.db.GetStatusState(ctx, key)
-		if err != nil {
-			return err
-		}
-		if !sc.Enabled {
-			if cur != nil {
-				if err := s.db.DeleteStatusState(ctx, key); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		overdue, _, err := Overdue(sc.Schedule, n, now)
-		if err != nil {
-			continue
-		}
-		if overdue {
-			active, err := s.db.HasActiveJob(ctx, sc.JobType, sc.Params)
-			if err != nil {
-				return err
-			}
-			if active || (cur != nil && cur.Failing) {
-				continue
-			}
-		} else if cur == nil || !cur.Failing {
-			continue
-		}
-		label, err := s.scheduleLabel(ctx, sc)
-		if err != nil {
-			return err
-		}
-		subj := Subject{Key: key, Kind: models.StatusKindOverdue, Label: label, PlaylistID: sc.PlaylistID, JobType: sc.JobType}
-		text := ""
-		if overdue {
-			text = overdueText(sc.Schedule, n)
-		}
-		if err := s.report(ctx, subj, text); err != nil {
+		known[OverdueKey(sc.Key)] = true
+		if err := s.checkSchedule(ctx, sc, n, now); err != nil {
 			return err
 		}
 	}
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
 	states, err := s.db.ListStatusStates(ctx, false)
 	if err != nil {
 		return err
@@ -304,6 +280,54 @@ func (s *Service) CheckOverdue(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// checkSchedule re-reads the schedule under the status lock: a job finishing meanwhile has either set the last
+// success already, or is still active and resolves the state after this check.
+func (s *Service) checkSchedule(ctx context.Context, info jobs.ScheduleInfo, n int, now time.Time) error {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	key := OverdueKey(info.Key)
+	fresh, err := s.db.GetSchedule(ctx, info.Key)
+	if err != nil || fresh == nil {
+		return err
+	}
+	sc := jobs.ScheduleInfo{Schedule: *fresh, TypeLabel: info.TypeLabel}
+	cur, err := s.db.GetStatusState(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !sc.Enabled {
+		if cur != nil {
+			return s.db.DeleteStatusState(ctx, key)
+		}
+		return nil
+	}
+	overdue, _, err := Overdue(sc.Schedule, n, now)
+	if err != nil {
+		return nil
+	}
+	if overdue {
+		active, err := s.db.HasActiveJob(ctx, sc.JobType, sc.Params)
+		if err != nil {
+			return err
+		}
+		if active || (cur != nil && cur.Failing) {
+			return nil
+		}
+	} else if cur == nil || !cur.Failing {
+		return nil
+	}
+	label, err := s.scheduleLabel(ctx, sc)
+	if err != nil {
+		return err
+	}
+	subj := Subject{Key: key, Kind: models.StatusKindOverdue, Label: label, PlaylistID: sc.PlaylistID, JobType: sc.JobType}
+	text := ""
+	if overdue {
+		text = overdueText(sc.Schedule, n)
+	}
+	return s.reportLocked(ctx, subj, text)
 }
 
 func (s *Service) scheduleLabel(ctx context.Context, sc jobs.ScheduleInfo) (string, error) {

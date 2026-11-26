@@ -118,6 +118,7 @@ func New(cfg Config, o Options) (*Client, error) {
 	if hc == nil {
 		hc = defaultHTTPClient()
 	}
+	hc = noRedirects(hc)
 	retry := o.Retry
 	if retry.Attempts == 0 && retry.Initial == 0 && retry.Max == 0 {
 		retry = httpx.Backoff{Attempts: 4, Initial: 2 * time.Second, Max: 30 * time.Second}
@@ -137,6 +138,14 @@ func New(cfg Config, o Options) (*Client, error) {
 		logf:     logf,
 		retry:    retry,
 	}, nil
+}
+
+// noRedirects returns a copy of hc that hands 3xx responses back: Go would follow a redirect of PUT, MKCOL, DELETE or
+// MOVE as a GET and report its 200 as success.
+func noRedirects(hc *http.Client) *http.Client {
+	c := *hc
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &c
 }
 
 func defaultHTTPClient() *http.Client {
@@ -586,7 +595,9 @@ func (c *Client) mkdirAll(ctx context.Context, rel string) error {
 }
 
 // Put uploads body to p (size < 0 = unknown, sent chunked) and creates missing parent folders.
-// It retries only if body is an io.Seeker; it is then rewound to its position at the call.
+// It retries only if body is an io.ReaderAt and io.Seeker (a file) with known size: each attempt reads its own section
+// from the position at the call, since the transport may still read the previous attempt's body after a response.
+// In dry-run a body that is no io.Seeker (a pipe) is drained, so its writer does not block.
 func (c *Client) Put(ctx context.Context, p string, body io.Reader, size int64) error {
 	rel, err := cleanPath(p)
 	if err != nil {
@@ -601,26 +612,27 @@ func (c *Client) Put(ctx context.Context, p string, body io.Reader, size int64) 
 			sz = langext.FormatBytes(size)
 		}
 		c.logf("Dry-Run: würde hochladen: %s (%s)", rel, sz)
+		if _, ok := body.(io.Seeker); !ok {
+			_, _ = io.Copy(io.Discard, body)
+		}
 		return nil
 	}
 
-	seeker, seekable := body.(io.Seeker)
+	seeker, isSeeker := body.(io.Seeker)
+	readerAt, isReaderAt := body.(io.ReaderAt)
+	seekable := isSeeker && isReaderAt && size >= 0
 	var start int64
 	if seekable {
 		if start, err = seeker.Seek(0, io.SeekCurrent); err != nil {
 			seekable = false
 		}
 	}
-	attempt := 0
 	r := request{
 		method: http.MethodPut,
 		rel:    rel,
 		body: func() (io.Reader, int64, error) {
-			attempt++
-			if attempt > 1 {
-				if _, err := seeker.Seek(start, io.SeekStart); err != nil {
-					return nil, 0, exerr.Wrap(err, "failed to rewind upload body").WithType(yotto.ErrFilesystem).Str("path", rel).Build()
-				}
+			if seekable {
+				return io.NewSectionReader(readerAt, start, size), size, nil
 			}
 			return body, size, nil
 		},
@@ -692,7 +704,10 @@ func (c *Client) Delete(ctx context.Context, p string) error {
 		return nil
 	}
 	c.forget(rel)
-	_, err = c.doRetry(ctx, request{method: http.MethodDelete, rel: rel, ok: []int{http.StatusNotFound}})
+	status, err := c.doRetry(ctx, request{method: http.MethodDelete, rel: rel, ok: []int{http.StatusNotFound}})
+	if err == nil && status == http.StatusMultiStatus {
+		return exerr.New(yotto.ErrExternal, "WebDAV DELETE failed for part of the folder (207 Multi-Status)").Str("path", rel).Build()
+	}
 	return err
 }
 
@@ -722,10 +737,13 @@ func (c *Client) Move(ctx context.Context, from, to string, overwrite bool) erro
 	}
 	c.forget(relFrom)
 	c.forget(relTo)
-	_, err = c.doRetry(ctx, request{
+	status, err := c.doRetry(ctx, request{
 		method: "MOVE",
 		rel:    relFrom,
 		header: map[string]string{"Destination": c.urlFor(relTo, false), "Overwrite": ow},
 	})
+	if err == nil && status == http.StatusMultiStatus {
+		return exerr.New(yotto.ErrExternal, "WebDAV MOVE failed for part of the folder (207 Multi-Status)").Str("from", relFrom).Str("to", relTo).Build()
+	}
 	return err
 }

@@ -10,6 +10,8 @@ import (
 	"yotto"
 )
 
+const maxDuration = time.Duration(1 << 62)
+
 // ParseDuration parses an ISO 8601 duration as YouTube sends it (PT1H2M3S, P1DT2H, P0D, P1W).
 // Years and months are rejected: their length is not fixed. Only seconds may have a fraction.
 func ParseDuration(s string) (time.Duration, error) {
@@ -72,16 +74,24 @@ func ParseDuration(s string) (time.Duration, error) {
 				return fail()
 			}
 			f, err := strconv.ParseFloat(num, 64)
-			if err != nil {
+			if err != nil || f*float64(time.Second) >= float64(maxDuration) {
 				return fail()
 			}
-			total += time.Duration(f * float64(time.Second))
+			add := time.Duration(f * float64(time.Second))
+			if add > maxDuration-total {
+				return fail()
+			}
+			total += add
 		} else {
 			n, err := strconv.ParseInt(num, 10, 64)
-			if err != nil || n > int64(1<<62)/int64(d) {
+			if err != nil || n > int64(maxDuration)/int64(d) {
 				return fail()
 			}
-			total += time.Duration(n) * d
+			add := time.Duration(n) * d
+			if add > maxDuration-total {
+				return fail()
+			}
+			total += add
 		}
 		units++
 	}

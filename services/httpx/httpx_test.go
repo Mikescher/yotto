@@ -62,3 +62,29 @@ func TestBackoff(t *testing.T) {
 		t.Fatalf("non-retryable: err=%v n=%d", err, n)
 	}
 }
+
+func TestBackoffHonoursRetryAfterBeyondMax(t *testing.T) {
+	var waits []time.Duration
+	b := Backoff{Attempts: 2, Initial: time.Millisecond, Max: 2 * time.Millisecond,
+		OnRetry: func(_ int, w time.Duration, _ error) { waits = append(waits, w) }}
+	n := 0
+	err := b.Do(context.Background(), func(context.Context) error {
+		n++
+		if n == 1 {
+			return &StatusError{Status: 429, RetryAfter: 20 * time.Millisecond}
+		}
+		return nil
+	})
+	if err != nil || len(waits) != 1 || waits[0] != 20*time.Millisecond {
+		t.Fatalf("err %v waits %v", err, waits)
+	}
+
+	n = 0
+	err = b.Do(context.Background(), func(context.Context) error {
+		n++
+		return &StatusError{Status: 429, RetryAfter: MaxRetryAfter + time.Second}
+	})
+	if err == nil || n != 1 {
+		t.Fatalf("retry-after beyond MaxRetryAfter: n=%d err=%v", n, err)
+	}
+}
