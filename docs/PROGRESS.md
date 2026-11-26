@@ -137,3 +137,7 @@ Paketplan:
 - Akzeptanz: Export → Sidecar in der Bibliothek ✓ (Browser mit Kopie von Kids im Scratchpad); Dedup-Kriterien per Tests ✓; echter LLM/Nextcloud-WebDAV nicht prüfbar. M7 fertig.
 - Kontrolle Orchestrator: keine neuen Dateien in /home/mike/Nextcloud seit Laufbeginn.
 
+### M7 Review · 87b79b0
+- Behoben: **Re-Uploads seit dem letzten API-Sync wurden nicht geprüft** (jetzt flat-playlist je Job, yt_items nur Ergänzung/Fallback), LLM-Antwort-Validierung (fehlerhaft → fail-open), Prompt-Injection-Härtung, LLM-Wiederverwendung an Kandidaten gebunden, Override entfernt ID immer, Thumb-Export: alle Sidecar-Formate zählen, Pfade im Ziel, Part-Reste lokal.
+- Nicht geändert: CJK-Trigramme pro Zeichen, BOM bei entfernter erster Archive-Zeile, Label "1 Duplikate". M7 fertig.
+
