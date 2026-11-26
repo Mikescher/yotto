@@ -125,9 +125,9 @@ templ accountDetail(f AccountForm, pls []models.Playlist, flash string) {
 					<label for="af-name">Name</label>
 					<input id="af-name" name="name" type="text" value={ f.Name } required maxlength="64" autocomplete="off" placeholder="z. B. Kinder"/>
 					<label for="af-pw">Passwort</label>
-					<input id="af-pw" name="password" type="text" class="mono" value={ f.Password } required minlength="6" autocomplete="off" spellcheck="false"/>
+					<input id="af-pw" name="password" type="text" class="mono" value={ f.Password } required autocomplete="off" spellcheck="false"/>
 					<div class="hint">
-						Im Klartext gespeichert und hier sichtbar; mindestens 6 Zeichen, eindeutig.
+						Im Klartext gespeichert und hier sichtbar; eindeutig.
 						if !f.IsNew() {
 							Ein neues Passwort meldet alle anderen Geräte dieses Zugangs ab und macht seine VLC-/Download-Links ungültig.
 						}

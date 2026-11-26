@@ -298,7 +298,7 @@ Ziele außerhalb der Bibliothek merkt sich `thumbexport_items`. Dry-Run protokol
 - Login nur mit Passwort, ohne Benutzernamen. Passwörter müssen eindeutig sein, das Passwort bestimmt den Account.
 - Rollen: `admin` (alles), `viewer` (nur Bibliothek, optional auf Playlists beschränkt).
   Optional "Bibliothek ohne Login" (anonymer Viewer "Gast" mit konfigurierbaren Playlists, standardmäßig aus).
-- Verwaltung → Zugang: Accounts anlegen/ändern/löschen, Passwort im Klartext (mindestens 6 Zeichen, eindeutig; "Neu generieren"),
+- Verwaltung → Zugang: Accounts anlegen/ändern/löschen, Passwort im Klartext (beliebige Länge, eindeutig; "Neu generieren"),
   Rolle, Playlists (alle/Auswahl), letzter Login. Der letzte Admin und der eigene Zugang lassen sich nicht herabstufen/löschen.
   Neues Passwort oder neue Rolle beenden die Sessions des Accounts (außer der eigenen aktuellen); Playlist-Änderungen wirken ab dem
   nächsten Request, weil Account und Playlists bei jedem Request frisch geladen werden.

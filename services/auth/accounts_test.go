@@ -51,7 +51,7 @@ func TestAccountManagement(t *testing.T) {
 		"duplicate password": {Name: "Other", Password: "kinder-pw", Role: models.AccountRoleViewer},
 		"admin's password":   {Name: "Other", Password: admin.Password, Role: models.AccountRoleViewer},
 		"duplicate name":     {Name: "Kinder", Password: "another-pw", Role: models.AccountRoleViewer},
-		"short password":     {Name: "Other", Password: "abc", Role: models.AccountRoleViewer},
+		"empty password":     {Name: "Other", Password: "  ", Role: models.AccountRoleViewer},
 		"no name":            {Name: " ", Password: "another-pw", Role: models.AccountRoleViewer},
 		"bad role":           {Name: "Other", Password: "another-pw", Role: "root"},
 	} {

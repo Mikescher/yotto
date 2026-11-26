@@ -15,9 +15,6 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/sq"
 )
 
-// MinPasswordLength applies to passwords typed in the admin UI; generated ones have passwordLength.
-const MinPasswordLength = 6
-
 // AnonymousName is shown in the top bar for the viewer of "Bibliothek ohne Login".
 const AnonymousName = "Gast"
 
@@ -154,10 +151,8 @@ func (s *Service) normalize(ctx context.Context, in AccountInput) (AccountInput,
 		return in, nil, validation("Name fehlt.")
 	case len([]rune(in.Name)) > 64:
 		return in, nil, validation("Name ist zu lang (höchstens 64 Zeichen).")
-	case len([]rune(in.Password)) < MinPasswordLength:
-		return in, nil, validation("Passwort ist zu kurz (mindestens 6 Zeichen).")
-	case len(in.Password) > 256:
-		return in, nil, validation("Passwort ist zu lang.")
+	case in.Password == "":
+		return in, nil, validation("Passwort fehlt.")
 	case !in.Role.Valid():
 		return in, nil, validation("Unbekannte Rolle.")
 	}
