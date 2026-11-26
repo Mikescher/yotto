@@ -30,6 +30,9 @@ type Video struct {
 	Broken bool `json:"broken"`
 	// Size of the media file in bytes (default 2048).
 	Size int `json:"size"`
+	// Duration in seconds and Channel as a playlist listing reports them.
+	Duration float64 `json:"duration"`
+	Channel  string  `json:"channel"`
 }
 
 type Scenario struct {
@@ -61,6 +64,8 @@ type opts struct {
 	url        string
 	cookies    string
 	restricted bool
+	flat       bool
+	dumpJSON   bool
 }
 
 // Main runs the fake with args (without program name) and returns the exit code.
@@ -142,6 +147,10 @@ func parse(args []string) (opts, error) {
 			o.cookies, err = next(&i)
 		case "--restrict-filenames":
 			o.restricted = true
+		case "--flat-playlist":
+			o.flat = true
+		case "-J", "--dump-single-json":
+			o.dumpJSON = true
 		case "-f", "--format", "--limit-rate", "-r", "--proxy", "--sleep-requests", "--sleep-interval", "--max-sleep-interval",
 			"--sub-langs", "--convert-thumbnails", "--audio-quality":
 			_, err = next(&i)
@@ -169,6 +178,8 @@ type fake struct {
 	out  io.Writer
 	errw io.Writer
 	errs int
+	// json receives the -J document; out then goes to stderr like yt-dlp's messages do
+	json io.Writer
 }
 
 func (f *fake) say(format string, args ...any) {
@@ -188,6 +199,9 @@ func (f *fake) sleep() {
 
 func (f *fake) run() int {
 	list := playlistID(f.o.url)
+	if f.o.dumpJSON {
+		f.json, f.out = f.out, f.errw
+	}
 	f.say("[youtube:tab] Extracting URL: %s", f.o.url)
 	f.say("[youtube:tab] %s: Downloading webpage", list)
 	switch f.sc.Fail {
@@ -207,6 +221,10 @@ func (f *fake) run() int {
 	case "playlist":
 		f.fail("[youtube:tab] %s: The playlist does not exist.", list)
 		return 1
+	}
+
+	if f.o.flat && f.o.dumpJSON {
+		return f.listing(list)
 	}
 
 	archived := map[string]bool{}
@@ -246,6 +264,37 @@ func (f *fake) run() int {
 	if f.errs > 0 {
 		return 1
 	}
+	return 0
+}
+
+// listing prints the playlist like --flat-playlist -J: one JSON object on stdout, unavailable videos included.
+func (f *fake) listing(list string) int {
+	type entry struct {
+		Type     string   `json:"_type"`
+		IEKey    string   `json:"ie_key"`
+		ID       string   `json:"id"`
+		URL      string   `json:"url"`
+		Title    string   `json:"title"`
+		Duration *float64 `json:"duration"`
+		Channel  *string  `json:"channel"`
+	}
+	entries := make([]entry, 0, len(f.sc.Videos))
+	for _, v := range f.sc.Videos {
+		e := entry{Type: "url", IEKey: "Youtube", ID: v.ID, URL: "https://www.youtube.com/watch?v=" + v.ID, Title: v.Title}
+		if v.Unavailable {
+			e.Title = "[Private video]"
+		} else {
+			if v.Duration > 0 {
+				e.Duration = &v.Duration
+			}
+			if v.Channel != "" {
+				e.Channel = &v.Channel
+			}
+		}
+		entries = append(entries, e)
+	}
+	raw, _ := json.Marshal(map[string]any{"_type": "playlist", "id": list, "title": "Fake " + list, "entries": entries})
+	_, _ = f.json.Write(append(raw, '\n'))
 	return 0
 }
 

@@ -40,6 +40,9 @@ func Validate(ctx context.Context, d *db.Database, in *Input, ytID string, sc Sc
 	if len(in.Tasks) > maxTasks {
 		return validationErr("Download: höchstens 20 Tasks.")
 	}
+	if err := validateDedup(ctx, d, &in.Config); err != nil {
+		return err
+	}
 	if in.Config.Enabled {
 		if ytID == "" {
 			return validationErr("Download braucht eine YouTube-Playlist (Feld oben).")
@@ -224,4 +227,31 @@ func resolvePath(p string) string {
 		rest = filepath.Join(filepath.Base(cur), rest)
 		cur = parent
 	}
+}
+
+// validateDedup checks the auto-dedup settings; an enabled dedup needs an LLM connection.
+func validateDedup(ctx context.Context, d *db.Database, c *models.PlaylistDownload) error {
+	if c.DedupScope == "" {
+		c.DedupScope = models.DedupScopeTarget
+	}
+	if !c.DedupScope.Valid() {
+		return validationErr("Auto-Dedup: unbekannte Vergleichsmenge.")
+	}
+	if c.DedupThreshold < 0.5 || c.DedupThreshold > 1 {
+		return validationErr("Auto-Dedup: Schwelle zwischen 50 und 100 %.")
+	}
+	if c.DedupConnectionID == nil {
+		if c.DedupEnabled {
+			return validationErr("Auto-Dedup braucht eine LLM-Verbindung.")
+		}
+		return nil
+	}
+	conn, err := d.GetConnection(ctx, *c.DedupConnectionID)
+	if err != nil {
+		return err
+	}
+	if conn == nil || conn.Type != models.ConnectionTypeLLM {
+		return validationErr("Auto-Dedup: die gewählte Verbindung ist keine LLM-Verbindung.")
+	}
+	return nil
 }

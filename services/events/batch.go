@@ -30,6 +30,7 @@ var summaryTexts = map[models.EventType]string{
 	models.EventYTRemoved:         "%d videos removed on YouTube",
 	models.EventYTTitleChanged:    "%d YouTube titles changed",
 	models.EventVideoDownloaded:   "%d videos downloaded",
+	models.EventDuplicateSkipped:  "%d duplicates skipped",
 }
 
 func SummaryText(t models.EventType, n int) string {

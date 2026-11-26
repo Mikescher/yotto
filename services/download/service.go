@@ -272,6 +272,16 @@ func (s *Service) usages(ctx context.Context) ([]connections.Usage, error) {
 			res = append(res, connections.Usage{ConnectionID: *t.ArchiveConnectionID, Label: label + " (Archive)", Href: href})
 		}
 	}
+	mods, err := s.db.ListPlaylistDownloads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range mods {
+		if m.DedupConnectionID != nil {
+			res = append(res, connections.Usage{ConnectionID: *m.DedupConnectionID, Label: "Auto-Dedup " + names[m.PlaylistID],
+				Href: "/admin/playlists/" + string(m.PlaylistID) + "#download"})
+		}
+	}
 	return res, nil
 }
 

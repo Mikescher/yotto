@@ -2,15 +2,17 @@ package download
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 )
 
 // Archive is a yt-dlp download archive: one "<extractor> <video id>" line per video that is never downloaded again.
-// The original content is kept byte for byte; additions are appended.
+// The original content is kept byte for byte apart from removed lines; additions are appended.
 type Archive struct {
 	raw     []byte
 	entries map[string]bool
 	added   []string
+	removed map[string]bool
 }
 
 // YouTubeEntry is the archive line of a YouTube video.
@@ -19,7 +21,7 @@ func YouTubeEntry(videoID string) string {
 }
 
 func ParseArchive(raw []byte) *Archive {
-	a := &Archive{raw: bytes.Clone(raw), entries: map[string]bool{}}
+	a := &Archive{raw: bytes.Clone(raw), entries: map[string]bool{}, removed: map[string]bool{}}
 	for _, l := range archiveLines(raw) {
 		a.entries[l] = true
 	}
@@ -41,14 +43,33 @@ func (a *Archive) Has(entry string) bool {
 	return a.entries[entry]
 }
 
-// Add appends entry unless it is present; false if it was.
+// Add appends entry unless it is present; false if it was. Adding a removed original line undoes the removal.
 func (a *Archive) Add(entry string) bool {
 	entry = strings.TrimSpace(entry)
 	if entry == "" || a.entries[entry] {
 		return false
 	}
 	a.entries[entry] = true
+	if a.removed[entry] {
+		delete(a.removed, entry)
+		return true
+	}
 	a.added = append(a.added, entry)
+	return true
+}
+
+// Remove drops entry (every line of it); false if it is not present.
+func (a *Archive) Remove(entry string) bool {
+	entry = strings.TrimSpace(entry)
+	if !a.entries[entry] {
+		return false
+	}
+	delete(a.entries, entry)
+	if i := slices.Index(a.added, entry); i >= 0 {
+		a.added = slices.Delete(a.added, i, i+1)
+		return true
+	}
+	a.removed[entry] = true
 	return true
 }
 
@@ -57,19 +78,45 @@ func (a *Archive) Added() []string {
 	return append([]string(nil), a.added...)
 }
 
+// Removed are the original entries removed since parsing.
+func (a *Archive) Removed() []string {
+	res := make([]string, 0, len(a.removed))
+	for e := range a.removed {
+		res = append(res, e)
+	}
+	slices.Sort(res)
+	return res
+}
+
+// Changed reports whether Bytes differs from the parsed content.
+func (a *Archive) Changed() bool {
+	return len(a.added) > 0 || len(a.removed) > 0
+}
+
 func (a *Archive) Len() int {
 	return len(a.entries)
 }
 
-// Bytes is the original content followed by the added entries, in the line ending of the original.
+// Bytes is the original content without removed lines, followed by the added entries, in the line ending of the
+// original.
 func (a *Archive) Bytes() []byte {
 	nl := "\n"
 	if bytes.Contains(a.raw, []byte("\r\n")) {
 		nl = "\r\n"
 	}
+	raw := a.raw
+	if len(a.removed) > 0 {
+		var kept bytes.Buffer
+		for l := range bytes.SplitAfterSeq(a.raw, []byte("\n")) {
+			if !a.removed[strings.TrimSpace(strings.TrimPrefix(string(l), "\uFEFF"))] {
+				kept.Write(l)
+			}
+		}
+		raw = kept.Bytes()
+	}
 	var b bytes.Buffer
-	b.Write(a.raw)
-	if len(a.added) > 0 && len(a.raw) > 0 && a.raw[len(a.raw)-1] != '\n' {
+	b.Write(raw)
+	if len(a.added) > 0 && len(raw) > 0 && raw[len(raw)-1] != '\n' {
 		b.WriteString(nl)
 	}
 	for _, e := range a.added {
@@ -81,9 +128,12 @@ func (a *Archive) Bytes() []byte {
 
 // Clone copies the archive with its additions.
 func (a *Archive) Clone() *Archive {
-	c := &Archive{raw: bytes.Clone(a.raw), entries: make(map[string]bool, len(a.entries)), added: append([]string(nil), a.added...)}
+	c := &Archive{raw: bytes.Clone(a.raw), entries: make(map[string]bool, len(a.entries)), added: append([]string(nil), a.added...), removed: map[string]bool{}}
 	for k := range a.entries {
 		c.entries[k] = true
+	}
+	for k := range a.removed {
+		c.removed[k] = true
 	}
 	return c
 }

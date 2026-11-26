@@ -13,6 +13,7 @@ import (
 	"yotto/services/apisync"
 	"yotto/services/auth"
 	"yotto/services/connections"
+	"yotto/services/dedup"
 	"yotto/services/download"
 	"yotto/services/events"
 	"yotto/services/jobs"
@@ -47,6 +48,7 @@ type Application struct {
 	APISync   *apisync.Service
 	Ytdlp     *ytdlp.Service
 	Download  *download.Service
+	Dedup     *dedup.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -100,6 +102,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.APISync = apisync.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Order)
 	app.Ytdlp = ytdlp.New(database, ev, app.Jobs, app.Settings, ytdlp.Config{DataDir: conf.DataDir})
 	app.Download = download.New(database, ev, app.Jobs, app.Conns, app.Ytdlp, app.Notify, app.Library, download.Config{TmpDir: conf.TmpDir(), ReservedDirs: []string{conf.DataDir, conf.CacheDir}})
+	app.Dedup = dedup.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Download)
 	app.Playlists.Schedules = app.Jobs
 	app.Playlists.ReservedDirs = []string{conf.DataDir, conf.CacheDir}
 	app.Overview = overview.New(database, app.Jobs, conf)

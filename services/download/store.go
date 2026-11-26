@@ -90,8 +90,9 @@ func (s *Service) readArchive(ctx context.Context, r *jobs.Run, t models.Downloa
 	return raw, false, nil
 }
 
-// updateArchive appends the added entries of final to the archive as it is now: lines written meanwhile by someone
-// else (another run, a legacy script) are kept. fetched is the archive as read at the start of the run.
+// updateArchive applies the additions and removals of final to the archive as it is now: lines written meanwhile by
+// someone else (another run, a legacy script) are kept. fetched is the archive as read at the start of the run.
+// It returns the number of added entries.
 func (s *Service) updateArchive(ctx context.Context, r *jobs.Run, t models.DownloadTask, fetched *Archive, final *Archive) (int, error) {
 	raw, missing, err := s.readArchive(ctx, r, t)
 	if err != nil {
@@ -99,14 +100,20 @@ func (s *Service) updateArchive(ctx context.Context, r *jobs.Run, t models.Downl
 	}
 	next := final
 	if !missing && !bytes.Equal(raw, fetched.raw) {
-		r.Warnf("Archive wurde während des Laufs geändert; die neuen Einträge werden an den aktuellen Stand angehängt")
+		r.Warnf("Archive wurde während des Laufs geändert; die Änderungen werden auf den aktuellen Stand angewandt")
 		next = ParseArchive(raw)
+		for _, e := range final.Removed() {
+			next.Remove(e)
+		}
 		for _, e := range final.Added() {
 			next.Add(e)
 		}
 	}
-	if len(next.Added()) == 0 {
+	if !next.Changed() {
 		return 0, nil
+	}
+	if n := len(next.Removed()); n > 0 {
+		r.Logf("Archive: %d Einträge entfernt", n)
 	}
 	return len(next.Added()), s.writeArchive(ctx, r, t, next.Bytes())
 }

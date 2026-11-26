@@ -221,6 +221,38 @@ func BuildArgs(in BuildInput) ([]string, error) {
 	return args, nil
 }
 
+// FlatInput is a listing of a playlist without downloading (--flat-playlist -J).
+type FlatInput struct {
+	Settings    Settings
+	CookiesFile string
+	PlaylistID  string
+}
+
+// BuildFlatArgs returns the arguments of a playlist listing: --ignore-config, global arguments, --flat-playlist,
+// --dump-single-json, proxy, sleep, cookies, URL. Rate limit and preset do not apply to a listing.
+func BuildFlatArgs(in FlatInput) ([]string, error) {
+	global, err := ValidateUserArgs(in.Settings.GlobalArgs)
+	if err != nil {
+		return nil, exerr.Wrap(err, "Globale Argumente: "+exerr.FromError(err).Message).WithType(yotto.ErrValidation).Build()
+	}
+	if in.PlaylistID == "" {
+		return nil, exerr.New(yotto.ErrInternal, "incomplete yt-dlp flat input").Build()
+	}
+	args := []string{"--ignore-config"}
+	args = append(args, global...)
+	args = append(args, "--flat-playlist", "--dump-single-json")
+	opt := func(name string, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			args = append(args, name, v)
+		}
+	}
+	opt("--proxy", in.Settings.Proxy)
+	opt("--sleep-requests", in.Settings.SleepRequests)
+	opt("--cookies", in.CookiesFile)
+	args = append(args, PlaylistURL(in.PlaylistID))
+	return args, nil
+}
+
 // QuoteArgs renders arguments for display, shell-quoted where needed (the same syntax SplitArgs reads).
 func QuoteArgs(args []string) string {
 	parts := make([]string, len(args))

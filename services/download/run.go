@@ -34,6 +34,14 @@ type TaskRun struct {
 	// Dir is the task's working directory below the job directory; yt-dlp writes into Dir/out. It is removed when the
 	// job ends.
 	Dir string
+
+	afterWrite []func(ctx context.Context)
+}
+
+// AfterArchiveWrite registers fn to run once the archive holds the hook's changes: after a successful write-back, or
+// when nothing had to be written. It does not run in a dry run, a cancelled run or when yt-dlp could not start.
+func (tr *TaskRun) AfterArchiveWrite(fn func(ctx context.Context)) {
+	tr.afterWrite = append(tr.afterWrite, fn)
 }
 
 // BeforeDownloadFunc runs per task after the archive was fetched and before yt-dlp starts. An error fails the task.
@@ -328,13 +336,18 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 		final.Add(v.Entry)
 	}
 	var archErr error
-	if len(final.Added()) > 0 {
+	if final.Changed() {
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), archiveWriteTimeout)
 		var n int
 		n, archErr = s.updateArchive(wctx, r, tr.Task, arch, final)
 		cancel()
 		if archErr == nil {
 			r.Logf("Archive zurückgeschrieben: %d neue Einträge", n)
+		}
+	}
+	if archErr == nil {
+		for _, fn := range tr.afterWrite {
+			fn(context.WithoutCancel(ctx))
 		}
 	}
 	s.announce(context.WithoutCancel(ctx), r, tr, cfg, stored)
@@ -538,7 +551,7 @@ func (s *Service) rescan(ctx context.Context, r *jobs.Run, pl models.Playlist, t
 		}
 		hit := l.PlaylistID == pl.ID
 		for _, t := range tasks {
-			if targetHits(t, l.Path) {
+			if TargetHits(t, l.Path) {
 				hit = true
 			}
 		}
@@ -553,7 +566,9 @@ func (s *Service) rescan(ctx context.Context, r *jobs.Run, pl models.Playlist, t
 	}
 }
 
-func targetHits(t models.DownloadTask, libPath string) bool {
+// TargetHits reports whether task t stores its files in the library folder libPath (or a folder containing it): a
+// local target folder, or a library folder ending in the WebDAV target path.
+func TargetHits(t models.DownloadTask, libPath string) bool {
 	lib := filepath.Clean(libPath)
 	if t.TargetIsLocal() {
 		target := filepath.Clean(t.TargetPath)

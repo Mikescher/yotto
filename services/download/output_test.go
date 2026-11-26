@@ -108,6 +108,29 @@ func TestArchive(t *testing.T) {
 	}
 }
 
+func TestArchiveRemove(t *testing.T) {
+	a := ParseArchive([]byte("youtube a\r\nyoutube b\r\nyoutube a\r\nyoutube c"))
+	if a.Remove("youtube x") || !a.Remove("youtube a") || a.Has("youtube a") || !a.Changed() {
+		t.Fatal("remove")
+	}
+	a.Add("youtube d")
+	if got := string(a.Bytes()); got != "youtube b\r\nyoutube c\r\nyoutube d\r\n" {
+		t.Fatalf("bytes %q", got)
+	}
+	// re-adding a removed line restores the original content
+	if !a.Add("youtube a") || !a.Remove("youtube d") || a.Changed() {
+		t.Fatalf("undo: added %q removed %q", a.Added(), a.Removed())
+	}
+	if got := string(a.Bytes()); got != "youtube a\r\nyoutube b\r\nyoutube a\r\nyoutube c" {
+		t.Fatalf("bytes after undo %q", got)
+	}
+	c := a.Clone()
+	c.Remove("youtube b")
+	if !a.Has("youtube b") || c.Has("youtube b") || len(c.Removed()) != 1 {
+		t.Fatal("clone shares removals")
+	}
+}
+
 func TestTargetHits(t *testing.T) {
 	conn := models.ConnectionID("CON1")
 	dav := models.DownloadTask{TargetConnectionID: &conn, TargetPath: "Videos/Youtube/Musik"}
@@ -126,7 +149,7 @@ func TestTargetHits(t *testing.T) {
 		{local, "/data/rawer", false},
 	}
 	for _, c := range cases {
-		if got := targetHits(c.t, c.lib); got != c.want {
+		if got := TargetHits(c.t, c.lib); got != c.want {
 			t.Errorf("%s in %s: %v", c.t.TargetPath, c.lib, got)
 		}
 	}

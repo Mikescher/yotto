@@ -3,15 +3,11 @@ package download
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +23,7 @@ import (
 	"yotto/services/settings"
 	"yotto/services/ytdlp"
 
+	"yotto/services/download/downloadtest"
 	"yotto/services/download/ytdlpfake"
 )
 
@@ -38,207 +35,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// davFake is an in-memory WebDAV folder tree below /dav/.
-type davFake struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	files    map[string][]byte
-	dirs     map[string]bool
-	puts     []string
-	failGets map[string]int
-}
-
-func newDAVFake(t *testing.T) *davFake {
-	f := &davFake{files: map[string][]byte{}, dirs: map[string]bool{"": true}, failGets: map[string]int{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.srv.Close)
-	return f
-}
-
-func parentOf(p string) string {
-	if i := strings.LastIndex(p, "/"); i >= 0 {
-		return p[:i]
-	}
-	return ""
-}
-
-func (f *davFake) add(rel string, content []byte) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.files[rel] = content
-	for p := parentOf(rel); p != ""; p = parentOf(p) {
-		f.dirs[p] = true
-	}
-}
-
-func (f *davFake) relOf(p string) string {
-	return strings.Trim(strings.TrimPrefix(p, "/dav"), "/")
-}
-
-func (f *davFake) serve(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if u, p, ok := r.BasicAuth(); !ok || u != "mike" || p != "pw" {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	rel := f.relOf(r.URL.Path)
-	switch r.Method {
-	case "PROPFIND":
-		_, _ = io.Copy(io.Discard, r.Body)
-		if !f.dirs[rel] && f.files[rel] == nil {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		var sb strings.Builder
-		sb.WriteString(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">`)
-		entry := func(p string, dir bool) {
-			href := "/dav/" + (&url.URL{Path: p}).EscapedPath()
-			rt := "<d:resourcetype/>"
-			if dir {
-				href += "/"
-				rt = "<d:resourcetype><d:collection/></d:resourcetype>"
-			}
-			sb.WriteString("<d:response><d:href>" + href + "</d:href><d:propstat><d:prop>" + rt +
-				"</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
-		}
-		entry(rel, f.dirs[rel])
-		if r.Header.Get("Depth") == "1" {
-			for p := range f.files {
-				if parentOf(p) == rel {
-					entry(p, false)
-				}
-			}
-		}
-		sb.WriteString("</d:multistatus>")
-		w.WriteHeader(http.StatusMultiStatus)
-		_, _ = io.WriteString(w, sb.String())
-	case http.MethodGet:
-		if code := f.failGets[rel]; code != 0 {
-			w.WriteHeader(code)
-			return
-		}
-		b, ok := f.files[rel]
-		if !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_, _ = w.Write(b)
-	case http.MethodPut:
-		if !f.dirs[parentOf(rel)] {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-		b, _ := io.ReadAll(r.Body)
-		f.files[rel] = b
-		f.puts = append(f.puts, rel)
-		w.WriteHeader(http.StatusCreated)
-	case "MKCOL":
-		if f.dirs[rel] {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		if !f.dirs[parentOf(rel)] {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-		f.dirs[rel] = true
-		w.WriteHeader(http.StatusCreated)
-	case "MOVE":
-		du, err := url.Parse(r.Header.Get("Destination"))
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		dst := f.relOf(du.Path)
-		b, ok := f.files[rel]
-		if !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		if _, exists := f.files[dst]; exists && r.Header.Get("Overwrite") == "F" {
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
-		}
-		delete(f.files, rel)
-		f.files[dst] = b
-		w.WriteHeader(http.StatusCreated)
-	case http.MethodDelete:
-		if _, ok := f.files[rel]; !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		delete(f.files, rel)
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func (f *davFake) putCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.puts)
-}
-
-func (f *davFake) file(rel string) ([]byte, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	b, ok := f.files[rel]
-	return b, ok
-}
-
-func (f *davFake) list(dir string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var res []string
-	for p := range f.files {
-		if parentOf(p) == dir {
-			res = append(res, p[len(dir)+1:])
-		}
-	}
-	slices.Sort(res)
-	return res
-}
-
-type scnFake struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	messages []map[string]any
-	seen     map[string]bool
-}
-
-func newSCNFake(t *testing.T) *scnFake {
-	f := &scnFake{seen: map[string]bool{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		id, _ := body["msg_id"].(string)
-		suppress := f.seen[id]
-		if !suppress {
-			f.seen[id] = true
-			f.messages = append(f.messages, body)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "suppress_send": suppress, "scn_msg_id": "M"})
-	}))
-	t.Cleanup(f.srv.Close)
-	return f
-}
-
-func (f *scnFake) titles(prefix string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var res []string
-	for _, m := range f.messages {
-		if s, _ := m["title"].(string); strings.HasPrefix(s, prefix) {
-			res = append(res, s)
-		}
-	}
-	return res
-}
-
 type harness struct {
 	t       *testing.T
 	ctx     context.Context
@@ -246,8 +42,8 @@ type harness struct {
 	jobs    *jobs.Service
 	svc     *Service
 	ytdlp   *ytdlp.Service
-	dav     *davFake
-	scn     *scnFake
+	dav     *downloadtest.DAV
+	scn     *downloadtest.SCN
 	davID   models.ConnectionID
 	pl      models.Playlist
 	cfg     models.PlaylistDownload
@@ -274,7 +70,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, ctx: ctx, db: d, dav: newDAVFake(t), scn: newSCNFake(t), tmp: t.TempDir(), dataDir: t.TempDir()}
+	h := &harness{t: t, ctx: ctx, db: d, dav: downloadtest.NewDAV(t), scn: downloadtest.NewSCN(t), tmp: t.TempDir(), dataDir: t.TempDir()}
 	h.calls = filepath.Join(t.TempDir(), "calls.txt")
 	ev := events.New(d, nil)
 	h.jobs = jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
@@ -287,12 +83,12 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.svc = New(d, ev, h.jobs, conns, h.ytdlp, nt, lib, Config{TmpDir: h.tmp, WebDAVRetry: httpx.Backoff{Attempts: 1, Initial: time.Millisecond}})
 
-	davc, err := conns.Create(ctx, models.ConnectionTypeWebDAV, "Cloud", map[string]string{"url": h.dav.srv.URL + "/dav/", "user": "mike", "password": "pw"}, nil)
+	davc, err := conns.Create(ctx, models.ConnectionTypeWebDAV, "Cloud", map[string]string{"url": h.dav.URL(), "user": "mike", "password": "pw"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.davID = davc.ID
-	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k", "server_url": h.scn.srv.URL + "/"}, nil)
+	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k", "server_url": h.scn.URL()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,12 +253,12 @@ var threeVideos = []ytdlpfake.Video{
 // per video is sent; a second run downloads nothing again.
 func TestDownloadUploadsNewVideosOnce(t *testing.T) {
 	h := newHarness(t)
-	h.dav.add(archivePath, []byte("youtube vid00000001\n"))
+	h.dav.Add(archivePath, []byte("youtube vid00000001\n"))
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
 
 	j := h.run()
 	h.mustState(j, models.JobStateOK)
-	got := h.dav.list(targetDir)
+	got := h.dav.List(targetDir)
 	want := []string{
 		"20240202_-_New_song.description", "20240202_-_New_song.en.vtt", "20240202_-_New_song.info.json", "20240202_-_New_song.mkv", "20240202_-_New_song.webp",
 		"20240404_-_Newer_song.description", "20240404_-_Newer_song.en.vtt", "20240404_-_Newer_song.info.json", "20240404_-_Newer_song.mkv", "20240404_-_Newer_song.webp",
@@ -471,11 +267,11 @@ func TestDownloadUploadsNewVideosOnce(t *testing.T) {
 		t.Fatalf("target\n got  %q\n want %q", got, want)
 	}
 	noPartials(t, got)
-	arch, _ := h.dav.file(archivePath)
+	arch, _ := h.dav.File(archivePath)
 	if string(arch) != "youtube vid00000001\nyoutube vid00000002\nyoutube vid00000004\n" {
 		t.Fatalf("archive %q", arch)
 	}
-	if scn := h.scn.titles("Downloaded "); len(scn) != 2 || scn[0] != "Downloaded 20240202_-_New_song.mkv" {
+	if scn := h.scn.Titles("Downloaded "); len(scn) != 2 || scn[0] != "Downloaded 20240202_-_New_song.mkv" {
 		t.Fatalf("scn %q", scn)
 	}
 	if n := h.eventCount(models.EventVideoDownloaded); n != 2 {
@@ -492,19 +288,19 @@ func TestDownloadUploadsNewVideosOnce(t *testing.T) {
 	}
 	h.tmpEmpty()
 
-	puts := h.dav.putCount()
+	puts := h.dav.PutCount()
 	j = h.run()
 	h.mustState(j, models.JobStateOK)
 	if h.callCount() != 2 {
 		t.Fatalf("%d yt-dlp calls", h.callCount())
 	}
-	if h.dav.putCount() != puts {
-		t.Fatalf("second run uploaded %d files", h.dav.putCount()-puts)
+	if h.dav.PutCount() != puts {
+		t.Fatalf("second run uploaded %d files", h.dav.PutCount()-puts)
 	}
-	if arch2, _ := h.dav.file(archivePath); string(arch2) != string(arch) {
+	if arch2, _ := h.dav.File(archivePath); string(arch2) != string(arch) {
 		t.Fatalf("archive changed: %q", arch2)
 	}
-	if len(h.scn.titles("Downloaded ")) != 2 {
+	if len(h.scn.Titles("Downloaded ")) != 2 {
 		t.Fatal("second run notified again")
 	}
 	h.tmpEmpty()
@@ -535,7 +331,7 @@ func itoa(v int64) string {
 func TestDownloadExpiredCookies(t *testing.T) {
 	h := newHarness(t)
 	writeExpiredCookies(t, h.dataDir)
-	h.dav.add(archivePath, []byte("youtube vid00000001\n"))
+	h.dav.Add(archivePath, []byte("youtube vid00000001\n"))
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos, Fail: "cookies"})
 
 	for range 2 {
@@ -548,10 +344,10 @@ func TestDownloadExpiredCookies(t *testing.T) {
 			t.Fatal("cookie file not passed")
 		}
 	}
-	if f := h.scn.titles("Fehler"); len(f) != 1 {
+	if f := h.scn.Titles("Fehler"); len(f) != 1 {
 		t.Fatalf("failure notifications %q", f)
 	}
-	if len(h.scn.titles("Downloaded")) != 0 || h.dav.putCount() != 0 {
+	if len(h.scn.Titles("Downloaded")) != 0 || h.dav.PutCount() != 0 {
 		t.Fatal("something was uploaded or announced")
 	}
 	if st := h.storedTask(); st.LastError == nil || !strings.Contains(*st.LastError, "Cookies") || st.LastSuccessAt != nil {
@@ -574,7 +370,7 @@ func TestDownloadBotCheckFailsWithoutCookies(t *testing.T) {
 // uploads no leftovers.
 func TestDownloadCancelLeavesNothingBehind(t *testing.T) {
 	h := newHarness(t)
-	h.dav.add(archivePath, []byte("youtube vid00000001\n"))
+	h.dav.Add(archivePath, []byte("youtube vid00000001\n"))
 	hang := filepath.Join(t.TempDir(), "hang")
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos, HangAt: "vid00000004", HangFile: hang})
 
@@ -598,10 +394,10 @@ func TestDownloadCancelLeavesNothingBehind(t *testing.T) {
 	}
 	h.idle()
 	h.mustState(h.job(j.ID), models.JobStateCancelled)
-	if h.dav.putCount() != 0 || len(h.dav.list(targetDir)) != 0 {
-		t.Fatalf("uploads after cancel: %q", h.dav.list(targetDir))
+	if h.dav.PutCount() != 0 || len(h.dav.List(targetDir)) != 0 {
+		t.Fatalf("uploads after cancel: %q", h.dav.List(targetDir))
 	}
-	if arch, _ := h.dav.file(archivePath); string(arch) != "youtube vid00000001\n" {
+	if arch, _ := h.dav.File(archivePath); string(arch) != "youtube vid00000001\n" {
 		t.Fatalf("archive changed: %q", arch)
 	}
 	if st := h.storedTask(); st.LastRunAt != nil {
@@ -620,12 +416,12 @@ func TestDownloadCancelLeavesNothingBehind(t *testing.T) {
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
 	j2 := h.run()
 	h.mustState(j2, models.JobStateOK)
-	got := h.dav.list(targetDir)
+	got := h.dav.List(targetDir)
 	noPartials(t, got)
 	if len(got) != 10 || slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "Stale") }) {
 		t.Fatalf("target after rerun %q", got)
 	}
-	if arch, _ := h.dav.file(archivePath); string(arch) != "youtube vid00000001\nyoutube vid00000002\nyoutube vid00000004\n" {
+	if arch, _ := h.dav.File(archivePath); string(arch) != "youtube vid00000001\nyoutube vid00000002\nyoutube vid00000004\n" {
 		t.Fatalf("archive %q", arch)
 	}
 	h.tmpEmpty()
@@ -656,12 +452,12 @@ func TestDownloadDiscardsPartialFiles(t *testing.T) {
 	if !strings.Contains(*j.Error, "HTTP Error 403") {
 		t.Fatalf("error %s", *j.Error)
 	}
-	got := h.dav.list(targetDir)
+	got := h.dav.List(targetDir)
 	noPartials(t, got)
 	if len(got) != 5 || slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "Broken") }) {
 		t.Fatalf("target %q", got)
 	}
-	if arch, _ := h.dav.file(archivePath); string(arch) != "youtube vid00000001\n" {
+	if arch, _ := h.dav.File(archivePath); string(arch) != "youtube vid00000001\n" {
 		t.Fatalf("archive %q", arch)
 	}
 	if !strings.Contains(h.log(j), "Dateien verworfen") {
@@ -673,8 +469,8 @@ func TestDownloadDiscardsPartialFiles(t *testing.T) {
 // An archive that cannot be read (other than 404) stops the task before yt-dlp runs.
 func TestDownloadArchiveReadErrorStops(t *testing.T) {
 	h := newHarness(t)
-	h.dav.add(archivePath, []byte("youtube vid00000001\n"))
-	h.dav.failGets[archivePath] = http.StatusInternalServerError
+	h.dav.Add(archivePath, []byte("youtube vid00000001\n"))
+	h.dav.FailGet(archivePath, http.StatusInternalServerError)
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
 	j := h.run()
 	h.mustState(j, models.JobStateFailed)
@@ -689,15 +485,15 @@ func TestDownloadArchiveReadErrorStops(t *testing.T) {
 // Lines another writer appends to the archive during the run are kept; the run's entries go after them.
 func TestDownloadArchiveChangedDuringRun(t *testing.T) {
 	h := newHarness(t)
-	h.dav.add(archivePath, []byte("youtube vid00000001\r\n"))
+	h.dav.Add(archivePath, []byte("youtube vid00000001\r\n"))
 	h.svc.SetBeforeDownload(func(ctx context.Context, r *jobs.Run, tr *TaskRun) error {
-		h.dav.add(archivePath, []byte("youtube vid00000001\r\nyoutube other000001\r\nyoutube vid00000004\r\n"))
+		h.dav.Add(archivePath, []byte("youtube vid00000001\r\nyoutube other000001\r\nyoutube vid00000004\r\n"))
 		return nil
 	})
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
 	j := h.run()
 	h.mustState(j, models.JobStateOK)
-	arch, _ := h.dav.file(archivePath)
+	arch, _ := h.dav.File(archivePath)
 	if string(arch) != "youtube vid00000001\r\nyoutube other000001\r\nyoutube vid00000004\r\nyoutube vid00000002\r\n" {
 		t.Fatalf("archive %q", arch)
 	}
@@ -760,14 +556,14 @@ func TestDownloadDryRun(t *testing.T) {
 	h := newHarness(t)
 	h.cfg.DryRun = true
 	h.save(h.task)
-	h.dav.add(archivePath, []byte("youtube vid00000001\n"))
+	h.dav.Add(archivePath, []byte("youtube vid00000001\n"))
 	h.scenario(ytdlpfake.Scenario{Videos: threeVideos})
 	j := h.run()
 	h.mustState(j, models.JobStateOK)
 	if !strings.Contains(h.log(j), "--simulate") {
 		t.Fatal("not simulated")
 	}
-	if h.dav.putCount() != 0 || len(h.scn.titles("")) != 0 {
+	if h.dav.PutCount() != 0 || len(h.scn.Titles("")) != 0 {
 		t.Fatal("dry run uploaded or notified")
 	}
 	if j.Result == nil || *j.Result != "Video: 2 neu (Dry-Run), 1 nicht verfügbar" {
@@ -803,10 +599,10 @@ func TestDownloadSingleTaskOrderAndHook(t *testing.T) {
 	if !slices.Equal(hooked, []string{"Audio"}) {
 		t.Fatalf("ran %q", hooked)
 	}
-	if got := h.dav.list("Musik/Test"); !slices.Equal(got, []string{"01_-_Old_one.mp3", "02_-_New_song.mp3"}) {
+	if got := h.dav.List("Musik/Test"); !slices.Equal(got, []string{"01_-_Old_one.mp3", "02_-_New_song.mp3"}) {
 		t.Fatalf("audio target %q", got)
 	}
-	if arch, _ := h.dav.file("Musik/Test.archive"); string(arch) != "youtube vid00000004\nyoutube vid00000001\nyoutube vid00000002\n" {
+	if arch, _ := h.dav.File("Musik/Test.archive"); string(arch) != "youtube vid00000004\nyoutube vid00000001\nyoutube vid00000002\n" {
 		t.Fatalf("archive %q", arch)
 	}
 

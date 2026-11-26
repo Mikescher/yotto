@@ -96,10 +96,15 @@ func (d *Database) GetDownloadTask(ctx context.Context, id models.DownloadTaskID
 func (d *Database) SavePlaylistDownload(ctx context.Context, m models.PlaylistDownload, tasks []models.DownloadTask) error {
 	return d.Tx(ctx, func(q sq.Queryable) error {
 		if _, err := q.Exec(ctx, `
-			INSERT INTO playlist_download (playlist_id, enabled, notify, dry_run, updated_at) VALUES (:pid, :en, :nt, :dry, :t)
+			INSERT INTO playlist_download (playlist_id, enabled, notify, dry_run, updated_at,
+				dedup_enabled, dedup_scope, dedup_threshold, dedup_connection_id, dedup_dry_run)
+			VALUES (:pid, :en, :nt, :dry, :t, :den, :dsc, :dth, :dcn, :ddry)
 			ON CONFLICT (playlist_id) DO UPDATE SET
-				enabled = excluded.enabled, notify = excluded.notify, dry_run = excluded.dry_run, updated_at = excluded.updated_at`,
-			sq.PP{"pid": m.PlaylistID, "en": boolInt(m.Enabled), "nt": boolInt(m.Notify), "dry": boolInt(m.DryRun), "t": m.UpdatedAt.UnixMilli()}); err != nil {
+				enabled = excluded.enabled, notify = excluded.notify, dry_run = excluded.dry_run, updated_at = excluded.updated_at,
+				dedup_enabled = excluded.dedup_enabled, dedup_scope = excluded.dedup_scope, dedup_threshold = excluded.dedup_threshold,
+				dedup_connection_id = excluded.dedup_connection_id, dedup_dry_run = excluded.dedup_dry_run`,
+			sq.PP{"pid": m.PlaylistID, "en": boolInt(m.Enabled), "nt": boolInt(m.Notify), "dry": boolInt(m.DryRun), "t": m.UpdatedAt.UnixMilli(),
+				"den": boolInt(m.DedupEnabled), "dsc": string(m.DedupScope), "dth": m.DedupThreshold, "dcn": m.DedupConnectionID, "ddry": boolInt(m.DedupDryRun)}); err != nil {
 			return dbErr(err, "failed to save playlist download")
 		}
 		existing, err := sq.QueryAll[models.DownloadTask](ctx, q, "SELECT * FROM download_tasks WHERE playlist_id = :pid", sq.PP{"pid": m.PlaylistID}, sq.SModeExtended, sq.Safe)

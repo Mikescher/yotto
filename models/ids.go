@@ -30,3 +30,5 @@ type ConnectionID string //@csid:type [CON]
 type PresetID string //@csid:type [YTP]
 
 type DownloadTaskID string //@csid:type [DLT]
+
+type DedupDecisionID string //@csid:type [DDC]

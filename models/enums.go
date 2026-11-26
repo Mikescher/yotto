@@ -51,6 +51,24 @@ const (
 	EventPresetUpdated        EventType = "preset.updated"         // Preset geändert
 	EventPresetDeleted        EventType = "preset.deleted"         // Preset gelöscht
 	EventVideoDownloaded      EventType = "download.video"         // Heruntergeladen
+	EventDuplicateSkipped     EventType = "download.duplicate"     // Duplikat übersprungen
+	EventDuplicateOverridden  EventType = "download.override"      // Duplikat freigegeben
+)
+
+type DedupScope string //@enum:type
+
+const (
+	DedupScopeLibrary DedupScope = "library" // diese Bibliothek
+	DedupScopeTarget  DedupScope = "target"  // + Download-Ziel
+	DedupScopeAll     DedupScope = "all"     // alle Bibliotheken
+)
+
+type DedupOutcome string //@enum:type
+
+const (
+	DedupDuplicate DedupOutcome = "duplicate" // Duplikat
+	DedupKeep      DedupOutcome = "keep"      // kein Duplikat
+	DedupError     DedupOutcome = "error"     // Fehler
 )
 
 type JobState string //@enum:type

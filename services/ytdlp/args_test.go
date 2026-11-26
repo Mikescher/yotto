@@ -207,3 +207,21 @@ func TestBuildArgsMovedFile(t *testing.T) {
 		t.Fatalf("got %q", tail)
 	}
 }
+
+func TestBuildFlatArgs(t *testing.T) {
+	args, err := BuildFlatArgs(FlatInput{
+		Settings:    Settings{GlobalArgs: "--extractor-args youtube:player_client=web", RateLimit: "500K", Proxy: "socks5://u:p@h:1", SleepRequests: "2"},
+		CookiesFile: "/data/ytdlp/cookies.txt",
+		PlaylistID:  "PLx",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "--ignore-config --extractor-args youtube:player_client=web --flat-playlist --dump-single-json --proxy socks5://u:p@h:1 --sleep-requests 2 --cookies /data/ytdlp/cookies.txt https://www.youtube.com/playlist?list=PLx"
+	if got := strings.Join(args, " "); got != want {
+		t.Fatalf("args\n%s\nwant\n%s", got, want)
+	}
+	if _, err := BuildFlatArgs(FlatInput{Settings: Settings{GlobalArgs: "--exec rm"}, PlaylistID: "PLx"}); err == nil {
+		t.Fatal("forbidden global argument accepted")
+	}
+}
