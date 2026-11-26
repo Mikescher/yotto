@@ -100,14 +100,38 @@ func (s *Service) Export(ctx context.Context, pid models.PlaylistID) (string, er
 	return Render(toLines(entries), formatOf(cfg)), nil
 }
 
-// RankVideos fills OrderRank of the videos of one playlist.
+// RankVideos fills OrderRank of the videos of one playlist: by the order lines if there are any (the API sync keeps
+// them in YouTube order), else by the YouTube position of an enabled API sync, else by first appearance.
 func (s *Service) RankVideos(ctx context.Context, pid models.PlaylistID, vids []models.VideoListItem) error {
 	entries, err := s.db.ListOrderEntries(ctx, pid)
 	if err != nil {
 		return err
 	}
+	if !hasEntryLines(entries) {
+		cfg, err := s.db.GetPlaylistAPISync(ctx, pid)
+		if err != nil {
+			return err
+		}
+		if cfg != nil && cfg.Enabled {
+			keys, err := s.db.YTSortKeys(ctx, pid, cfg.ReverseOrder)
+			if err != nil {
+				return err
+			}
+			RankByAPI(keys, vids)
+			return nil
+		}
+	}
 	Rank(entries, vids)
 	return nil
+}
+
+func hasEntryLines(entries []models.OrderEntry) bool {
+	for _, e := range entries {
+		if e.Kind == models.OrderLineEntry {
+			return true
+		}
+	}
+	return false
 }
 
 type ImportResult struct {
@@ -187,8 +211,8 @@ type AppendedVideo struct {
 }
 
 // AppendMissing appends a line for every present video without an entry, like the old viewer after each scan.
-// Playlists without entries and without an enabled order module are left alone. Until the API sync (M5) owns the
-// order this is how new videos get their position.
+// Playlists without entries and without an enabled order module are left alone. With an enabled API sync the new
+// lines of videos YouTube lists are placed at their YouTube position instead of the end.
 func (s *Service) AppendMissing(ctx context.Context, pid models.PlaylistID) ([]AppendedVideo, error) {
 	defer s.lock(pid)()
 
@@ -200,14 +224,7 @@ func (s *Service) AppendMissing(ctx context.Context, pid models.PlaylistID) ([]A
 	if err != nil {
 		return nil, err
 	}
-	hasEntries := false
-	for _, e := range entries {
-		if e.Kind == models.OrderLineEntry {
-			hasEntries = true
-			break
-		}
-	}
-	if !hasEntries && (cfg == nil || !cfg.Enabled) {
+	if !hasEntryLines(entries) && (cfg == nil || !cfg.Enabled) {
 		return nil, nil
 	}
 
@@ -241,6 +258,25 @@ func (s *Service) AppendMissing(ctx context.Context, pid models.PlaylistID) ([]A
 	if len(lines) == 0 {
 		return nil, nil
 	}
+	seq, err := s.apiOrder(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	move := map[string]bool{}
+	for _, l := range lines {
+		if strings.EqualFold(l.Extractor, extractorYoutube) {
+			move[l.ID] = true
+		}
+	}
+	if len(seq) > 0 && len(move) > 0 {
+		all := append(entries, toEntries(pid, next, lines, &now)...)
+		placed, _, _ := placeByAPI(all, seq, move)
+		renumber(placed)
+		if err := s.db.RewriteOrderEntries(ctx, pid, placed, now); err != nil {
+			return nil, err
+		}
+		return added, nil
+	}
 	if _, err := s.db.AppendOrderEntries(ctx, pid, func(first int) []models.OrderEntry {
 		return toEntries(pid, first, lines, &now)
 	}, now); err != nil {
@@ -269,12 +305,7 @@ func (s *Service) AfterScan(ctx context.Context, r *jobs.Run, pid models.Playlis
 	}); err != nil {
 		return err
 	}
-	cfg, err := s.db.GetPlaylistOrder(ctx, pid)
-	if err != nil || cfg == nil || !cfg.Enabled {
-		return err
-	}
-	_, err = s.EnqueuePush(ctx, pid, jobs.Options{Parent: r})
-	return err
+	return s.PushIfEnabled(ctx, pid, jobs.Options{Parent: r})
 }
 
 var rexFilename = regexp.MustCompile(`^[^/\\\x00-\x1f]+$`)

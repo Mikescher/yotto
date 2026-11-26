@@ -199,3 +199,25 @@ func (d *Database) ListAPIQuota(ctx context.Context, day string) ([]APIQuota, er
 	}
 	return r, nil
 }
+
+// YTSortKeys maps every video id the API ever listed for the playlist to its sort key in playlist order: the
+// position, or for playlists that grow at the top the distance from the end. Removed videos keep their last key.
+func (d *Database) YTSortKeys(ctx context.Context, pid models.PlaylistID, reverse bool) (map[string]int, error) {
+	type row struct {
+		VideoID string `db:"video_id"`
+		Key     int    `db:"k"`
+	}
+	col := "position"
+	if reverse {
+		col = "position_rev"
+	}
+	rows, err := sq.QueryAll[row](ctx, d.sq, "SELECT video_id, "+col+" AS k FROM yt_items WHERE playlist_id = :pid", sq.PP{"pid": pid}, sq.SModeFast, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query yt sort keys")
+	}
+	res := make(map[string]int, len(rows))
+	for _, r := range rows {
+		res[r.VideoID] = r.Key
+	}
+	return res, nil
+}

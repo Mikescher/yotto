@@ -86,6 +86,41 @@ func (s *Service) UpdateSchedule(ctx context.Context, key string, expr string, e
 	return nil
 }
 
+// Schedule returns the schedule with key, nil if there is none.
+func (s *Service) Schedule(ctx context.Context, key string) (*models.Schedule, error) {
+	return s.db.GetSchedule(ctx, key)
+}
+
+// SetSchedule creates or changes a schedule a module owns (e.g. one per playlist). Its run state is kept; a changed
+// cron or enabled flag recomputes the next run like UpdateSchedule.
+func (s *Service) SetSchedule(ctx context.Context, sc models.Schedule) error {
+	sch, err := ParseCron(sc.Cron)
+	if err != nil {
+		return err
+	}
+	cur, err := s.db.GetSchedule(ctx, sc.Key)
+	if err != nil {
+		return err
+	}
+	if cur != nil && cur.JobType == sc.JobType && cur.Params == sc.Params && cur.Cron == sc.Cron && cur.Enabled == sc.Enabled &&
+		equalPlaylist(cur.PlaylistID, sc.PlaylistID) {
+		return nil
+	}
+	var next *time.Time
+	if sc.Enabled {
+		next = new(sch.Next(s.now()))
+	}
+	if err := s.db.UpsertSchedule(ctx, sc, next); err != nil {
+		return err
+	}
+	s.wakeScheduler()
+	return nil
+}
+
+func equalPlaylist(a, b *models.PlaylistID) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
 func (s *Service) wakeScheduler() {
 	select {
 	case s.schedWk <- struct{}{}:

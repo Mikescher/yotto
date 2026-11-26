@@ -145,3 +145,21 @@ func (d *Database) SetOrderError(ctx context.Context, pid models.PlaylistID, msg
 	_, err := d.exec(ctx, "UPDATE playlist_order SET last_error = :e WHERE playlist_id = :pid", sq.PP{"e": msg, "pid": pid})
 	return err
 }
+
+// RewriteOrderEntries replaces the lines of a playlist (reordered or with lines inserted); config and file format are
+// kept.
+func (d *Database) RewriteOrderEntries(ctx context.Context, pid models.PlaylistID, entries []models.OrderEntry, at time.Time) error {
+	return d.Tx(ctx, func(q sq.Queryable) error {
+		if _, err := q.Exec(ctx, "DELETE FROM order_entries WHERE playlist_id = :pid", sq.PP{"pid": pid}); err != nil {
+			return dbErr(err, "failed to delete order entries")
+		}
+		if err := insertOrderEntries(ctx, q, entries); err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `INSERT INTO playlist_order (playlist_id, updated_at) VALUES (:pid, :t) ON CONFLICT (playlist_id) DO NOTHING`,
+			sq.PP{"pid": pid, "t": at.UnixMilli()}); err != nil {
+			return dbErr(err, "failed to create playlist order")
+		}
+		return touchOrder(ctx, q, pid, at)
+	})
+}

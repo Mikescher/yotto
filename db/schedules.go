@@ -35,6 +35,18 @@ func (d *Database) GetSchedule(ctx context.Context, key string) (*models.Schedul
 	return r, nil
 }
 
+// UpsertSchedule inserts s or replaces type, params, playlist, cron and enabled flag of the existing one and resets
+// its next run; run history is kept.
+func (d *Database) UpsertSchedule(ctx context.Context, s models.Schedule, next *time.Time) error {
+	_, err := d.exec(ctx, `
+		INSERT INTO schedules (key, job_type, params, playlist_id, cron, enabled, next_run_at, created_at, updated_at)
+		VALUES (:k, :jt, :p, :pid, :c, :e, :n, :t, :t)
+		ON CONFLICT (key) DO UPDATE SET job_type = excluded.job_type, params = excluded.params, playlist_id = excluded.playlist_id,
+			cron = excluded.cron, enabled = excluded.enabled, next_run_at = excluded.next_run_at, updated_at = excluded.updated_at`,
+		sq.PP{"k": s.Key, "jt": s.JobType, "p": s.Params, "pid": s.PlaylistID, "c": s.Cron, "e": boolInt(s.Enabled), "n": unixMilliPtr(next), "t": time.Now().UnixMilli()})
+	return err
+}
+
 // UpdateScheduleConfig changes cron and enabled flag and resets the next run.
 func (d *Database) UpdateScheduleConfig(ctx context.Context, key string, cron string, enabled bool, next *time.Time) error {
 	_, err := d.exec(ctx, "UPDATE schedules SET cron = :c, enabled = :e, next_run_at = :n, updated_at = :t WHERE key = :k",
