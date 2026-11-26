@@ -62,7 +62,8 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `accounts` | name, password (**Klartext**, gewollt), role (admin/viewer), all_playlists, created/last_login |
 | `account_playlists` | Einschränkung pro Account |
 | `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
-| `connections` | type, name, config (JSON), last_test_result |
+| `connections` | type, name, config (JSON, inkl. Secrets), last_test_ok/result/at |
+| `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
 | `ytdlp_presets` | name, args (Text), description |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
 | `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol) |
@@ -121,10 +122,17 @@ services/
   ytdlp/                     Installation/Update, Ausführung, Fortschritt, Teil-Dateien aufräumen
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos), Diff, Lösch-Erkennung
-  webdav/                    PROPFIND/GET/PUT/MKCOL
-  notify/                    SCN-Wrapper mit Dedupe und Fehler/Recovery-Logik
+  connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
+                             Test je Typ, typisierter Zugriff (WebDAV(), SCNClient(), Git(), YouTube(), LLM()), Explain() für Fehlertexte
+  httpx/                     gemeinsame HTTP-Bausteine: StatusError, Redaction, Backoff
+  webdav/                    PROPFIND/GET/PUT/MKCOL/DELETE/MOVE, Retry, Dry-Run
+  scnapi/                    SCN-Versand (Format/Fehlertypen von goext/scn, Server-URL konfigurierbar)
+  llm/                       OpenAI-kompatible Chat Completions mit JSON-Schema-Antwort
+  notify/                    Job `notify.send` (Dedupe per MessageID, Retry, Dry-Run), Status-Logik (Fehler/Recovery,
+                             Überfällig) über `status_states`
   ordersync/                 Order-Datei lesen/schreiben (Format + Padding des alten Viewers), Rang für die Sortierung,
-                             Anhängen nach Scans, Job `order.push` (git commit/pull --rebase/push, Repo bis M4 in den Einstellungen)
+                             Anhängen nach Scans, Job `order.push` (git commit/pull --rebase/push in das Repo der Git-Verbindung
+                             aus Einstellungen → Order-Repository)
   thumbexport/               Thumbnails als Datei neben die Videos schreiben (lokal/WebDAV)
   legacy/                    Parser + Logik, die die cmd/scripts-Werkzeuge nutzen
 views/                       layout.templ, components/*.templ, pages/*.templ
@@ -150,8 +158,10 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   `*jobs.Run` (Logf/Warnf/Errorf, Progress, SetResult, DryRun, `Command`/`Exec` für Prozesse über cmdext).
   Zeitpläne deklariert `DeclareSchedule`. Prioritäten: manuell 20 > automatisch 10 > Start/Zeitplan 0.
 - Fehlgeschlagene Jobs schreiben "Job fehlgeschlagen" ins Änderungslog, je Key nur bei geändertem Fehlertext.
-- SCN nur beim **Wechsel** ok→fehler und fehler→ok, nicht bei jedem Lauf. "Überfällig" (kein Erfolg seit N Intervallen)
-  wird wie ein Fehler behandelt.
+- SCN nur beim **Wechsel** ok→fehler und fehler→ok, nicht bei jedem Lauf (`status_states`, überlebt Neustarts). Job-Typen mit
+  `ReportStatus` melden automatisch je Job-Key, Module sonst per `notify.Report(ctx, Subject, err)`. "Überfällig" (kein Erfolg
+  seit N Intervallen, N einstellbar; übersprungene Läufe zählen als Erfolg) wird wie ein Fehler behandelt. Nachrichten laufen
+  als Job `notify.send` an die SCN-Verbindung aus den Einstellungen.
 - **Dry-Run** (global und je Modul): Jobs laufen und protokollieren, laden aber nichts hoch, committen nicht und senden nichts.
   Gedacht für Testläufe vor dem Umstieg und nach Konfigurationsänderungen.
 

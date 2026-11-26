@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"yotto/models"
+	"yotto/services/notify"
 )
 
 func TestConnectionPages(t *testing.T) {
@@ -118,5 +120,35 @@ func TestConnectionPages(t *testing.T) {
 	}
 	if body := c.get("/admin/log").Body.String(); strings.Contains(body, "richtig") || strings.Contains(body, "falsch-123") {
 		t.Fatal("secret in the change log")
+	}
+}
+
+// Failing status states appear as problems with their cause; an overdue schedule is marked in the settings.
+func TestOverviewStatus(t *testing.T) {
+	c, pw, app := setupApp(t)
+	login(t, c, pw)
+	ctx := context.Background()
+	now := time.Now()
+	errText := "Kein Erfolg seit 20.11.2026 04:30 (2 Läufe verpasst, Zeitplan 30 4 * * *)"
+	for _, st := range []models.StatusState{
+		{Key: notify.OverdueKey("order.push"), Kind: models.StatusKindOverdue, Label: "Order committen", JobType: "order.push", Failing: true, Error: &errText, Since: now, LastAt: now},
+		{Key: "custom:x", Kind: models.StatusKindCustom, Label: "API-Sync Favorites", Failing: true, Error: new("Kontingent erschöpft"), Since: now, LastAt: now},
+		{Key: "job:library.scan:x", Kind: models.StatusKindJob, Label: "Scan X", JobType: "library.scan", Failing: true, Error: new("owned by the library module"), Since: now, LastAt: now},
+	} {
+		if err := app.DB.SaveStatusState(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := c.get("/admin").Body.String()
+	for _, want := range []string{"Überfällig", "Order committen", errText, "API-Sync Favorites", "Kontingent erschöpft", "Keine SCN-Verbindung gewählt"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "owned by the library module") {
+		t.Error("module-owned job status listed twice")
+	}
+	if body := c.get("/admin/settings").Body.String(); !strings.Contains(body, `<span class="chip bad" title="`+errText+`">überfällig</span>`) {
+		t.Error("settings lack the overdue chip")
 	}
 }

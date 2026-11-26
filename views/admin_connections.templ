@@ -101,35 +101,37 @@ templ connectionDetail(f ConnectionForm, flash string) {
 				<button class="btn pri" type="submit" form="conn-form">Speichern</button>
 			</div>
 		</header>
-		<div class="bd">
-			if f.Error != "" {
-				<div class="note bad" role="alert">{ f.Error }</div>
-			} else if flash != "" {
-				<div class="note" role="status">{ flash }</div>
-			}
-			if f.LastTestOK != nil {
-				<div class={ "note", templ.KV("bad", !*f.LastTestOK), templ.KV("good", *f.LastTestOK) } role="status" id="conn-test">
-					<b>
-						if *f.LastTestOK {
-							Test ok:
-						} else {
-							Test fehlgeschlagen:
+		if f.Error != "" || flash != "" || f.LastTestOK != nil || f.IsNew() {
+			<div class="bd conn-head">
+				if f.Error != "" {
+					<div class="note bad" role="alert">{ f.Error }</div>
+				} else if flash != "" {
+					<div class="note" role="status">{ flash }</div>
+				}
+				if f.LastTestOK != nil {
+					<div class={ "note", templ.KV("bad", !*f.LastTestOK), templ.KV("good", *f.LastTestOK) } role="status" id="conn-test">
+						<b>
+							if *f.LastTestOK {
+								Test ok:
+							} else {
+								Test fehlgeschlagen:
+							}
+						</b>
+						{ f.LastTestResult }
+						if f.LastTestAt != nil {
+							<span class="faint">· { FormatTime(*f.LastTestAt) }</span>
 						}
-					</b>
-					{ f.LastTestResult }
-					if f.LastTestAt != nil {
-						<span class="faint">· { FormatTime(*f.LastTestAt) }</span>
-					}
-				</div>
-			}
-			if f.IsNew() {
-				<div class="conn-types" role="group" aria-label="Typ">
-					for _, t := range connections.Types {
-						<a class={ "chip", templ.KV("acc", t.Type == f.Spec.Type) } href={ templ.URL(newConnectionHref(t.Type)) } aria-current?={ t.Type == f.Spec.Type } title={ t.Desc }>{ t.Label() }</a>
-					}
-				</div>
-			}
-		</div>
+					</div>
+				}
+				if f.IsNew() {
+					<div class="conn-types" role="group" aria-label="Typ">
+						for _, t := range connections.Types {
+							<a class={ "chip", templ.KV("acc", t.Type == f.Spec.Type) } href={ templ.URL(newConnectionHref(t.Type)) } aria-current?={ t.Type == f.Spec.Type } title={ t.Desc }>{ t.Label() }</a>
+						}
+					</div>
+				}
+			</div>
+		}
 		if !f.IsNew() {
 			<form id="conn-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Verbindung „" + f.Name + "“ löschen?" }>
 				@CSRFField()

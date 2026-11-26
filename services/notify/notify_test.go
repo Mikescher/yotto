@@ -116,6 +116,9 @@ func newHarness(t *testing.T, dbPath string) *harness {
 			return jobs.Meta{Key: "test.task:" + p.Name, Title: p.Name}, nil
 		},
 		Run: func(ctx context.Context, r *jobs.Run, p brokenParams) error {
+			if p.Name == "skip" {
+				return jobs.Skip("nichts zu tun")
+			}
 			if h.broken.Load() {
 				return errBroken
 			}
@@ -390,4 +393,24 @@ func TestOverdueDeadline(t *testing.T) {
 	if want := time.Date(2026, 11, 22, 4, 45, 0, 0, time.Local); !deadline.Equal(want) {
 		t.Fatalf("deadline %v, want %v", deadline, want)
 	}
+}
+
+// A skipped run (nothing to do) counts as success for the schedule and reports no status.
+func TestSkipCountsForSchedule(t *testing.T) {
+	f := newSCNFake(t)
+	h := newHarness(t, "")
+	h.useSCN(f)
+	h.jobs.DeclareSchedule("test.skip", "test.task", brokenParams{Name: "skip"}, "@every 1h", nil)
+	h.start()
+	defer h.jobs.Stop()
+	ctx := context.Background()
+	h.run("skip")
+	sc, err := h.db.GetSchedule(ctx, "test.skip")
+	if err != nil || sc.LastSuccessAt == nil {
+		t.Fatalf("schedule: %+v %v", sc, err)
+	}
+	if st, _ := h.db.GetStatusState(ctx, "job:test.task:skip"); st != nil {
+		t.Fatalf("status of a skipped run: %+v", st)
+	}
+	assertTitles(t, f)
 }

@@ -90,12 +90,13 @@ type Definition[P any] struct {
 	ReportStatus bool
 }
 
-// Finished is passed to the finish hook after a job ended as ok or failed (not after cancellation).
+// Finished is passed to the finish hook after a job ended as ok, failed or skipped (not after cancellation).
 type Finished struct {
-	Job          models.Job
-	Label        string
+	Job   models.Job
+	Label string
+	// ReportStatus: the type reports its results and this run has one (ok or failed, not skipped)
 	ReportStatus bool
-	// Schedules whose last success this run set (ok only).
+	// Schedules whose last success this run set (ok or skipped).
 	Schedules []string
 }
 
@@ -669,15 +670,17 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 	j.State, j.FinishedAt, j.Error, j.Result, j.Progress, j.ProgressText = state, &now, errText, result, progress, progressText
 
 	// before the job leaves "running" in the DB, so whatever the hook queues is visible without a gap
+	// a skipped run had nothing to do, which counts as success for the schedule
+	skipped := skip != nil
 	var scheds []string
-	if state == models.JobStateOK {
+	if state == models.JobStateOK || skipped {
 		scheds = s.markScheduleSuccess(fctx, j, now)
 	}
 	s.mu.Lock()
 	hook := s.onFinish
 	s.mu.Unlock()
-	if hook != nil && (state == models.JobStateOK || state == models.JobStateFailed) {
-		hook(fctx, Finished{Job: j, Label: te.label, ReportStatus: te.reportStatus, Schedules: scheds})
+	if hook != nil && (state == models.JobStateOK || state == models.JobStateFailed || skipped) {
+		hook(fctx, Finished{Job: j, Label: te.label, ReportStatus: te.reportStatus && !skipped, Schedules: scheds})
 	}
 
 	if err := s.db.FinishJob(fctx, j.ID, state, progress, progressText, result, errText, now); err != nil {

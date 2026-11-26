@@ -116,6 +116,12 @@ var eventChips = map[models.EventType][2]string{
 	models.EventOrderAppended:        {"Order", ""},
 	models.EventOrderCommitted:       {"Order", "ok"},
 	models.EventOrderKeyGenerated:    {"Order", ""},
+	models.EventConnectionCreated:    {"Verbindung", "acc"},
+	models.EventConnectionUpdated:    {"Verbindung", ""},
+	models.EventConnectionDeleted:    {"Verbindung", "warn"},
+	models.EventConnectionKey:        {"Verbindung", ""},
+	models.EventStatusFailed:         {"Status", "bad"},
+	models.EventStatusRecovered:      {"Wieder ok", "ok"},
 }
 
 func eventChipLabel(t models.EventType) string {

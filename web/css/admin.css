@@ -148,3 +148,5 @@ a.hc:hover .ct { color: var(--fg); }
 .note.good { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
 .note.good .faint, .note.bad .faint { color: inherit; opacity: .75; }
 .conn-tbl td:first-child a { color: inherit; }
+.pl-detail > .bd.conn-head { padding-bottom: 0; }
+.conn-head .note:last-child { margin-bottom: 0; }

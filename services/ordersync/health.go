@@ -46,7 +46,7 @@ func (s *Service) healthCells(ctx context.Context) (map[models.PlaylistID]overvi
 		case !o.Enabled:
 			c.State, c.Text = overview.CellOff, "aus"
 		case cfg.Remote == "":
-			c.State, c.Text, c.Title = overview.CellWarn, "kein Repo", "Keine Git-Verbindung für das Order-Repository gewählt"
+			c.State, c.Text, c.Title = overview.CellWarn, "kein Repo", "Keine Git-Verbindung mit Remote gewählt (Einstellungen → Order-Repository)"
 		case running:
 			c.State, c.Text = overview.CellRunning, "Commit läuft"
 		case o.LastError != nil:
