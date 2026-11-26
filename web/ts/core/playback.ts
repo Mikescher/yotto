@@ -49,3 +49,6 @@ export function chooseSource(mode: string, c: Caps, s: Sources): Source {
   if (mode === "transcode") return transcodeSource(c, s);
   return fileplayable(c, s) ? "file" : transcodeSource(c, s);
 }
+
+/** watch links from the ⓘ button carry this hash; the player then loads without starting */
+export const INFO_HASH = "#info";

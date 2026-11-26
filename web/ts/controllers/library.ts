@@ -2,6 +2,7 @@ import { $$, isPhone } from "../core/dom";
 import { fold } from "../core/fold";
 import { getJSON } from "../core/http";
 import { prefs } from "../core/prefs";
+import { INFO_HASH } from "../core/playback";
 import { buildStrip, readSprite } from "../core/preview";
 import { Controller } from "../core/registry";
 import { toastError } from "../core/toast";
@@ -390,7 +391,8 @@ export class Library extends Controller {
     for (const it of this.items) {
       if (it.ph) continue;
       const href = `/watch/${it.id}${q}`;
-      for (const a of it.el.querySelectorAll<HTMLAnchorElement>("a.ttl, a.info-btn")) a.setAttribute("href", href);
+      it.el.querySelector("a.ttl")?.setAttribute("href", href);
+      it.el.querySelector("a.info-btn")?.setAttribute("href", href + INFO_HASH);
     }
   }
 
@@ -402,7 +404,7 @@ export class Library extends Controller {
       if (it.ph) continue;
       const a = document.createElement("a");
       a.className = "info-btn";
-      a.href = `/watch/${it.id}${this.watchQuery}`;
+      a.href = `/watch/${it.id}${this.watchQuery}${INFO_HASH}`;
       a.title = "Details";
       a.setAttribute("aria-label", "Details");
       a.innerHTML = INFO_ICON;

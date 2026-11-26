@@ -1,4 +1,4 @@
-import { type Caps, chooseSource, isAppleMobile, nativeDoubleTapSeek, type Source, transcodeSource } from "../core/playback";
+import { type Caps, chooseSource, INFO_HASH, isAppleMobile, nativeDoubleTapSeek, type Source, transcodeSource } from "../core/playback";
 import { prefs } from "../core/prefs";
 import { Controller } from "../core/registry";
 import { swap } from "../core/swap";
@@ -106,7 +106,7 @@ export class Player extends Controller {
 
     this.bind();
     this.renderMode();
-    if (this.video) this.play(this.choose(this.inlineMode()), this.p.start, true);
+    if (this.video) this.play(this.choose(this.inlineMode()), this.p.start, true, location.hash !== INFO_HASH);
     void this.syncUpNext();
   }
 
