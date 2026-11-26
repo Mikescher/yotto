@@ -123,3 +123,7 @@ Paketplan:
 - Akzeptanz: alle 3 Kriterien per Tests mit Fake-yt-dlp (`cmd/scripts/fake-ytdlp`) + WebDAV/SCN-Fakes und im Browser ✓; echter YouTube-Download nicht prüfbar. M6 fertig.
 - M7-Hook: `download.Service.SetBeforeDownload(fn)`, `tr.Archive.Add(download.YouTubeEntry(id))`. 11 DECISIONS-Einträge.
 
+### M6 Review · ef68545
+- 10 behoben: **Secrets in yt-dlp-Ausgabe** (Proxy/Cookies jetzt überall maskiert), Archive vor Rückschreiben neu gelesen + gemergt (CRLF/BOM), geteilte Archive verboten, lokale Ziele durch Symlinks/data/cache geprüft, **wartende Läufe gingen verloren → jetzt `jobs.Definition.Merge`**, Update löscht keine benutzte yt-dlp-Version, Temp beim Start leeren, Rescan nach Abbruch, Fake-yt-dlp abgesichert, Cookie-Ordner 0700.
+- Nicht geändert: Sidecar eines fehlgeschlagenen Videos mit gleichem Namen wird mit abgelegt; abgekürzte yt-dlp-Optionen. M6 fertig.
+
