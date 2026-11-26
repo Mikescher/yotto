@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"time"
 
+	"yotto/db"
 	"yotto/models"
 )
 
@@ -17,9 +18,10 @@ type AdminPlaylistsData struct {
 type PlaylistRow struct {
 	models.PlaylistOverview
 	// "", "queued" or "running"
-	ScanState    string
-	Selected     bool
-	OrderEnabled bool
+	ScanState      string
+	Selected       bool
+	OrderEnabled   bool
+	APISyncEnabled bool
 }
 
 // PlaylistForm is the detail form; ID is empty for a new playlist.
@@ -47,6 +49,16 @@ type PlaylistForm struct {
 	// OrderRepo is the configured remote ("" = none)
 	OrderRepo    string
 	OrderPushing bool
+
+	APISync     models.PlaylistAPISync
+	APISyncCron string
+	// APISyncState is the stored module including its sync state (nil = never configured)
+	APISyncState *models.PlaylistAPISync
+	APISyncing   bool
+	YTCounts     *db.YTCounts
+	YouTubeConns []models.Connection
+	WebDAVConns  []models.Connection
+	Quota        []db.APIQuota
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }
@@ -123,7 +135,6 @@ type moduleStub struct {
 
 var laterModules = []moduleStub{
 	{"Download", "Neue Videos per yt-dlp laden", "M6"},
-	{"API-Sync", "Playlist per YouTube Data API abgleichen, Löschungen erkennen", "M5"},
 	{"Thumbnail-Export", "Fehlende Thumbnails als Datei neben die Videos schreiben", "M7"},
 }
 
@@ -220,4 +231,51 @@ func shortHash(h string) string {
 		return h[:10]
 	}
 	return h
+}
+
+// apisyncStatus returns dot class ("" = spinner), text and detail of the API-sync module, like scanStatus.
+func apisyncStatus(f PlaylistForm) (dot string, text string, detail string) {
+	a := f.APISyncState
+	switch {
+	case a == nil || !a.Enabled:
+		return "off", "Sync aus", ""
+	case f.APISyncing:
+		return "", "Sync läuft", ""
+	case a.LastError != nil:
+		return "bad", "Fehler", RelTime(*a.LastSyncAt)
+	case a.LastSuccessAt != nil:
+		return "ok", "Sync", RelTime(*a.LastSuccessAt)
+	default:
+		return "off", "noch nicht synchronisiert", ""
+	}
+}
+
+func apisyncTooltip(f PlaylistForm) string {
+	a := f.APISyncState
+	switch {
+	case a == nil:
+		return ""
+	case a.LastError != nil:
+		return *a.LastError
+	case a.LastSuccessAt != nil:
+		return "Letzter Sync: " + FormatTime(*a.LastSuccessAt)
+	}
+	return ""
+}
+
+func connSelected(id *models.ConnectionID, c models.Connection) bool {
+	return id != nil && *id == c.ID
+}
+
+// quotaOf is the quota spent today by the selected YouTube connection.
+func quotaOf(f PlaylistForm) (int64, bool) {
+	if f.APISync.ConnectionID == nil {
+		return 0, false
+	}
+	for _, q := range f.Quota {
+		if q.ConnectionID == *f.APISync.ConnectionID {
+			return q.Units, true
+		}
+	}
+	return 0, true
 }

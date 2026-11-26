@@ -114,3 +114,77 @@ func TestAdminPlaylists(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminPlaylistAPISyncModule(t *testing.T) {
+	c, pw, app := setupApp(t)
+	login(t, c, pw)
+	ctx := context.Background()
+
+	yt, err := app.Conns.Create(ctx, models.ConnectionTypeYouTube, "YT", map[string]string{"api_key": "k", "base_url": "http://127.0.0.1:9/"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dav, err := app.Conns.Create(ctx, models.ConnectionTypeWebDAV, "Cloud", map[string]string{"url": "http://127.0.0.1:9/dav/", "user": "u", "password": "p"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := c.get("/admin/playlists/new")
+	body := page.Body.String()
+	csrf := rexCSRF.FindStringSubmatch(body)[1]
+	for _, want := range []string{`id="apisync"`, `name="api_cron" type="text" value="30 23 * * *"`, `<option value="` + string(yt.ID) + `">YT</option>`, `name="api_notify" value="1" checked`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("new page lacks %q", want)
+		}
+	}
+
+	form := playlistForm(csrf, "Fav", t.TempDir())
+	form.Set("api_enabled", "1")
+	form.Set("api_connection", string(yt.ID))
+	form.Set("api_notify", "1")
+	rec := c.post("/admin/playlists", form, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "API-Sync braucht eine YouTube-Playlist") {
+		t.Fatalf("missing playlist id: %d", rec.Code)
+	}
+	form.Set("youtube_playlist", "https://www.youtube.com/playlist?list=PLabc")
+	form.Set("api_cron", "nonsense")
+	if rec := c.post("/admin/playlists", form, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Cron") {
+		t.Fatalf("invalid cron: %d", rec.Code)
+	}
+	form.Set("api_cron", "15 22 * * *")
+	form.Set("api_tvc_enabled", "1")
+	form.Set("api_tvc_connection", string(dav.ID))
+	form.Set("api_tvc_folder", "/Backup/TVC/yt_favorites.json/")
+	rec = c.post("/admin/playlists", form, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	loc, _, _ := strings.Cut(rec.Header().Get("Location"), "#")
+	id := models.PlaylistID(strings.TrimPrefix(strings.Split(loc, "?")[0], "/admin/playlists/"))
+
+	a, err := app.DB.GetPlaylistAPISync(ctx, id)
+	if err != nil || a == nil || !a.Enabled || a.TVCFolder != "Backup/TVC/yt_favorites.json" || !a.Notify || a.TVCConnectionID == nil || *a.TVCConnectionID != dav.ID {
+		t.Fatalf("stored module %+v %v", a, err)
+	}
+	sc, err := app.Jobs.Schedule(ctx, models.APISyncScheduleKey(id))
+	if err != nil || sc == nil || sc.Cron != "15 22 * * *" || !sc.Enabled || sc.JobType != "apisync.playlist" || sc.NextRunAt == nil {
+		t.Fatalf("schedule %+v %v", sc, err)
+	}
+
+	// disabling keeps the schedule but switches it off
+	form.Del("api_enabled")
+	if rec := c.post("/admin/playlists/"+string(id), form, nil); !strings.Contains(rec.Header().Get("Location"), "msg=saved") {
+		t.Fatalf("update: %q", rec.Header().Get("Location"))
+	}
+	if sc, _ := app.Jobs.Schedule(ctx, models.APISyncScheduleKey(id)); sc == nil || sc.Enabled {
+		t.Fatalf("schedule after disabling %+v", sc)
+	}
+	body = c.get(loc).Body.String()
+	for _, want := range []string{`value="15 22 * * *"`, `value="Backup/TVC/yt_favorites.json"`, "Jetzt synchronisieren"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("detail page lacks %q", want)
+		}
+	}
+	if rec := c.post("/admin/playlists/"+string(id)+"/apisync/sync", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("sync: %d", rec.Code)
+	}
+}

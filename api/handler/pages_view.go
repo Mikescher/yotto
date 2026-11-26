@@ -58,6 +58,9 @@ func (h Handler) overviewData(ctx context.Context) (views.AdminOverviewData, err
 	if d.Figures, err = ov.Figures(ctx, now); err != nil {
 		return d, err
 	}
+	if d.Quota, err = h.app.APISync.QuotaToday(ctx); err != nil {
+		return d, err
+	}
 	matrix, problems, err := ov.Health(ctx)
 	if err != nil {
 		return d, err

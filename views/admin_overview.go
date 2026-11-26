@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"yotto/db"
 	"yotto/models"
 	"yotto/services/overview"
 
@@ -27,7 +28,9 @@ type AdminOverviewData struct {
 	Matrix   overview.Matrix
 	Problems []ProblemRow
 	Recent   []EventRow
-	Now      time.Time
+	// Quota is today's YouTube API usage per connection (Pacific day)
+	Quota []db.APIQuota
+	Now   time.Time
 }
 
 type ProblemRow struct {

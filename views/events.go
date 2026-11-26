@@ -26,6 +26,15 @@ type EventRow struct {
 type EventItem struct {
 	VideoID string
 	Title   string
+	// Href is set for items without a local video (YouTube entries of the API sync)
+	Href string
+}
+
+func (it EventItem) Link() string {
+	if it.Href != "" {
+		return it.Href
+	}
+	return watchURL(videoIDOf(it.VideoID))
 }
 
 // EventNames resolves the references of events.
@@ -62,6 +71,7 @@ func summaryItems(raw string) ([]EventItem, int) {
 		Count int `json:"count"`
 		Items []struct {
 			ID    string `json:"id"`
+			YT    string `json:"yt"`
 			Title string `json:"title"`
 		} `json:"items"`
 	}
@@ -70,10 +80,14 @@ func summaryItems(raw string) ([]EventItem, int) {
 	}
 	res := make([]EventItem, 0, len(s.Items))
 	for _, it := range s.Items {
-		if it.ID == "" {
+		switch {
+		case it.ID != "":
+			res = append(res, EventItem{VideoID: it.ID, Title: it.Title})
+		case it.YT != "":
+			res = append(res, EventItem{Title: it.Title, Href: "https://www.youtube.com/watch?v=" + url.QueryEscape(it.YT)})
+		default:
 			return nil, 0
 		}
-		res = append(res, EventItem{VideoID: it.ID, Title: it.Title})
 	}
 	return res, s.Count
 }
@@ -122,6 +136,11 @@ var eventChips = map[models.EventType][2]string{
 	models.EventConnectionKey:        {"Verbindung", ""},
 	models.EventStatusFailed:         {"Status", "bad"},
 	models.EventStatusRecovered:      {"Wieder ok", "ok"},
+	models.EventYTAdded:              {"YouTube", "ok"},
+	models.EventYTRemoved:            {"Gelöscht", "bad"},
+	models.EventYTTitleChanged:       {"YT-Titel", "warn"},
+	models.EventTVCWritten:           {"TVC", "ok"},
+	models.EventOrderReordered:       {"Order", ""},
 }
 
 func eventChipLabel(t models.EventType) string {

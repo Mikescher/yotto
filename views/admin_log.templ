@@ -118,7 +118,7 @@ templ eventRow(r EventRow) {
 					if len(r.Items) > 0 {
 						<ul class="ev-items">
 							for _, it := range r.Items {
-								<li><a href={ templ.URL(watchURL(videoIDOf(it.VideoID))) }>{ strOrDash(it.Title) }</a></li>
+								<li><a href={ templ.URL(it.Link()) }>{ strOrDash(it.Title) }</a></li>
 							}
 						</ul>
 						if r.MoreItems() > 0 {

@@ -84,7 +84,10 @@ templ playlistTable(rows []PlaylistRow) {
 							if r.OrderEnabled {
 								<span class="chip acc">Order</span>
 							}
-							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled {
+							if r.APISyncEnabled {
+								<span class="chip acc">API-Sync</span>
+							}
+							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled {
 								<span class="faint">–</span>
 							}
 						</td>
@@ -180,6 +183,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			<form id="pl-order-push" method="post" action={ templ.URL(f.path("order/push")) }>
 				@CSRFField()
 			</form>
+			<form id="pl-apisync" method="post" action={ templ.URL(f.path("apisync/sync")) }>
+				@CSRFField()
+			</form>
 			<form id="pl-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
 				@CSRFField()
 			</form>
@@ -199,7 +205,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 					</datalist>
 					<label for="f-yt">YouTube-Playlist</label>
 					<input id="f-yt" name="youtube_playlist" type="text" value={ f.YoutubePlaylistID } placeholder="Playlist-ID oder Link" autocomplete="off"/>
-					<div class="hint">Für API-Sync und Downloads (ab M5); Links mit <span class="mono">list=</span> werden auf die ID gekürzt.</div>
+					<div class="hint">Für API-Sync und Downloads; Links mit <span class="mono">list=</span> werden auf die ID gekürzt.</div>
 					<label for="f-enabled">Aktiv</label>
 					<div><input id="f-enabled" class="sw" type="checkbox" name="enabled" value="1" checked?={ f.Enabled }/></div>
 				</div>
@@ -249,6 +255,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 				</div>
 			</div>
 			@orderModule(f)
+			@apisyncModule(f)
 			for i, m := range laterModules {
 				<div class="mod soon">
 					<div class="mh">
@@ -335,6 +342,109 @@ templ orderModule(f PlaylistForm) {
 templ orderStatusCell(f PlaylistForm) {
 	{{ dot, text, detail := orderStatus(f) }}
 	<span class="scan-st" title={ orderTooltip(f) }>
+		if dot == "" {
+			<span class="spin"></span>
+		} else {
+			<span class={ "dot", dot }></span>
+		}
+		<span class="muted num">
+			{ text }
+			if detail != "" {
+				<span class="hide-m">· { detail }</span>
+			}
+		</span>
+	</span>
+}
+
+templ apisyncModule(f PlaylistForm) {
+	<div class="mod" id="apisync">
+		<div class="mh">
+			<input class="sw" type="checkbox" name="api_enabled" value="1" checked?={ f.APISync.Enabled } aria-label="API-Sync aktiv" id="f-api"/>
+			<label for="f-api"><b>API-Sync</b></label>
+			<span class="muted">Playlist per YouTube Data API abgleichen, Löschungen melden, TVC schreiben</span>
+			if !f.IsNew() {
+				<span class="mh-r">
+					@apisyncStatusCell(f)
+				</span>
+			}
+		</div>
+		<div class="mb">
+			<div class="form">
+				<label for="f-api-conn">YouTube-Verbindung</label>
+				@connSelect("f-api-conn", "api_connection", f.YouTubeConns, f.APISync.ConnectionID)
+				if len(f.YouTubeConns) == 0 {
+					<div class="hint warn-text">Noch keine YouTube-API-Verbindung: <a href="/admin/connections">Verbindungen</a></div>
+				} else {
+					<div class="hint">
+						if f.YoutubePlaylistID == "" {
+							<span class="warn-text">Oben fehlt die YouTube-Playlist.</span>
+						} else {
+							Playlist <span class="mono">{ f.YoutubePlaylistID }</span> (Feld oben).
+						}
+						if q, ok := quotaOf(f); ok {
+							Quota heute: <span class="num">{ FormatInt(q) }</span> Einheiten.
+						}
+					</div>
+				}
+				<label for="f-api-cron">Zeitplan</label>
+				<input id="f-api-cron" name="api_cron" type="text" value={ f.APISyncCron } placeholder="30 23 * * *" class="mono narrow" autocomplete="off" spellcheck="false"/>
+				<div class="hint">Cron (5 Felder) oder <span class="mono">{ "@daily" }</span>; Standard täglich 23:30.</div>
+				<label for="f-api-rev">Reihenfolge</label>
+				<div><label><input id="f-api-rev" class="sw" type="checkbox" name="api_reverse" value="1" checked?={ f.APISync.ReverseOrder }/> Neue Videos stehen auf YouTube oben</label></div>
+				<div class="hint">„Playlist-Reihenfolge“ folgt der YouTube-Position (Älteste zuerst). Gibt es Order-Einträge, übernimmt der Sync nur Änderungen auf YouTube in die Datei.</div>
+				<label for="f-api-notify">Benachrichtigung</label>
+				<div><label><input id="f-api-notify" class="sw" type="checkbox" name="api_notify" value="1" checked?={ f.APISync.Notify }/> SCN bei gelöschten Videos (Kanal YT-TVC)</label></div>
+				<label for="f-api-tvc">TVC-Export</label>
+				<div><label><input id="f-api-tvc" class="sw" type="checkbox" name="api_tvc_enabled" value="1" checked?={ f.APISync.TVCEnabled }/> Bei Änderung neue JSON-Datei schreiben</label></div>
+				<label for="f-api-tvc-conn">WebDAV-Verbindung</label>
+				@connSelect("f-api-tvc-conn", "api_tvc_connection", f.WebDAVConns, f.APISync.TVCConnectionID)
+				<label for="f-api-tvc-folder">TVC-Ordner</label>
+				<input id="f-api-tvc-folder" name="api_tvc_folder" type="text" value={ f.APISync.TVCFolder } placeholder="Backup/TVC/yt_favorites.json" class="mono" autocomplete="off" spellcheck="false"/>
+				<div class="hint">
+					Relativ zur WebDAV-Verbindung; Dateien <span class="mono">JJJJ_MM_TT_HH_MM.json</span> im Format von tvc-youtube-playlists.
+					if f.APISyncState != nil && f.APISyncState.TVCLastFile != nil {
+						Zuletzt: <span class="mono">{ *f.APISyncState.TVCLastFile }</span>
+						if f.APISyncState.TVCLastAt != nil {
+							({ RelTime(*f.APISyncState.TVCLastAt) })
+						}
+					}
+				</div>
+				<label for="f-api-dry">Dry-Run</label>
+				<div><label><input id="f-api-dry" class="sw" type="checkbox" name="api_dry_run" value="1" checked?={ f.APISync.DryRun }/> Nur Stand speichern, nichts hochladen oder senden</label></div>
+				if !f.IsNew() {
+					<span class="lbl">Stand</span>
+					<div class="sw-row">
+						if f.YTCounts != nil {
+							<span class="muted num">{ FormatInt(f.YTCounts.Present) } Videos</span>
+							if f.YTCounts.Unavailable > 0 {
+								<span class="chip warn" title="Titel „Deleted video“ oder „Private video“">{ FormatInt(f.YTCounts.Unavailable) } nicht verfügbar</span>
+							}
+							if f.YTCounts.Removed > 0 {
+								<span class="chip bad" title="Nicht mehr in der Playlist">{ FormatInt(f.YTCounts.Removed) } entfernt</span>
+							}
+						} else {
+							<span class="muted">noch kein Stand</span>
+						}
+						<button class="btn" type="submit" form="pl-apisync" disabled?={ !f.APISync.Enabled || f.APISyncing } title="Playlist jetzt abgleichen (kostet Quota)">Jetzt synchronisieren</button>
+					</div>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+templ connSelect(id string, name string, conns []models.Connection, sel *models.ConnectionID) {
+	<select id={ id } name={ name }>
+		<option value="">– keine –</option>
+		for _, c := range conns {
+			<option value={ string(c.ID) } selected?={ connSelected(sel, c) }>{ c.Name }</option>
+		}
+	</select>
+}
+
+templ apisyncStatusCell(f PlaylistForm) {
+	{{ dot, text, detail := apisyncStatus(f) }}
+	<span class="scan-st" title={ apisyncTooltip(f) }>
 		if dot == "" {
 			<span class="spin"></span>
 		} else {

@@ -248,6 +248,19 @@ templ systemBox(d AdminOverviewData) {
 						}
 					</dd>
 				}
+				<dt title="Verbrauch heute (Tageswechsel nach pazifischer Zeit); Standardlimit 10.000 Einheiten">YouTube-Quota</dt>
+				<dd>
+					if len(d.Quota) == 0 {
+						<span class="muted">heute nichts verbraucht</span>
+					}
+					for i, q := range d.Quota {
+						if i > 0 {
+							<span class="faint">· </span>
+						}
+						<span class="num">{ FormatInt(q.Units) }</span>
+						<span class="muted">{ q.Name }</span>
+					}
+				</dd>
 				<dt>Laufzeit</dt>
 				<dd class="num" title={ "seit " + FormatTime(d.System.Started) }>{ uptime(d.System.Started, d.Now) }</dd>
 				<dt>Namespace</dt>

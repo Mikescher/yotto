@@ -12,6 +12,7 @@ import (
 	"yotto"
 	"yotto/api/reqctx"
 	"yotto/models"
+	"yotto/services/apisync"
 	"yotto/services/fsprobe"
 	"yotto/services/jobs"
 	"yotto/services/ordersync"
@@ -31,6 +32,7 @@ var playlistFlash = map[string]string{
 	"media":     "Erzeugen von Thumbnails und Previews gestartet.",
 	"scanall":   "Scan aller Bibliotheken gestartet.",
 	"orderpush": "Order-Export gestartet.",
+	"apisync":   "API-Sync gestartet.",
 }
 
 type playlistURI struct {
@@ -58,6 +60,24 @@ type playlistForm struct {
 
 	OrderEnabled  bool   `form:"order_enabled"`
 	OrderFilename string `form:"order_filename"`
+
+	APIEnabled       bool   `form:"api_enabled"`
+	APIConnection    string `form:"api_connection"`
+	APICron          string `form:"api_cron"`
+	APIReverse       bool   `form:"api_reverse"`
+	APINotify        bool   `form:"api_notify"`
+	APIDryRun        bool   `form:"api_dry_run"`
+	APITVCEnabled    bool   `form:"api_tvc_enabled"`
+	APITVCConnection string `form:"api_tvc_connection"`
+	APITVCFolder     string `form:"api_tvc_folder"`
+}
+
+func optConn(v string) *models.ConnectionID {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	return new(models.ConnectionID(v))
 }
 
 func (f playlistForm) input() playlists.Input {
@@ -75,7 +95,12 @@ func (f playlistForm) input() playlists.Input {
 	lib.PregenPreviews = f.LibPregenPreviews
 	lib.PregenTranscodes = f.LibPregenTranscodes
 	order := &models.PlaylistOrder{Enabled: f.OrderEnabled, Filename: f.OrderFilename}
-	return playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order}
+	api := &models.PlaylistAPISync{
+		Enabled: f.APIEnabled, ConnectionID: optConn(f.APIConnection), ReverseOrder: f.APIReverse, Notify: f.APINotify, DryRun: f.APIDryRun,
+		TVCEnabled: f.APITVCEnabled, TVCConnectionID: optConn(f.APITVCConnection), TVCFolder: f.APITVCFolder,
+	}
+	return playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order,
+		APISync: api, APISyncCron: f.APICron}
 }
 
 func actorID(ctx context.Context) *models.AccountID {
@@ -136,10 +161,19 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 	if err != nil {
 		return ginext.Error(err)
 	}
+	apis, err := h.app.DB.ListPlaylistAPISyncs(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	for i := range d.Rows {
 		for _, o := range orders {
 			if o.PlaylistID == d.Rows[i].ID && o.Enabled {
 				d.Rows[i].OrderEnabled = true
+			}
+		}
+		for _, a := range apis {
+			if a.PlaylistID == d.Rows[i].ID && a.Enabled {
+				d.Rows[i].APISyncEnabled = true
 			}
 		}
 	}
@@ -175,6 +209,33 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 			_, one := active[ordersync.TypePush+":"+string(sel.ID)]
 			_, all := active[ordersync.TypePush]
 			sel.OrderPushing = one || all
+
+			for _, a := range apis {
+				if a.PlaylistID == sel.ID {
+					sel.APISyncState = &a
+				}
+			}
+			ytCounts, err := h.app.DB.CountYTItems(ctx)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			if c, ok := ytCounts[sel.ID]; ok {
+				sel.YTCounts = &c
+			}
+			syncing, err := h.app.Jobs.ActiveKeys(ctx, apisync.TypeSync)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			_, sel.APISyncing = syncing[apisync.TypeSync+":"+string(sel.ID)]
+		}
+		if sel.YouTubeConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeYouTube); err != nil {
+			return ginext.Error(err)
+		}
+		if sel.WebDAVConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeWebDAV); err != nil {
+			return ginext.Error(err)
+		}
+		if sel.Quota, err = h.app.APISync.QuotaToday(ctx); err != nil {
+			return ginext.Error(err)
 		}
 	}
 
@@ -210,6 +271,10 @@ func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm
 	if in.Order != nil {
 		f.Order = *in.Order
 	}
+	if in.APISync != nil {
+		f.APISync = *in.APISync
+	}
+	f.APISyncCron = in.APISyncCron
 	return f
 }
 
@@ -242,6 +307,22 @@ func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*v
 	if ord != nil {
 		f.Order = *ord
 	}
+	api, err := h.app.DB.GetPlaylistAPISync(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	f.APISync = models.NewPlaylistAPISync(id)
+	if api != nil {
+		f.APISync = *api
+	}
+	f.APISyncCron = apisync.DefaultCron
+	sc, err := h.app.Jobs.Schedule(ctx, models.APISyncScheduleKey(id))
+	if err != nil {
+		return nil, err
+	}
+	if sc != nil {
+		f.APISyncCron = sc.Cron
+	}
 	return f, nil
 }
 
@@ -267,7 +348,8 @@ func (h Handler) AdminPlaylistNewPage(pctx ginext.PreContext) ginext.HTTPRespons
 	}
 	defer ctx.Cancel()
 
-	return h.renderPlaylists(ctx, http.StatusOK, &views.PlaylistForm{Enabled: true, Library: models.NewPlaylistLibrary("")}, "")
+	return h.renderPlaylists(ctx, http.StatusOK, &views.PlaylistForm{Enabled: true, Library: models.NewPlaylistLibrary(""),
+		APISync: models.NewPlaylistAPISync(""), APISyncCron: apisync.DefaultCron}, "")
 }
 
 func (h Handler) AdminPlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
@@ -348,6 +430,24 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 		}
 	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "saved"))
+}
+
+// AdminPlaylistAPISync queues a sync of the playlist with the YouTube API.
+func (h Handler) AdminPlaylistAPISync(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.APISync.EnqueueSync(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "apisync"))
 }
 
 // AdminPlaylistOrderPush queues the export of the playlist order into the order repository.
