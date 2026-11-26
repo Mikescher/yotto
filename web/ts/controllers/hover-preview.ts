@@ -40,6 +40,8 @@ export class HoverPreview extends Controller {
       if (th) this.start(card, th);
     });
     this.listen(this.el, "pointerout", (e) => {
+      // touch pointers fire pointerout (relatedTarget null) after every pointerup, before the click
+      if (e.pointerType !== "mouse") return;
       const cur = this.cur;
       if (!cur) return;
       const to = e.relatedTarget as Node | null;
