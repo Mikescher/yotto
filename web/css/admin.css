@@ -151,6 +151,8 @@ a.hc:hover .ct { color: var(--fg); }
 .pl-detail > .bd.conn-head { padding-bottom: 0; }
 .conn-head .note:last-child { margin-bottom: 0; }
 
+.form > .lbl.lbl-top { align-self: start; padding-top: 6px; }
+@media (max-width: 600px) { .form > .lbl.lbl-top { padding-top: 0; } }
 .dl-tasks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dl-list { display: flex; flex-direction: column; gap: 6px; }
 .dl-list:empty { display: none; }
@@ -163,7 +165,7 @@ a.hc:hover .ct { color: var(--fg); }
 .dl-grid > .lbl { color: var(--fg-2); font-size: 12px; }
 .form .dl-task input[type=text] { max-width: none; }
 .dl-loc { display: flex; gap: 6px; min-width: 0; }
-.form .dl-loc select { flex: 0 1 auto; width: auto; max-width: 160px; }
+.form .dl-loc select { flex: 0 0 auto; width: auto; max-width: 200px; }
 .form .dl-loc input[type=text] { flex: 1 1 auto; }
 .dl-st { color: var(--fg-3); font-size: 11.5px; overflow-wrap: anywhere; }
 .dl-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }

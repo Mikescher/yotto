@@ -344,3 +344,11 @@ func TestSaveSettingsHidesProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeDataDirResolvesBinary(t *testing.T) {
+	h := newHarness(t, "http://127.0.0.1:1/releases")
+	s := New(h.db, nil, jobs.New(h.db, nil, live.New(), jobs.Config{}), nil, Config{DataDir: "rel/data"})
+	if !filepath.IsAbs(s.conf.Binary) || !strings.HasSuffix(s.conf.Binary, "rel/data/bin/yt-dlp") {
+		t.Fatalf("binary %q", s.conf.Binary)
+	}
+}

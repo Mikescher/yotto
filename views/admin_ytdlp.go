@@ -100,7 +100,7 @@ func cookieChip(c *ytdlp.CookieStatus, now time.Time) (string, string) {
 	}
 	switch c.State {
 	case ytdlp.CookiesExpired:
-		return "bad", "abgelaufen seit " + RelTime(*c.Info.ExpiresAt)
+		return "bad", "abgelaufen " + RelTime(*c.Info.ExpiresAt)
 	case ytdlp.CookiesExpiring:
 		return "warn", "läuft in " + daysUntil(*c.Info.ExpiresAt, now) + " ab"
 	case ytdlp.CookiesNoLogin:

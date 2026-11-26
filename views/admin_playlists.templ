@@ -506,7 +506,7 @@ templ downloadModule(f PlaylistForm) {
 				<div><label><input id="f-dl-notify" class="sw" type="checkbox" name="dl_notify" value="1" checked?={ f.Download.Config.Notify }/> SCN je neuem Video (Kanal YT-DL)</label></div>
 				<label for="f-dl-dry">Dry-Run</label>
 				<div><label><input id="f-dl-dry" class="sw" type="checkbox" name="dl_dry_run" value="1" checked?={ f.Download.Config.DryRun }/> Nur simulieren (<span class="mono">--simulate</span>), nichts ablegen oder senden</label></div>
-				<span class="lbl">Tasks</span>
+				<span class="lbl lbl-top">Tasks</span>
 				<div class="dl-tasks" data-ctrl="task-list">
 					<div class="dl-list">
 						for _, t := range f.Download.Tasks {

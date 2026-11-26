@@ -58,6 +58,13 @@ func New(d *db.Database, ev *events.Service, j *jobs.Service, set *settings.Serv
 	if conf.Binary == "" {
 		conf.Binary = filepath.Join(conf.DataDir, "bin", "yt-dlp")
 	}
+	// processes run with their own working directory: relative paths would resolve against it
+	if abs, err := filepath.Abs(conf.Binary); err == nil {
+		conf.Binary = abs
+	}
+	if abs, err := filepath.Abs(conf.DataDir); err == nil {
+		conf.DataDir = abs
+	}
 	if conf.ReleaseBase == "" {
 		conf.ReleaseBase = DefaultReleaseBase
 	}
@@ -442,7 +449,7 @@ func (c *versionCache) get(ctx context.Context, key string, probe func(ctx conte
 
 // Version probes the installed yt-dlp (cached; reset by an update).
 func (s *Service) Version(ctx context.Context) ToolInfo {
-	bin, err := s.Binary()
+	bin, err := filepath.EvalSymlinks(s.conf.Binary)
 	if err != nil {
 		return ToolInfo{Error: "nicht installiert"}
 	}

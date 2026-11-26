@@ -253,7 +253,9 @@ func findPlan(ctx context.Context, pls *playlists.Service, plans *[]*ytPlan, t Y
 }
 
 func sameTask(a, b models.DownloadTask) bool {
-	eq := func(x, y *models.ConnectionID) bool { return (x == nil && y == nil) || (x != nil && y != nil && *x == *y) }
+	eq := func(x, y *models.ConnectionID) bool {
+		return (x == nil && y == nil) || (x != nil && y != nil && *x == *y)
+	}
 	return a.Name == b.Name && a.PresetID == b.PresetID && a.OutputTemplate == b.OutputTemplate && eq(a.TargetConnectionID, b.TargetConnectionID) &&
 		a.TargetPath == b.TargetPath && eq(a.ArchiveConnectionID, b.ArchiveConnectionID) && a.ArchivePath == b.ArchivePath
 }

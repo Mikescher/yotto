@@ -26,7 +26,7 @@ youtube-dl-viewer) durch **eine Go-Binary**: Web-UI, REST-API, Streaming, Hinter
 | CSS | handgeschrieben, Custom Properties, Light/Dark, keine Frameworks | Vorgabe |
 | Konfiguration | Infrastruktur per Env (`CONF_NS`, Port, Pfade); **alles Fachliche in der DB, editierbar im UI** | Vorgabe |
 | Container | Multi-Stage; Runtime **debian:trixie-slim** + ffmpeg + python3 + deno + git + openssh-client | yt-dlp braucht Python und für YouTube eine JS-Runtime (deno); glibc vermeidet musl-Ärger |
-| yt-dlp | nicht im Image, sondern zur Laufzeit nach `/app/bin` installiert und täglich aktualisiert | Updates ohne Image-Rebuild |
+| yt-dlp | nicht im Image, sondern zur Laufzeit nach `/app/bin` installiert und täglich aktualisiert (Python-zipapp aus den GitHub-Releases, Prüfsumme aus `SHA2-256SUMS`, versionierte Datei + Symlink) | Updates ohne Image-Rebuild; ein Update stört laufende Downloads nicht |
 | Volumes | `/app` (DB, Temp, Logs, bin, Git-Arbeitskopie) → `/var/docker/yotto`; **`/cache`** eigenes Volume → `/media/youtube-dl-viewer-cache`; Bibliotheken ro unter `/data/…` | Cache auf eigener Platte |
 | Einmal-Werkzeuge | eigene Binaries unter `cmd/scripts/<name>` (Cache-Migration, Importe), nicht Teil der Server-Binary | Server bleibt schlank |
 
@@ -64,10 +64,10 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
 | `connections` | type, name, config (JSON, inkl. Secrets), last_test_ok/result/at |
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
-| `ytdlp_presets` | name, args (Text), description |
+| `ytdlp_presets` | name, args (Text in yt-dlp-Konfig-Syntax), description; Standard-Presets einmalig beim Start angelegt. Globale Optionen (Argumente, Rate-Limit, Sleep, Proxy als Secret) als `settings` `ytdlp.*`, Cookie-Datei unter `<data>/ytdlp/cookies.txt` |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`) |
-| `download_tasks` | playlist, preset, output_template, target_connection, target_path, archive_path, last_success |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run; Zeitplan `download:<playlist>`) |
+| `download_tasks` | playlist, name (eindeutig je Playlist), enabled, sort, preset, output_template (nur Dateiname mit `%(ext)s`), target_connection + target_path, archive_connection + archive_path (Verbindung NULL = lokaler Pfad im Container, nie in einem Bibliotheksordner), last_run/last_success/last_error |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
 | `yt_item_titles` | Titelhistorie je Playlist (playlist, video_id, title, seen_from, seen_to = letzte Sichtung, source) |
@@ -123,7 +123,9 @@ services/
   events/                    Änderungslog schreiben/lesen, Sammel-Events (Batch)
   overview/                  Verwaltung → Übersicht: Kennzahlen, Systeminfos, Probleme, Gesundheitsmatrix
                              (jedes Playlist-Modul registriert eine Spalte per `RegisterModule`)
-  ytdlp/                     Installation/Update, Ausführung, Fortschritt, Teil-Dateien aufräumen
+  ytdlp/                     Installation/Update, Presets, globale Optionen, Cookies, Argument-Bau (`BuildArgs`, `Redact`)
+  download/                  Download-Modul: Tasks, Validierung, Gesundheitsspalte, Kommandozeile je Task; Lauf (Ausführung,
+                             Fortschritt, Teil-Dateien aufräumen, Ablage)
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos)
   apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich;
@@ -151,7 +153,7 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 ### Hintergrundjobs
 
-- Job-Typen: `library.scan`, `media.thumb`, `media.preview`, `media.transcode`, `ytdlp.update`, `download.task`,
+- Job-Typen: `library.scan`, `media.thumb`, `media.preview`, `media.transcode`, `ytdlp.update`, `download.playlist` (Zeitplan `download:<playlist>`),
   `apisync.playlist`, `order.push`, `thumbexport.playlist`, `notify.send`, `maintenance.*` (Cache aufräumen, Job-Logs rotieren). DB-Backups laufen extern.
 - Persistiert in `jobs`. Nach einem Neustart werden laufende Jobs als abgebrochen markiert, wartende neu eingereiht.
 - Worker-Pool je Typ mit konfigurierbarer Parallelität; Dedupe über `key` (z. B. `preview:<videoID>`).

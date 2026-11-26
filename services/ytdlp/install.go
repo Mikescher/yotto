@@ -139,7 +139,7 @@ func probeVersion(ctx context.Context, dir string, bin string, args ...string) (
 	defer cancel()
 	res, err := cmdext.Runner(bin).Args(args).Context(pctx).KillProcessGroup().InheritEnv().Dir(dir).FailOnExitCode().Run()
 	if err != nil {
-		return "", exerr.Wrap(err, "failed to run "+bin).WithType(yotto.ErrProcess).Build()
+		return "", exerr.Wrap(err, "failed to run "+bin).WithType(yotto.ErrProcess).NoLog().Build()
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(res.StdOut), "\n")
 	return strings.TrimSpace(line), nil
