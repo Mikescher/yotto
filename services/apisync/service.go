@@ -30,8 +30,6 @@ const (
 
 type SyncParams struct {
 	PlaylistID models.PlaylistID `json:"playlist"`
-	// AcceptRemovals stores and notifies a mass removal that a sync would otherwise refuse
-	AcceptRemovals bool `json:"accept_removals,omitempty"`
 }
 
 type Service struct {
@@ -74,8 +72,8 @@ func (s *Service) registerJobs(j *jobs.Service) {
 	})
 }
 
-func (s *Service) EnqueueSync(ctx context.Context, pid models.PlaylistID, acceptRemovals bool, o jobs.Options) (models.Job, error) {
-	j, _, err := s.syncJob.Enqueue(ctx, SyncParams{PlaylistID: pid, AcceptRemovals: acceptRemovals}, o)
+func (s *Service) EnqueueSync(ctx context.Context, pid models.PlaylistID, o jobs.Options) (models.Job, error) {
+	j, _, err := s.syncJob.Enqueue(ctx, SyncParams{PlaylistID: pid}, o)
 	return j, err
 }
 

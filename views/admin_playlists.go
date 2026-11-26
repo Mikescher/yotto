@@ -58,12 +58,10 @@ type PlaylistForm struct {
 	// APISyncState is the stored module including its sync state (nil = never configured)
 	APISyncState *models.PlaylistAPISync
 	APISyncing   bool
-	// APISyncMassRemoval: the last sync refused a mass removal and waits for confirmation
-	APISyncMassRemoval bool
-	YTCounts           *db.YTCounts
-	YouTubeConns       []models.Connection
-	WebDAVConns        []models.Connection
-	Quota              []db.APIQuota
+	YTCounts     *db.YTCounts
+	YouTubeConns []models.Connection
+	WebDAVConns  []models.Connection
+	Quota        []db.APIQuota
 
 	Download download.Input
 	// DownloadState is the stored module (nil = never configured), StoredTasks the stored tasks with their run state

@@ -131,7 +131,7 @@ services/
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos)
   apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich;
-                             verschwindet mehr als die Hälfte auf einmal, Abbruch bis zur Bestätigung im Formular
+                             eine fehlerfreie API-Antwort gilt, Fehler übernehmen nichts
   tvc/                       TVC-Snapshot lesen/schreiben (Format von yt-playlist-dl)
   connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
                              Test je Typ, typisierter Zugriff (WebDAV(), SendSCN() über goext/scn, Git(), YouTube(), LLM()), Explain() für Fehlertexte

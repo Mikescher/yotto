@@ -67,7 +67,7 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
 - **Order-Datei bleibt Quelle der Reihenfolge** (Z. 126) – der Sync überträgt nur YouTube-Änderungen als minimale Verschiebung (Favorites weicht heute in 62/920 von YouTube ab). Abweichung von PLAN §6.10 in der Urfassung.
 - **Schalter "Neue Videos oben"** (Z. 127) – Standard aus, für Favorites beim Umstieg einschalten.
 - **SCN-Regel mit Zweitmeldung** (Z. 129, 139) – exakt wie das Skript: verschwindet ein bereits als gelöscht markierter Eintrag später ganz, kommt eine zweite SCN.
-- **Schutz vor Massen-Entfernung** (Z. 130, 140) – ≥ 5 und > 50 % weg oder leere Liste → Abbruch, Freigabe per "Trotzdem übernehmen".
+- **Keine Sperre bei vielen Entfernungen** (Z. 130, 140) – fehlerfreie API-Antwort gilt; nur Fehler oder leere Liste bei bekanntem Stand → Abbruch ohne Übernahme.
 - **Dry-Run speichert den API-Stand** (Z. 131) – im Dry-Run gesehene Löschungen werden später nicht mehr gemeldet. Beim Umstieg beachten.
 - **API-only-Playlists im Dropdown** (Z. 136, 137).
 - **Zeitzone über `TZ=Europe/Berlin`** (Z. 132, 141) – TVC-Dateinamen, Cron, Order-Stempel; ohne TZ sortieren TVC-Dateien falsch.
@@ -235,7 +235,7 @@ Paketplan:
 
 ### M5 Review · e5843a5
 - SCN-Regel gegen Skript geklärt: auch Verschwinden eines bereits markierten Eintrags → SCN (Skript-Logik zitiert in DECISIONS; reference/scripts.md korrigiert).
-- Behoben: **Schutz gegen Massen-Entfernung** (≥ 5 und > 50 % weg → Abbruch, Button "Trotzdem übernehmen"), erster Sync ohne lesbaren TVC-Ordner schlägt fehl, Suche/Beschreibungen respektieren deaktivierte Library, "ausstehend" erst nach erstem Sync, "Neu"-Filter, `TZ=Europe/Berlin` als Dockerfile-Default.
+- Behoben: **Schutz gegen Massen-Entfernung** (Schwelle mit Freigabe-Button, inzwischen entfernt, s. u.), erster Sync ohne lesbaren TVC-Ordner schlägt fehl, Suche/Beschreibungen respektieren deaktivierte Library, "ausstehend" erst nach erstem Sync, "Neu"-Filter, `TZ=Europe/Berlin` als Dockerfile-Default.
 - M5 fertig.
 
 ### M6a – yt-dlp-Verwaltung & Task-Konfiguration · 41d64ba

@@ -234,8 +234,6 @@ type harness struct {
 	pid   models.PlaylistID
 	now   time.Time
 	cfg   models.PlaylistAPISync
-	// accept is passed as AcceptRemovals to the next syncs
-	accept bool
 }
 
 const tvcFolderPath = "Backup/TVC/yt_music.json"
@@ -321,7 +319,7 @@ func (h *harness) idle() {
 func (h *harness) sync() models.Job {
 	h.t.Helper()
 	h.now = h.now.Add(24 * time.Hour)
-	j, err := h.svc.EnqueueSync(h.ctx, h.pid, h.accept, jobs.Options{})
+	j, err := h.svc.EnqueueSync(h.ctx, h.pid, jobs.Options{})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -713,8 +711,8 @@ func TestOrderFollowsYouTube(t *testing.T) {
 	}
 }
 
-// More than half of the playlist vanishing at once is refused (no state, no SCN) until it is confirmed.
-func TestMassRemovalNeedsConfirmation(t *testing.T) {
+// An error-free API response is the truth, however much of the playlist it drops.
+func TestLargeRemovalIsApplied(t *testing.T) {
 	h := newHarness(t)
 	raw, items := legacyFile(t)
 	h.dav.add(tvcFolderPath+"/2026_11_23_23_30.json", raw)
@@ -722,27 +720,9 @@ func TestMassRemovalNeedsConfirmation(t *testing.T) {
 	h.mustSucceed(h.sync())
 
 	h.yt.set(items[:40])
-	j := h.sync()
-	if j.State != models.JobStateFailed || j.Error == nil || !IsMassRemoval(*j.Error) {
-		t.Fatalf("job %s %v", j.State, j.Error)
-	}
-	for _, s := range h.scn.Titles("") {
-		if strings.HasPrefix(s, "Removed video") {
-			t.Fatalf("mass removal must not notify: %q", s)
-		}
-	}
-	if h.item(items[100].ID).RemovedAt != nil || len(h.dav.putList()) != 0 {
-		t.Fatal("mass removal must not be stored or exported")
-	}
-	a, err := h.db.GetPlaylistAPISync(h.ctx, h.pid)
-	if err != nil || a.LastError == nil || !IsMassRemoval(*a.LastError) {
-		t.Fatalf("last error %+v %v", a, err)
-	}
-
-	h.accept = true
 	h.mustSucceed(h.sync())
 	if h.item(items[100].ID).RemovedAt == nil || len(h.dav.putList()) != 1 {
-		t.Fatal("confirmed removal must be stored and exported")
+		t.Fatal("removal must be stored and exported")
 	}
 	n := 0
 	for _, s := range h.scn.Titles("") {
@@ -752,21 +732,6 @@ func TestMassRemovalNeedsConfirmation(t *testing.T) {
 	}
 	if n != len(items)-40 {
 		t.Fatalf("%d removal SCNs, want %d", n, len(items)-40)
-	}
-}
-
-func TestMassRemovalRule(t *testing.T) {
-	d := Diff{Prev: make([]string, 9), Removed: make([]Change, 4)}
-	if _, mass := massRemoval(d); mass {
-		t.Fatal("4 of 9 is not a mass removal")
-	}
-	d.Removed = make([]Change, 5)
-	if _, mass := massRemoval(d); !mass {
-		t.Fatal("5 of 9 is a mass removal")
-	}
-	d.Prev, d.Removed = make([]string, 4), make([]Change, 4)
-	if _, mass := massRemoval(d); mass {
-		t.Fatal("below the minimum count")
 	}
 }
 
