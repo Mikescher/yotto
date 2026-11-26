@@ -114,3 +114,7 @@ Paketplan:
 - Behoben: **Schutz gegen Massen-Entfernung** (≥ 5 und > 50 % weg → Abbruch, Button "Trotzdem übernehmen"), erster Sync ohne lesbaren TVC-Ordner schlägt fehl, Suche/Beschreibungen respektieren deaktivierte Library, "ausstehend" erst nach erstem Sync, "Neu"-Filter, `TZ=Europe/Berlin` als Dockerfile-Default.
 - M5 fertig.
 
+### M6a – yt-dlp-Verwaltung & Task-Konfiguration · 41d64ba
+- `ytdlp.update` (GitHub-Release + Checksumme, täglich), yt-dlp-Seite (Presets, globale Args, Rate/Sleep, Proxy als Secret, Cookie-Upload mit Ablaufwarnung), Download-Abschnitt im Formular, Argument-Bau mit Golden-Tests gegen yt-backup, `import-ytbackup` (Kopie: 21 Tasks / 18 Playlists, idempotent), Matrix-Spalte.
+- Hinweis: Audio-Tasks sind zweite Tasks derselben Playlist (PLAN §2); Import aktiviert Module nur mit `-enable`. deno lokal nicht installiert (im Image vorhanden). 10 DECISIONS-Einträge.
+
