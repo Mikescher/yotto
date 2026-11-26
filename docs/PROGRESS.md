@@ -146,3 +146,8 @@ Paketplan:
 - Routen-Test über alle 81 Routen (schlägt bei neuer Route ohne Regel fehl); gefundene Lücke (Dedup-Event im Verlauf fremder Playlist) behoben. Kinder-Kriterium ✓ (Test + Browser).
 - Offen: Viewer auf /admin bekommt schlichten 403-Text. TestCancel-Testrace erneut behoben (10/10 grün). 10 DECISIONS-Einträge.
 
+### M8b – Mobil & iOS-Wiedergabe · 867e51d
+- HLS (VOD-Playlist aus ffprobe-Dauer, 6-s-TS-Segmente, ein fortlaufender ffmpeg je Zuschauer, Signatur für Playlist+Segmente) für iOS/Chrome/Android; Firefox behält Live-Leiste. iOS-"Automatisch": nur MP4/M4V/MOV direkt. Touch-Vorschau, 44-px-Tap-Flächen, Doppeltipp ±10 s.
+- Geprüft: HLS per ffprobe/ffmpeg gegen laufenden Server (36 Segmente lückenlos), Chrome iPhone-Emulation + Android-Emulator; Lighthouse mobil A11y 100, BP 100, SEO 91, LCP 2,2 s, CLS 0.
+- Nicht prüfbar: echtes iPhone/iOS-Safari. M8 fertig. 9 DECISIONS-Einträge.
+
