@@ -3,7 +3,7 @@ module yotto
 go 1.26.10
 
 require (
-	git.blackforestbytes.com/BlackForestBytes/goext v0.0.648
+	git.blackforestbytes.com/BlackForestBytes/goext v0.0.649
 	github.com/a-h/templ v0.3.1001
 	github.com/evanw/esbuild v0.28.2
 	github.com/gin-gonic/gin v1.12.0

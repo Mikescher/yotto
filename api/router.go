@@ -42,6 +42,7 @@ func NewRouter(app *application.Application) *Router {
 			SuppressGinLogs:       langext.PTrue,
 			BufferBody:            langext.PFalse,
 			Timeout:               new(120 * time.Second),
+			ReadHeaderTimeout:     new(10 * time.Second),
 			ListenerBeforeRequest: []func(g *gin.Context){mw.BeforeNoRoute},
 			ListenerAfterRequest:  []func(g *gin.Context, resp ginext.HTTPResponse){mw.AfterNoRoute},
 			DebugTrimHandlerPrefixes: []string{
