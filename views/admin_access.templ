@@ -1,17 +1,13 @@
 package views
 
-import (
-	"strconv"
-
-	"yotto/models"
-)
+import "yotto/models"
 
 templ AdminAccessPage(d AdminAccessData) {
 	@AdminLayout("Zugang", "access") {
 		<div class="lhead">
 			<h1>Zugang</h1>
 			<div class="stats">
-				<span>{ strconv.Itoa(len(d.Rows)) } Zugänge</span>
+				<span>{ accessCount(len(d.Rows)) }</span>
 			</div>
 			<div class="act">
 				<a class="btn pri" href="/admin/access/new#detail">
@@ -155,7 +151,7 @@ templ accountDetail(f AccountForm, pls []models.Playlist, flash string) {
 							} else {
 								nie
 							}
-							<span class="faint">· { strconv.FormatInt(f.Sessions, 10) } aktive Sitzungen</span>
+							<span class="faint">· { sessionCount(f.Sessions) }</span>
 							if f.CreatedAt != nil {
 								<span class="faint">· angelegt { FormatTime(*f.CreatedAt) }</span>
 							}
@@ -169,7 +165,7 @@ templ accountDetail(f AccountForm, pls []models.Playlist, flash string) {
 
 // playlistScope renders "alle / Auswahl" plus one checkbox per playlist; the checkboxes count only for "Auswahl".
 templ playlistScope(all bool, sel map[models.PlaylistID]bool, pls []models.Playlist, hint string) {
-	<span class="lbl">Playlists</span>
+	<span class="lbl lbl-top">Playlists</span>
 	<div class="acc-scope">
 		<div class="acc-role">
 			<label><input type="radio" name="scope" value="all" checked?={ all }/> alle</label>

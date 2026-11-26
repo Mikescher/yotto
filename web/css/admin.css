@@ -221,3 +221,4 @@ a.hc:hover .ct { color: var(--fg); }
 .acc-scope { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .acc-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 12px; max-width: 640px; }
 .acc-scope:has(input[value="all"]:checked) .acc-checks { opacity: .45; }
+.acc-checks label { min-width: 0; overflow-wrap: anywhere; }

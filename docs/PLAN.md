@@ -60,7 +60,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 |---|---|
 | `settings` | Key/Value (Seitentitel, Parallelität je Worker-Pool `job_parallelism.<pool>`, Job-Aufbewahrung, Transcode-Profil, Dry-Run, HMAC-Secret, …) |
 | `accounts` | name, password (**Klartext**, gewollt), role (admin/viewer), all_playlists, created/last_login |
-| `account_playlists` | Einschränkung pro Account |
+| `account_playlists` | Einschränkung pro Viewer ohne `all_playlists` (account, playlist; beide kaskadieren). Die Playlists von "Bibliothek ohne Login" stehen in `settings` (`access.anonymous`, `access.anonymous_playlists` = `*` oder IDs) |
 | `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
 | `connections` | type, name, config (JSON, inkl. Secrets), last_test_ok/result/at |
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
@@ -157,6 +157,9 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
 
 - Job-Typen: `library.scan`, `media.thumb`, `media.preview`, `media.transcode`, `ytdlp.update`, `download.playlist` (Zeitplan `download:<playlist>`),
   `apisync.playlist`, `order.push`, `thumbexport.playlist`, `notify.send`, `maintenance.*` (Cache aufräumen, Job-Logs rotieren). DB-Backups laufen extern.
+- Job-Logs: ein Log endet bei 20 MB; `maintenance.jobs_cleanup` (täglich) löscht beendete Jobs samt Log nach N Tagen, Logs ohne Job
+  und, solange der Log-Ordner über der Grenze `job_log_limit_mb` (Standard 1 GB) liegt, die ältesten Logs beendeter Jobs (die Jobs bleiben).
+  Das Änderungslog wird nie gelöscht.
 - Persistiert in `jobs`. Nach einem Neustart werden laufende Jobs als abgebrochen markiert, wartende neu eingereiht.
 - Worker-Pool je Typ mit konfigurierbarer Parallelität; Dedupe über `key` (z. B. `preview:<videoID>`).
 - Fortschritt + Logzeilen: Log als Datei `/app/logs/jobs/<id>.log`, Fortschritt gedrosselt in der DB.
@@ -199,7 +202,9 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   VLC-Stream, YouTube. Default je Playlist, umschaltbar über einen Icon-Button in der Bibliothek. Bei externen Modi
   (Download, VLC, YouTube) öffnet ein Klick auf das Video direkt das Ziel; ein ⓘ-Button an der Karte führt zur Detailseite.
 - **Raw-seekable**: `ginext.Seekable` (http.ServeContent) → korrekte Ranges, auch > 2 GB.
-- **Medien-URLs** sind signiert (HMAC, Ablaufzeit 24 h), damit VLC-Links und Downloads ohne Cookie funktionieren. Sie entstehen erst
+- **Medien-URLs** sind signiert (HMAC über Pfad, Account, Ablauf und das aktuelle Passwort des Accounts, Ablaufzeit 24 h), damit VLC-Links
+  und Downloads ohne Cookie funktionieren. Ein neues Passwort oder ein gelöschter Account macht sie ungültig, entzogene Playlists wirken
+  sofort (Prüfung bei jedem Request). Sie entstehen erst
   beim Klick über `/go/<videoID>/<modus>` (302 auf signierte URL, `vlc://…` oder die Originalseite); der Player nutzt das Session-Cookie.
 
 ### Cache-Layout (neu)
@@ -274,7 +279,14 @@ Ziele außerhalb der Bibliothek merkt sich `thumbexport_items`. Dry-Run protokol
   einmal ins Log geschrieben. `yotto reset-password` als Notausgang.
 - Login nur mit Passwort, ohne Benutzernamen. Passwörter müssen eindeutig sein, das Passwort bestimmt den Account.
 - Rollen: `admin` (alles), `viewer` (nur Bibliothek, optional auf Playlists beschränkt).
-  Optional "Bibliothek ohne Login" (anonymer Viewer mit konfigurierbaren Playlists).
+  Optional "Bibliothek ohne Login" (anonymer Viewer "Gast" mit konfigurierbaren Playlists, standardmäßig aus).
+- Verwaltung → Zugang: Accounts anlegen/ändern/löschen, Passwort im Klartext (mindestens 6 Zeichen, eindeutig; "Neu generieren"),
+  Rolle, Playlists (alle/Auswahl), letzter Login. Der letzte Admin und der eigene Zugang lassen sich nicht herabstufen/löschen.
+  Neues Passwort oder neue Rolle beenden die Sessions des Accounts (außer der eigenen aktuellen); Playlist-Änderungen wirken ab dem
+  nächsten Request, weil Account und Playlists bei jedem Request frisch geladen werden.
+- Sichtbarkeit: eine Regel (`canBrowse`: Playlist + Bibliotheksmodul aktiv, Account darf die Playlist sehen) für Seiten, Fragmente,
+  JSON, Suche, Dropdown, Verlauf und alle `/media`- und `/go`-Routen; fremde Playlists/Videos antworten mit 404. Ein Test läuft alle
+  registrierten Routen ab (`api/access_test.go`); eine neue Route ohne Zugriffsregel lässt ihn scheitern.
 - Session-Cookie (HttpOnly, SameSite=Lax), CSRF-Token für mutierende Requests (Double-Submit-Cookie `yotto_csrf` +
   Formularfeld `_csrf` bzw. Header `X-CSRF-Token`, Cross-Site-Requests über `Sec-Fetch-Site`, ersatzweise `Origin`, abgelehnt), Login-Rate-Limit (je IP und global).
 

@@ -1,6 +1,7 @@
 package views
 
 import (
+	"strconv"
 	"time"
 
 	"yotto/models"
@@ -82,4 +83,18 @@ func deleteAccountTitle(f AccountForm) string {
 		return "Den eigenen Zugang kann nur ein anderer Admin löschen"
 	}
 	return "Zugang löschen"
+}
+
+func accessCount(n int) string {
+	if n == 1 {
+		return "1 Zugang"
+	}
+	return strconv.Itoa(n) + " Zugänge"
+}
+
+func sessionCount(n int64) string {
+	if n == 1 {
+		return "1 aktive Sitzung"
+	}
+	return strconv.FormatInt(n, 10) + " aktive Sitzungen"
 }
