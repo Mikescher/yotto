@@ -20,6 +20,7 @@ import (
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"github.com/rs/zerolog/log"
 )
 
 // TaskRun is one download task inside a running download job.
@@ -218,6 +219,15 @@ func taskSummary(t models.DownloadTask, out taskOutcome, dry bool, err error) st
 		parts = append(parts, "Fehler")
 	}
 	return t.Name + ": " + strings.Join(parts, ", ")
+}
+
+// CleanTmp removes the working directories of all download jobs; call it before the job queue starts (a killed
+// server leaves them behind).
+func (s *Service) CleanTmp() {
+	root := filepath.Join(s.conf.TmpDir, "download")
+	if err := os.RemoveAll(root); err != nil {
+		log.Warn().Err(err).Str("dir", root).Msg("Failed to clean download temp directory")
+	}
 }
 
 // cleanTmp removes the directories of download jobs that no longer run (crash, restart).

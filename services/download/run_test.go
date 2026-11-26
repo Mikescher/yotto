@@ -883,3 +883,13 @@ func TestDownloadRefusesTargetInLibrary(t *testing.T) {
 		t.Fatal("wrote into the library")
 	}
 }
+
+func TestCleanTmpOnStart(t *testing.T) {
+	h := newHarness(t)
+	left := filepath.Join(h.tmp, "download", "JOBkilled", "task", "out")
+	if err := os.MkdirAll(left, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.CleanTmp()
+	h.tmpEmpty()
+}

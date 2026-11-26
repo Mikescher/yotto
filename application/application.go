@@ -217,6 +217,7 @@ func (a *Application) DryRun(ctx context.Context) (bool, error) {
 
 // StartBackground starts job queue and scheduler and queues the startup scan of all libraries.
 func (a *Application) StartBackground(ctx context.Context) error {
+	a.Download.CleanTmp()
 	if err := a.Jobs.Start(ctx); err != nil {
 		return err
 	}
