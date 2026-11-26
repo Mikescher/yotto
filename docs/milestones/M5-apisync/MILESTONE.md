@@ -30,7 +30,7 @@ in die Nextcloud geschrieben. Die UI zeigt gelöschte und ausstehende Videos, di
 - [x] Vergleich gegen die letzte Datei im Ordner (wie bisher) **und** gegen DB-Stand
 
 ### Historien-Import
-- [ ] `cmd/scripts/import-tvc <ordner> --playlist <id> --db …`: alle historischen JSONs chronologisch einspielen →
+- [x] `cmd/scripts/import-tvc <ordner> --playlist <id> --db …`: alle historischen JSONs chronologisch einspielen →
       `yt_items` (first_seen/removed_at) und `yt_item_titles` ab 2015; idempotent
 
 ### UI

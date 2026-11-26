@@ -141,6 +141,7 @@ var eventChips = map[models.EventType][2]string{
 	models.EventYTTitleChanged:       {"YT-Titel", "warn"},
 	models.EventTVCWritten:           {"TVC", "ok"},
 	models.EventOrderReordered:       {"Order", ""},
+	models.EventYTImported:           {"TVC-Import", "acc"},
 }
 
 func eventChipLabel(t models.EventType) string {

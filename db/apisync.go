@@ -238,3 +238,70 @@ func (d *Database) VideosByYoutubeID(ctx context.Context, pid models.PlaylistID)
 	}
 	return res, nil
 }
+
+// ListPlaylistYTItemTitles returns the title rows of all items of a playlist by video and seen_from.
+func (d *Database) ListPlaylistYTItemTitles(ctx context.Context, pid models.PlaylistID) ([]models.YTItemTitle, error) {
+	r, err := sq.QueryAll[models.YTItemTitle](ctx, d.sq, "SELECT * FROM yt_item_titles WHERE playlist_id = :pid ORDER BY video_id, seen_from",
+		sq.PP{"pid": pid}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query yt item titles")
+	}
+	return r, nil
+}
+
+// HasAPIYTData reports whether the API sync has stored anything for the playlist (a run, or rows of source api).
+func (d *Database) HasAPIYTData(ctx context.Context, pid models.PlaylistID) (bool, error) {
+	type row struct {
+		N int64 `db:"n"`
+	}
+	r, err := sq.QuerySingle[row](ctx, d.sq, `SELECT
+			(SELECT COUNT(*) FROM playlist_apisync WHERE playlist_id = :pid AND last_sync_at IS NOT NULL)
+			+ (SELECT COUNT(*) FROM yt_items WHERE playlist_id = :pid AND source = 'api')
+			+ (SELECT COUNT(*) FROM yt_item_titles WHERE playlist_id = :pid AND source = 'api') AS n`,
+		sq.PP{"pid": pid}, sq.SModeFast, sq.Safe)
+	if err != nil {
+		return false, dbErr(err, "failed to query api sync state")
+	}
+	return r.N > 0, nil
+}
+
+// ReplaceYTHistory writes the complete state of a playlist's items (all columns, first_seen and source included) and
+// replaces all its title rows, in one transaction. Items not listed are kept.
+func (d *Database) ReplaceYTHistory(ctx context.Context, pid models.PlaylistID, items []models.YTItem, titles []models.YTItemTitle) error {
+	return d.Tx(ctx, func(q sq.Queryable) error {
+		for _, it := range items {
+			if _, err := q.Exec(ctx, `
+				INSERT INTO yt_items (playlist_id, video_id, position, position_rev, extra_positions, title, channel_id, channel_title,
+				                      privacy_status, duration_ms, published_at, added_at, details_at, source, first_seen, last_seen,
+				                      removed_at, unavailable_since)
+				VALUES (:pid, :vid, :pos, :rev, :xp, :title, :cid, :ct, :ps, :dur, :pub, :add, :det, :src, :fs, :ls, :rm, :un)
+				ON CONFLICT (playlist_id, video_id) DO UPDATE SET
+					position = excluded.position, position_rev = excluded.position_rev, extra_positions = excluded.extra_positions,
+					title = excluded.title, channel_id = excluded.channel_id, channel_title = excluded.channel_title,
+					privacy_status = excluded.privacy_status, duration_ms = excluded.duration_ms, published_at = excluded.published_at,
+					added_at = excluded.added_at, details_at = excluded.details_at, source = excluded.source,
+					first_seen = excluded.first_seen, last_seen = excluded.last_seen,
+					removed_at = excluded.removed_at, unavailable_since = excluded.unavailable_since`,
+				sq.PP{
+					"pid": pid, "vid": it.VideoID, "pos": it.Position, "rev": it.PositionRev, "xp": it.ExtraPositions, "title": it.Title,
+					"cid": it.ChannelID, "ct": it.ChannelTitle, "ps": it.PrivacyStatus, "dur": it.DurationMS,
+					"pub": unixMilliPtr(it.PublishedAt), "add": unixMilliPtr(it.AddedAt), "det": unixMilliPtr(it.DetailsAt),
+					"src": it.Source, "fs": it.FirstSeen.UnixMilli(), "ls": it.LastSeen.UnixMilli(),
+					"rm": unixMilliPtr(it.RemovedAt), "un": unixMilliPtr(it.UnavailableSince),
+				}); err != nil {
+				return dbErr(err, "failed to save yt item")
+			}
+		}
+		if _, err := q.Exec(ctx, "DELETE FROM yt_item_titles WHERE playlist_id = :pid", sq.PP{"pid": pid}); err != nil {
+			return dbErr(err, "failed to clear yt item titles")
+		}
+		for _, t := range titles {
+			if _, err := q.Exec(ctx, `INSERT INTO yt_item_titles (playlist_id, video_id, title, seen_from, seen_to, source)
+				VALUES (:pid, :vid, :title, :from, :to, :src)`,
+				sq.PP{"pid": pid, "vid": t.VideoID, "title": t.Title, "from": t.SeenFrom.UnixMilli(), "to": t.SeenTo.UnixMilli(), "src": t.Source}); err != nil {
+				return dbErr(err, "failed to save yt item title")
+			}
+		}
+		return nil
+	})
+}

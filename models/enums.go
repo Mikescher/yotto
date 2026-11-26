@@ -44,6 +44,7 @@ const (
 	EventYTTitleChanged       EventType = "yt.title_changed"       // YouTube-Titel geändert
 	EventTVCWritten           EventType = "tvc.written"            // TVC aktualisiert
 	EventOrderReordered       EventType = "order.reordered"        // Reihenfolge von YouTube übernommen
+	EventYTImported           EventType = "yt.imported"            // TVC-Historie importiert
 )
 
 type JobState string //@enum:type
