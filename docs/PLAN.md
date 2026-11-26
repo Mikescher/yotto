@@ -82,14 +82,17 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `event_videos` | alle Videos eines Sammel-Events (für den Verlauf eines Videos) |
 
 Video-Zuordnung zwischen Datei und API-Eintrag läuft über die YouTube-ID aus `info.json`. Dadurch zeigt die UI
-**"auf YT gelöscht"** (Datei da, API sagt entfernt/"Deleted video") und **"ausstehend"** (API kennt es, Datei fehlt).
+**"auf YT gelöscht"** (Datei da, API sagt entfernt/"Deleted video") und **"ausstehend"** (API kennt es, Datei fehlt;
+Platzhalter-Karte mit YouTube-Link, nur bei aktivem API-Sync). Eine Playlist mit API-Sync, aber ohne Bibliothek ist trotzdem
+ansehbar: alle Einträge, die die YouTube-Playlist je hatte, als Platzhalter (gelöschte mit ihrem letzten echten Titel).
 
 ### Änderungslog
 
 Jede fachliche Änderung schreibt ein Event: neues Video in Playlist gefunden, Video heruntergeladen, Duplikat übersprungen,
 Preview/Thumbnail erzeugt, Thumbnail exportiert, TVC-Datei geschrieben, Video als gelöscht markiert, Titel geändert,
 Order committed, Einstellung geändert, Job fehlgeschlagen/wiederhergestellt. Verwaltung → Änderungslog filtert nach Art,
-Playlist und Zeitraum; die Watch-Seite zeigt die Events eines Videos im Tab "Verlauf".
+Playlist und Zeitraum; die Watch-Seite zeigt im Tab "Verlauf" den YouTube-Stand (zuerst/zuletzt gesehen, entfernt/nicht verfügbar),
+die Titelhistorie aus `yt_item_titles` und die Events des Videos (gelöscht mit Hinweis "SCN gesendet", Scan, Medien).
 Massen-Events (z. B. 900 Previews nach einer Migration) werden pro Job zusammengefasst. Events werden nie gelöscht.
 API (`services/events`): `Write(ctx, Entry)` schreibt sofort; `NewBatch()` bzw. in Jobs `r.Events()` sammelt und schreibt
 am Ende je Typ + Playlist bis 10 Einzel-Events, darüber ein Sammel-Event (`{count, items}`, alle Videos in `event_videos`).
@@ -279,7 +282,7 @@ Ziel: Server rendert die komplette Seite. JS ergänzt Interaktion, ohne selbst S
 
 | Bereich | Seiten |
 |---|---|
-| Bibliothek | Top-Bar: Logo, **Playlist-Dropdown** (gruppiert, durchsuchbar), Suche, Icon-Buttons mit Dropdown für Ansicht (Grid, Grid klein, Grid groß, Detailliert, Kompakt, Timeline), Sortierung, Breite, **Filter** (Popover: Status, Dauer, Upload-Jahr, Uploader) und Wiedergabemodus. Aktive Filter und Suche als Chips mit × über der Liste. Keine Seitenleiste. |
+| Bibliothek | Top-Bar: Logo, **Playlist-Dropdown** (gruppiert, durchsuchbar), Suche, Icon-Buttons mit Dropdown für Ansicht (Grid, Grid klein, Grid groß, Detailliert, Kompakt, Timeline), Sortierung, Breite, **Filter** (Popover: Status Neu/Gelöscht/Ausstehend – nur die Status, die Karten der Playlist haben können, mehrere = oder –, Dauer, Upload-Jahr, Uploader; URL `?f=new&f=gone&f=pending`) und Wiedergabemodus. Aktive Filter und Suche als Chips mit × über der Liste. Keine Seitenleiste. |
 | Wiedergabe | Watch-Seite: Player, dezenter Icon-Button für den Modus, Download, YouTube-Link; Tabs Beschreibung / Timeline / Datei & Metadaten / Verlauf; "Weiter in …" |
 | Verwaltung | **Übersicht** (Einstieg: Kennzahlen, Gesundheit Playlists × Module, Probleme, Systeminfos wie ffmpeg-/yt-dlp-/deno-Version, Speicher, letzte Änderungen), **Änderungslog**, Playlists (Liste + Module), Jobs (Tabelle + Live-Log), Cache, yt-dlp (Presets, globale Argumente, Cookies), Verbindungen, Zugang, Einstellungen (Allgemein, Transcoding, Parallelität, Dry-Run) |
 | Sonstiges | Login, Fehlerseiten, `/api/health` |

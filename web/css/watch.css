@@ -82,3 +82,4 @@
 @media (max-width: 760px) {
   .hlist li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+.tabs { scroll-margin-top: calc(var(--top-h) + env(safe-area-inset-top, 0px) + 8px); }

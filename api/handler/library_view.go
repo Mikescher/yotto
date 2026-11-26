@@ -122,7 +122,11 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	var lv apisync.LibraryView
 	var def views.LibraryState
 	if cur.APIOnly() {
-		lv = apisync.APIOnlyLibrary(items)
+		titles, err := h.app.DB.ListPlaylistYTItemTitles(ctx, cur.ID)
+		if err != nil {
+			return ginext.Error(err)
+		}
+		lv = apisync.APIOnlyLibrary(items, titles)
 		def = views.LibraryState{View: models.LibraryViewCompact, Sort: models.LibrarySortOrderAsc, Width: models.LibraryWidthNormal, Mode: models.PlayModeAuto}
 		if cur.APISync.ReverseOrder {
 			def.Sort = models.LibrarySortOrderDesc

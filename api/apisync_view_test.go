@@ -62,10 +62,14 @@ func TestLibraryShowsYouTubeState(t *testing.T) {
 	}
 
 	v := videoByTitle(t, app, pid, "Über Alles")
+	if err := app.Events.Write(context.Background(), events.Entry{Type: models.EventYTRemoved, Text: "Unavailable on YouTube (Deleted video): 'Ueber Alles (alt)'",
+		PlaylistID: new(string(pid)), Details: map[string]any{"yt": "abc123", "notified": true}, Videos: []models.VideoID{v.ID}}); err != nil {
+		t.Fatal(err)
+	}
 	watch := c.get("/watch/" + string(v.ID) + "?tab=history").Body.String()
 	for _, want := range []string{
 		`id="tab-history" role="tabpanel">`, `<span class="chip bad">gelöscht</span> seit 2017-03-01 „Deleted video“`, `<span>„Ueber Alles (alt)“</span>`,
-		`>2016-03-01</span>`, `TVC-Historie`, `>auf YT gelöscht</a>`, `<h3>Ereignisse</h3>`,
+		`>2016-03-01</span>`, `TVC-Historie`, `>auf YT gelöscht</a>`, `Unavailable on YouTube (Deleted video): &#39;Ueber Alles (alt)&#39;`, `>SCN gesendet</span>`,
 	} {
 		if !strings.Contains(watch, want) {
 			t.Errorf("history tab lacks %q", want)
@@ -91,13 +95,14 @@ func TestAPIOnlyPlaylist(t *testing.T) {
 	}
 	t0 := time.Date(2020, 1, 1, 10, 0, 0, 0, time.Local)
 	importTVC(t, app, pl.ID,
-		tvcSnap(t0, tvc.Video{ID: "x1", Title: "Erstes"}, tvc.Video{ID: "x2", Title: "Zweites"}),
-		tvcSnap(t0.AddDate(0, 1, 0), tvc.Video{ID: "x1", Title: "Erstes"}),
+		tvcSnap(t0, tvc.Video{ID: "x1", Title: "Erstes"}, tvc.Video{ID: "x2", Title: "Zweites"}, tvc.Video{ID: "x3", Title: "Drittes"}),
+		tvcSnap(t0.AddDate(0, 1, 0), tvc.Video{ID: "x1", Title: "Erstes"}, tvc.Video{ID: "x3", Title: "Private video"}),
 	)
 
 	body := c.get("/p/" + string(pl.ID)).Body.String()
 	for _, want := range []string{
-		`data-view="compact"`, `href="https://www.youtube.com/watch?v=x1"`, `class="vc ph gone"`, `data-yt="x2"`, `2 Videos`, `1 auf YT gelöscht`,
+		`data-view="compact"`, `href="https://www.youtube.com/watch?v=x1"`, `class="vc ph gone"`, `data-yt="x2"`, `3 Videos`, `2 auf YT gelöscht`,
+		`title="Auf YouTube öffnen">Drittes</a>`, `auf YouTube „Private video“`,
 		`noch nicht synchronisiert`, `aria-checked="true" href="/p/` + string(pl.ID) + `"`,
 	} {
 		if !strings.Contains(body, want) {

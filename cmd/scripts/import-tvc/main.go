@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -205,7 +206,12 @@ func readFolder(dir string, loc *time.Location) ([]apisync.HistorySnapshot, []st
 		}
 		videos, err := tvc.Parse(raw)
 		if err != nil {
-			broken = append(broken, n+": "+err.Error())
+			reason := err.Error()
+			var syntax any
+			if jerr := json.Unmarshal(raw, &syntax); jerr != nil {
+				reason += ": " + jerr.Error()
+			}
+			broken = append(broken, n+": "+reason)
 			continue
 		}
 		if bad := invalidEntry(videos); bad != "" {

@@ -1,6 +1,6 @@
 # M5 – Playlist-API-Sync (TVC)
 
-**Status:** in Arbeit · **Abhängigkeiten:** M4
+**Status:** fertig · **Abhängigkeiten:** M4
 
 ## Ziel
 
@@ -34,14 +34,19 @@ in die Nextcloud geschrieben. Die UI zeigt gelöschte und ausstehende Videos, di
       `yt_items` (first_seen/removed_at) und `yt_item_titles` ab 2015; idempotent
 
 ### UI
-- [ ] Karten-Badges: "gelöscht", "ausstehend" (Platzhalter-Karte ohne Datei), "neu"; Filter-Status entsprechend erweitern
-- [ ] Footer: Anzahl "auf YT gelöscht", letzter Sync
-- [ ] Watch-Seite Tab "Verlauf": Titelhistorie, hinzugefügt/entfernt, gesendete Benachrichtigungen (aus `events`)
-- [ ] Playlists ohne lokale Bibliothek (nur API-Sync) trotzdem ansehbar (Liste mit YouTube-Links)
+- [x] Karten-Badges: "gelöscht", "ausstehend" (Platzhalter-Karte ohne Datei), "neu"; Filter-Status entsprechend erweitern
+- [x] Footer: Anzahl "auf YT gelöscht", letzter Sync
+- [x] Watch-Seite Tab "Verlauf": Titelhistorie, hinzugefügt/entfernt, gesendete Benachrichtigungen (aus `events`)
+- [x] Playlists ohne lokale Bibliothek (nur API-Sync) trotzdem ansehbar (Liste mit YouTube-Links)
 
 ## Akzeptanzkriterien
 
 - Für yt_favorites erzeugt der Export bei unveränderter Playlist keine neue Datei; bei Änderung eine Datei, die
   das alte Skript identisch erzeugt hätte.
+  *Geprüft mit Fake-API/-WebDAV und echten TVC-Dateien (Golden-Tests, `TestUnchangedPlaylistWritesNoFile`,
+  `TestChangeWritesLegacyFile`); ein Lauf gegen die echte YouTube-API steht aus (Umstieg, M9).*
 - Nach dem Import der Historie zeigt ein Video mit bekannter Umbenennung die alten Titel mit Datum.
+  *Geprüft: `import-tvc` mit den 787 echten yt_favorites-Dateien (~2,5 s), „Hexagons are the Bestagons“ (thOifuHs6eY)
+  zeigt im Tab „Verlauf“ zehn Titel mit Zeitraum, u. a. „Why Hexagons Are the Best Shape“.*
 - Eine im Test entfernte Video-ID erzeugt genau eine SCN.
+  *Geprüft mit Fake-SCN (`TestRemovedIDNotifiesOnce`, `TestDeletionMarkerRules`); echter SCN-Versand nicht geprüft.*
