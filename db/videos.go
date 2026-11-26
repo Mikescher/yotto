@@ -79,7 +79,7 @@ func (d *Database) CountVideoSidecarErrors(ctx context.Context, pid models.Playl
 }
 
 // videoListColumns select from videoListFrom; ffprobe values fill in what info.json does not have.
-const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.scan_sig, v.extractor_id, v.title, substr(v.description, 1, 240) AS desc_head,
+const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.scan_sig, v.extractor, v.extractor_id, v.title, substr(v.description, 1, 240) AS desc_head,
 	v.upload_date, COALESCE(v.duration, pr.duration) AS duration, v.uploader, v.view_count, COALESCE(v.width, pr.width) AS width,
 	COALESCE(v.height, pr.height) AS height, v.thumb_path, v.first_seen_at,
 	ts.created_at AS thumb_s_at, tm.created_at AS thumb_m_at, pv.created_at AS preview_at, pv.meta AS preview_meta`

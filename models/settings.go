@@ -19,6 +19,11 @@ const (
 	SettingTranscodeLiveLimit    SettingKey = "transcode.live_limit"
 	// GB of finished transcodes kept below /cache/transcode
 	SettingTranscodeCacheLimit SettingKey = "transcode.cache_limit_gb"
+
+	SettingOrderRemote SettingKey = "order.git_remote"
+	SettingOrderBranch SettingKey = "order.git_branch"
+	// OpenSSH private key (PEM) for the order repository; never shown in the UI
+	SettingOrderSSHKey SettingKey = "order.git_ssh_key"
 )
 
 // SettingJobParallelism is the number of concurrent jobs in a worker pool.

@@ -57,6 +57,7 @@ type VideoListItem struct {
 	Size        int64      `db:"size"`
 	MTime       time.Time  `db:"mtime"`
 	ScanSig     string     `db:"scan_sig"`
+	Extractor   *string    `db:"extractor"`
 	ExtractorID *string    `db:"extractor_id"`
 	Title       string     `db:"title"`
 	DescHead    *string    `db:"desc_head"`
@@ -73,6 +74,8 @@ type VideoListItem struct {
 	ThumbMAt    *time.Time `db:"thumb_m_at"`
 	PreviewAt   *time.Time `db:"preview_at"`
 	PreviewMeta *string    `db:"preview_meta"`
+	// OrderRank is the position in the playlist order (0 = first), filled by ordersync.Rank.
+	OrderRank int `db:"-"`
 }
 
 // SourceURL is the page of the video at its origin (only http/https), or "".

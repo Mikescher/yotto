@@ -112,6 +112,10 @@ var eventChips = map[models.EventType][2]string{
 	models.EventAccountPasswordReset: {"Konto", ""},
 	models.EventLibraryScanFailed:    {"Scan-Fehler", "bad"},
 	models.EventJobFailed:            {"Job-Fehler", "bad"},
+	models.EventOrderImported:        {"Order", "acc"},
+	models.EventOrderAppended:        {"Order", ""},
+	models.EventOrderCommitted:       {"Order", "ok"},
+	models.EventOrderKeyGenerated:    {"Order", ""},
 }
 
 func eventChipLabel(t models.EventType) string {

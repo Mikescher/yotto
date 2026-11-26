@@ -1,0 +1,146 @@
+file     E3E7678C0F0233363BAC5BC873289E423977D736726DB7634B32C49386BD99A2                                        
+file     91A0B2EB95A5C609A634D0CA550403E6A6ECD753AB2A2549690BA0A9775B20EA                                        
+file     7A69D26F35BE5F479B6EFDBB080EF05A77A3AB35B5AE5BF3633631A70E5191D0                                        
+file     59690734E2AB1B50D3C49722F050B0507FDF79688925086E9C7E5A571DEC0789                                        
+file     8220707108EC8768FE045F79A82DB5D2D78CAB8ED9459E18FD9E545AACE320AB                                        
+file     79E94EDB8A44E3082041DAD6A896A45412519609866A0592F9BC238C3822D379                                        
+file     F2A088B570555CC589F45174317CDF075079E2E469D8FB42D7E983315E80C9A9                                        
+file     2C40C1E3CBEF0B96275FB4A8281F534ECADF50A8DB5B994EE9D6B4DCED6F5A82                                        
+file     46CB40A7FBD57A4AF8D31D6F4B3B0D4176073C2BE131EC3CF426C0FBE98374B1                                        
+file     A5E88FAC564854525C6E49FA4E7A1419A70B283C96E799D8359112C91A12CD24                                        
+file     CB8EA38AE2FA3034583D39387B230910F992AAD5DFD188CA37B24B867A058F22                                        
+file     A970DA5269742920B91883C0084CCDA082EFD4A3A8AA8AFB4C09F51DC99DC8D1                                        
+file     FEE0438E99FCF326ABCBB31CB14ADDCACD989887181B4B58F0EDE88C9AE23B58                                        
+file     BF0F1AF4BAAEE9884AA17368FEFC8EFF75ABCC32FB6812B1553123A0448884FB                                        
+file     0147DB99BF55EA8AE2C033513C7902E1831CAA094B13C5738F7EFBEE8DD6CB6B                                        
+file     E651732FAD499283AB77CA179407FBF8038D70E144D06B7441742A933F9A5601                                        
+file     6607D38F6FB1D50DE3B1457A84275F115E688EFBBFD0DFE2BF24758D4F5D8EE6                                        
+file     A0DC527AEE85B20BFCA149CE9AFAD3C60A32DE91CBB891C6A0980FC5B74F4F52                                        
+file     4F2B1D4FFBBF6C76932ED2A476B574AC57ED0E21F46AD676EB95C8EA83721974                                        
+file     6EAE228E67AB75674E9315D052907A2D03CDDEF82CDBE0BD4DAFF8916A7DD6C2                                        
+file     FC8374E207A9249C852B20FA5FA30B82C2CD1820FD3D111C26E32A1648D21E35                                        
+file     5783A4A1B97072DB27E9F155F67CCFCAB523D5BA5AE9E7457B5196C7613623B3                                        
+file     717CDB0DC4D6F8E0BD18D563A67FBE82FD7A7183520CDD661546752A2722D4D9                                        
+file     8B63ACBE30E5CDEF51474D0E7BB937612DBDE1A8B9CE06396C96525FE7908928                                        
+file     80DE0C447EF84697F32E9CB2EFDFC08587F43FAACBA0AFE2B47743D1B611FEA3                                        
+file     84B47FD175091CE0EDAE46326CF4037779C5DFB3A83923434FFDEEC75148145A                                        
+file     0D40F92679F29B28EC16CD849DADC3F9E18BF8BE300A66705B719C083B48B4CF                                        
+file     4A3993DF3AFAD517864C45187C64A3AAEFD2C9D4CCB3003A27C38A9EC24095DA                                        
+file     EA4CE49EA64BCA86E3DA327DAB60B369D434ABFA5E6F724F10BA964D9F3D66F1                                        
+file     6AF1B0BB0054A0007DF5B94CCFF084C1FE280F03E631B6A2D4CF8634EF11067A                                        
+file     7F315324B34DCD72B842F9B881602ADF731EB390A53FADC996DA0F61A91DB7B7                                        
+file     CA4871D21E3DF842306AA5444B2FFA0B8C8ADFB4AB13DFAAF651039258A90CE6                                        
+file     BAE6D5356E6EC7C1AA7CD3D56875D0EC598829D42B16CD3D9E7CCECC35F8EEF5                                        
+file     72107D01E8452E67307EE4C9D894CD3AE75FCBC1DDB752D301E1FDFEF8A22E6C                                        
+file     E2674267014F4B7814925C621CC4C47C3BE487ECA9B2629BDFBC522E6866656D                                        
+file     54DE42BF2DEE1C3F706EFAE86E6E9B5C0F87B04AF49838C2324C735D235EF861                                        
+file     45360E8BB99366C867FF55E9F4A8402176FD82736512AC9F9B6EBF6F3C87FF78                                        
+file     7D13DAA074B7F5CB9DADBC87863D3862E1A39C985CE8BCB3127B80F523BD4DC8                                        
+file     052A6B22A8B26CCFE9918CD40C19CD30A4E0366C88E4B539A21ADB14395341E0                                        
+file     C102AB120D3E94FC69348EB3A04B5C1D64EBD3A342088E71CAA46858AD7A94B3                                        
+file     5B43035A1C3FBA552256846C086E0BF56AC162FB0FAF373D388D3A1BA9F86521                                        
+file     09946ECD9C0431B209BB9FFD628AAA84A411E492C0FEBFC579DEBF51A25896D3                                        
+file     103C02D5012CB0E202EAF00E42BC0A929EA0060BCA1B8469B1F7AF40EA7E1B27                                        
+file     F1E06CBE8F6339892E37E2618BAF19395103A7AFFE4C21FE456FFE79F0E6A15D                                        
+file     C54CCE4D5871805A590D875F0D3A5D7C2A433ED5C73429BA20A5DB428682339D                                        
+file     59775B879C745FAAF49EA02608650B8451DBBF739529BE92B6BE318F3271FB0C                                        
+file     81437B5EFC086406C4038C074513A1A3239E393227EC3181A2038C0A908DEDBE                                        
+file     F5F492F97F23D030E8BC418C07EA0749A44F95094520A50C927F66538F007BB1                                        
+file     77A1A2441AB3053B903C7B75CC2CB47EDBC71A760775F663BAA5A1BDBABA8EA6                                        
+file     B4F5D72C7D8EEA4B686EE0F30A718732AF30C1AACC13B8D28DC5F8019A72A7D8                                        
+file     3F08D05CD575C1A181075E2DC1CE58AB820F884197F82677CD849EA22A9AC3A7                                        
+file     83F12F8D671AEACF91B708822BF0670554F4C43B7B2A3512E7A12BD7D91F072D                                        
+file     DCEA3C6F4CCCCA72789367839E0A1034ADCFE48BAC0593A8EE8CC814347FEF79                                        
+file     ACFDCA6773391D64E32DF07A11057EBAC924F8C2A894BAD2A8E97BC176488820                                        
+filename 01 - Code_Geass_Opening_1_HD.mkv                                                                         [2020-10-07 12:08]    // (auto-add)
+filename 02 - Death_Note_Opening_1_HD_720p.mkv                                                                    [2020-10-07 12:08]    // (auto-add)
+filename 03 - Opening_1_Full_Metal_Alchemist_Brotherhood.mkv                                                      [2020-10-07 12:08]    // (auto-add)
+filename 04 - Fullmetal_Alchemist_opening_1_Melissa_episodes_2-13.webm                                            [2020-10-07 12:08]    // (auto-add)
+filename 05 - Elfen_Lied_Soundtrack_-_Lilium_Extended_Version_HD.mkv                                              [2020-10-07 12:08]    // (auto-add)
+filename 06 - Mirai_Nikki_Opening_1_VOSTFR.mp4                                                                    [2020-10-07 12:08]    // (auto-add)
+filename 07 - Kill_la_Kill_Opening_2.mkv                                                                          [2020-10-07 12:08]    // (auto-add)
+filename 08 - Intro_One_Punch_Man.mkv                                                                             [2020-10-07 12:08]    // (auto-add)
+filename 09 - Shingeki_no_Kyojin_OP_Opening_-_Guren_no_Yumiya_-_Linked_Horizon.mp4                                [2020-10-07 12:08]    // (auto-add)
+filename 09 - Shingeki_No_Kyojin_Opening_1_With_Lyrics.mp4                                                        [2020-10-07 12:08]    // (auto-add)
+filename 10 - OP_2_FULL-_Shingeki_no_Kyojin_Opening_2_FULL_HD.mkv                                                 [2020-10-07 12:08]    // (auto-add)
+filename 11 - Soul_Eater_Opening_1_-_Resonance_English_Lyrics.mkv                                                 [2020-10-07 12:08]    // (auto-add)
+filename 12 - Steins_Gate_Opening_HD_1080p_Creditless.mkv                                                         [2020-10-07 12:08]    // (auto-add)
+filename 13 - Charlotte_Op_Opening_-_Bravely_You_Lyric.mkv                                                        [2020-10-07 12:08]    // (auto-add)
+filename 14 - Kono_Subarashii_Sekai_ni_Shukufuku_wo_Opening.mp4                                                   [2020-10-07 12:08]    // (auto-add)
+filename 15 - Karton_AMV_-_ZEST_JP_ENG_FR_Subs.mkv                                                                [2020-10-07 12:08]    // (auto-add)
+filename 15 - karton_amv_-_zest.mkv                                                                               [2020-10-07 12:08]    // (auto-add)
+filename 16 - A_Certain_Scientific_Railgun_opening_1_S1_HD.mkv                                                    [2020-10-07 12:08]    // (auto-add)
+filename 16 - Only_My_Railgun_Toaru_Kagaku_no_Railgun_Opening.mkv                                                 [2020-10-07 12:08]    // (auto-add)
+filename 16 - To_Aru_Kagaku_no_Railgun_-_OP_Sub_Esp_HD.mkv                                                        [2020-10-07 12:08]    // (auto-add)
+filename 17 - Mob_Psycho_100_-_Opening_99.mkv                                                                     [2020-10-07 12:08]    // (auto-add)
+filename 17 - Mob_Psycho_100_Opening.mkv                                                                          [2020-10-07 12:08]    // (auto-add)
+filename 18 - paranoia_agent_opening.mkv                                                                          [2020-10-07 12:08]    // (auto-add)
+filename 19 - Uso...Fullmetal_Alchemist_-_Brotherhood.webm                                                        [2020-10-07 12:08]    // (auto-add)
+filename 20 - Psycho_Pass_OP_2_v2_1080p.mkv                                                                       [2020-10-07 12:08]    // (auto-add)
+filename 21 - YOUJO_SENKI_Ending_With_Video.mp4                                                                   [2020-10-07 12:08]    // (auto-add)
+filename 22 - Youjo_Senki_Saga_of_Tanya_the_Evil_OpeningJINGO_JUNGLE_by_MYTH_ROID.mp4                             [2020-10-07 12:08]    // (auto-add)
+filename 23 - Railgun_S_OP_720p.mkv                                                                               [2020-10-07 12:08]    // (auto-add)
+filename 23 - To_aru_Kagaku_no_Railgun_S_opening_1.mkv                                                            [2020-10-07 12:08]    // (auto-add)
+filename 24 - Gintama_Opening_1.mkv                                                                               [2020-10-07 12:08]    // (auto-add)
+filename 25 - MAD_TRASH_CANDY_GRANRODEO.mkv                                                                       [2020-10-07 12:08]    // (auto-add)
+filename 26 - OP_-_Bungo_Stray_Dogs_2.mp4                                                                         [2020-10-07 12:08]    // (auto-add)
+filename 27 - Psycho-pass_ED_1_-_Monster_without_a_name_Creditless.mkv                                            [2020-10-07 12:08]    // (auto-add)
+filename 28 - Psycho-Pass_Opening_1_Creditless.mkv                                                                [2020-10-07 12:08]    // (auto-add)
+filename 29 - DARLING_in_the_FRANXX_-_Opening_HD.mkv                                                              [2020-10-07 12:08]    // (auto-add)
+filename 29 - Darling_in_the_FranXX_OP_-_Kiss_of_Death_subbed_+_lyrics_in_description.mkv                         [2020-10-07 12:08]    // (auto-add)
+filename 30 - LOG_HORIZON_OP_2_-_DATABASE.mkv                                                                     [2020-10-07 12:08]    // (auto-add)
+filename 31 - Digimon_Adventure_-_Leb_deinen_Traum.mkv                                                            [2020-10-07 12:08]    // (auto-add)
+filename 32 - Pokemon_Theme_Song_Music_Video.mkv                                                                  [2020-10-07 12:08]    // (auto-add)
+filename 33 - Release_the_spyce_-_OP.mkv                                                                          [2020-10-07 12:08]    // (auto-add)
+filename 33 - RELEASE_THE_SPYCE_Opening_Full_Spatto_Spy_Spyce_by_Tsukikage.webm                                   [2020-10-07 12:08]    // (auto-add)
+filename 33 - TV_RELEASE_THE_SPYCE_OP.mkv                                                                         [2020-10-07 12:08]    // (auto-add)
+filename 34 - Phi_Brain_Kami_no_Puzzle_Season_3_-_Opening_Destiny_720p.mp4                                        [2020-10-07 12:08]    // (auto-add)
+filename 35 - Devilman_Crybaby_OP.webm                                                                            [2020-10-07 12:08]    // (auto-add)
+filename 36 - Tensei_shitara_Slime_Datta_Ke_-_Opening_1.mkv                                                       [2020-10-07 12:08]    // (auto-add)
+filename 36 - Tensei_Shitara_Slime_Datta_Ken_OP_Opening_HD.mkv                                                    [2020-10-07 12:08]    // (auto-add)
+filename 37 - The_Promised_Neverland_OP_Opening_HD.webm                                                           [2020-10-07 12:08]    // (auto-add)
+filename 38 - EVANGELION_OPENING_4K.webm                                                                          [2020-10-07 12:08]    // (auto-add)
+filename 38 - Evangelion_Opening.mkv                                                                              [2020-10-07 12:08]    // (auto-add)
+filename 38 - Neon_Genesis_Evangelion_A_Cruel_Angel_s_Thesis_Anime_Intro_Opening_Theme_HD_BluRay_Best_Quality.mkv [2020-10-07 12:08]    // (auto-add)
+filename 39 - 1_OP_Good_Morning_World.mkv                                                                         [2020-10-07 12:08]    // (auto-add)
+filename 40 - Attack_On_Titan_Season_3_Part_2_-_Opening_60FPS_1080p.mp4                                           [2020-10-07 12:08]    // (auto-add)
+filename 41 - Dororo_2019_OP_-_Kaen_with_Lyrics.mp4                                                               [2020-10-07 12:08]    // (auto-add)
+filename 42 - Shingeki_no_Kyojin_Attack_on_Titan_Opening_1.mkv                                                    [2020-10-07 12:08]    // (auto-add)
+filename Attack On Titan - OP1 - Guren no Yumiya.webm                                                             [2021-02-14 01:38]    // (auto-add) Attack On Titan - OP1 - Guren no Yumiya
+Youtube  AttackOnTitan_OP2_JiyuunoTsubasa                                                                         [2021-02-14 01:38]    // (auto-add) Attack On Titan - OP2 - Jiyuu no Tsubasa (Attack On Titan - OP2 - Jiyuu no Tsubasa.webm)
+Youtube  AttackOnTitan_OP5_ShoukeitoShikabanenoMichi                                                              [2021-02-14 01:38]    // (auto-add) Attack On Titan - OP5 - Shoukei to Shikabane no Michi (Attack On Titan - OP5 - Shoukei to Shikabane no Michi.webm)
+Youtube  BungouStrayDogs_OP1_TrashCandy                                                                           [2021-02-14 01:38]    // (auto-add) Bungou Stray Dogs - OP1 - Trash Candy (Bungou Stray Dogs - OP1 - Trash Candy.webm)
+Youtube  BungouStrayDogs_OP2_ReasonLiving                                                                         [2021-02-14 01:38]    // (auto-add) Bungou Stray Dogs - OP2 - Reason Living (Bungou Stray Dogs - OP2 - Reason Living.webm)
+Youtube  Charlotte_OP1_BravelyYou                                                                                 [2021-02-14 01:38]    // (auto-add) Charlotte - OP1 - Bravely You (Charlotte - OP1 - Bravely You.webm)
+Youtube  CodeGeass_OP1_COLORS                                                                                     [2021-02-14 01:38]    // (auto-add) Code Geass - OP1 - COLORS (Code Geass - OP1 - COLORS.webm)
+filename Darling in the FranXX - OP1 - Kiss of Death.webm                                                         [2021-02-14 01:38]    // (auto-add) Darling in the FranXX - OP1 - Kiss of Death
+Youtube  DeathNoteOP1_TheWorld                                                                                    [2021-02-14 01:38]    // (auto-add) Death Note OP1 - The World (Death Note OP1 - The World.webm)
+filename Devilman Crybaby - OP1 - MAN HUMAN.webm                                                                  [2021-02-14 01:38]    // (auto-add) Devilman Crybaby - OP1 - MAN HUMAN
+Youtube  Dororo_OP1_Kaen                                                                                          [2021-02-14 01:38]    // (auto-add) Dororo - OP1 - Kaen (Dororo - OP1 - Kaen.webm)
+Youtube  Dr.Stone_OP1_GoodMorningWorld                                                                            [2021-02-14 01:38]    // (auto-add) Dr. Stone - OP1 - Good Morning World! (Dr. Stone - OP1 - Good Morning World!.webm)
+Youtube  ElfenLied_OP1_Lilium                                                                                     [2021-02-14 01:38]    // (auto-add) Elfen Lied - OP1 - Lilium (Elfen Lied - OP1 - Lilium.webm)
+Youtube  FullmetalAlchemist_OP1_Melissa                                                                           [2021-02-14 01:38]    // (auto-add) Fullmetal Alchemist - OP1 - Melissa (Fullmetal Alchemist - OP1 - Melissa.webm)
+filename Fullmetal Alchemist Brotherhood - ED1 - USO.webm                                                         [2021-02-14 01:38]    // (auto-add) Fullmetal Alchemist Brotherhood - ED1 - USO
+filename Fullmetal Alchemist Brotherhood - OP1 - again.webm                                                       [2021-02-14 01:38]    // (auto-add) Fullmetal Alchemist Brotherhood - OP1 - again
+Youtube  Gintama_OP1_Pray                                                                                         [2021-02-14 01:38]    // (auto-add) Gintama - OP1 - Pray (Gintama - OP1 - Pray.webm)
+Youtube  KilllaKill_OP2_ambiguous                                                                                 [2021-02-14 01:38]    // (auto-add) Kill la Kill - OP2 - ambiguous (Kill la Kill - OP2 - ambiguous.webm)
+Youtube  KonosubaOP1_fantasticdreamer                                                                             [2021-02-14 01:38]    // (auto-add) Konosuba OP1 - fantastic dreamer (Konosuba OP1 - fantastic dreamer.webm)
+Youtube  LogHorizon_OP1_Database                                                                                  [2021-02-14 01:38]    // (auto-add) Log Horizon - OP1 - Database (Log Horizon - OP1 - Database.webm)
+Youtube  MiraiNikki_OP1_KuusouMesorogiwi                                                                          [2021-02-14 01:38]    // (auto-add) Mirai Nikki - OP1 - Kuusou Mesorogiwi (Mirai Nikki - OP1 - Kuusou Mesorogiwi.webm)
+Youtube  MobPsycho100_OP1_99                                                                                      [2021-02-14 01:38]    // (auto-add) Mob Psycho 100 - OP 1 - 99 (Mob Psycho 100 - OP 1 - 99.webm)
+filename Neon Genesis Evangelion OP1 - Zankoku na Tenshi no Thesis.webm                                           [2021-02-14 01:38]    // (auto-add) Neon Genesis Evangelion OP1 - Zankoku na Tenshi no Thesis
+Youtube  OnePunchMan_OP1_OkoreruKonushiniHiwoTsukero                                                              [2021-02-14 01:38]    // (auto-add) One Punch Man - OP1 - Okoreru Konushi ni Hi wo Tsukero (One Punch Man - OP1 - Okoreru Konushi ni Hi wo Tsukero.webm)
+Youtube  ParanoiaAgent_OP1_YumenoShimaShinenKouen                                                                 [2021-02-14 01:38]    // (auto-add) Paranoia Agent - OP1 - Yume no Shima Shinen Kouen (Paranoia Agent - OP1 - Yume no Shima Shinen Kouen.webm)
+Youtube  Phi-Brain_OP3_Destiny                                                                                    [2021-02-14 01:38]    // (auto-add) Phi-Brain - OP3 - Destiny (Phi-Brain - OP3 - Destiny.webm)
+Youtube  PsychoPass_ED1_NamaenonaiKaibutsu                                                                        [2021-02-14 01:38]    // (auto-add) Psycho Pass - ED1 - Namae no nai Kaibutsu (Psycho Pass - ED1 - Namae no nai Kaibutsu.webm)
+Youtube  PsychoPass_OP1_abnormalize                                                                               [2021-02-14 01:38]    // (auto-add) Psycho Pass - OP1 - abnormalize (Psycho Pass - OP1 - abnormalize.webm)
+Youtube  PsychoPass_OP2_OutofControl                                                                              [2021-02-14 01:38]    // (auto-add) Psycho Pass - OP2 - Out of Control (Psycho Pass - OP2 - Out of Control.webm)
+Youtube  ReleasetheSpyce_OP1_SpattoSpySpyce                                                                       [2021-02-14 01:38]    // (auto-add) Release the Spyce - OP1 - Spatto! Spy & Spyce (Release the Spyce - OP1 - Spatto! Spy & Spyce.webm)
+Youtube  SagaofTanyatheEvil_ED2_LosLosLos                                                                         [2021-02-14 01:38]    // (auto-add) Saga of Tanya the Evil  - ED2 - Los! Los! Los! (Saga of Tanya the Evil  - ED2 - Los! Los! Los!.webm)
+Youtube  SagaofTanyatheEvil_OP1_JINGOJUNGLE                                                                       [2021-02-14 01:38]    // (auto-add) Saga of Tanya the Evil  - OP1 - JINGO JUNGLE (Saga of Tanya the Evil  - OP1 - JINGO JUNGLE.webm)
+Youtube  SoulEater_OP1_Resonance                                                                                  [2021-02-14 01:38]    // (auto-add) Soul Eater - OP1 - Resonance (Soul Eater - OP1 - Resonance.webm)
+Youtube  Steins;Gate_OP1_HackingtotheGate                                                                         [2021-02-14 01:38]    // (auto-add) Steins;Gate - OP1 - Hacking to the Gate (Steins;Gate - OP1 - Hacking to the Gate.webm)
+Youtube  TenseishitaraSlimeDattaKen_OP1_Namelessstory                                                             [2021-02-14 01:38]    // (auto-add) Tensei shitara Slime Datta Ken - OP1 - Nameless story (Tensei shitara Slime Datta Ken - OP1 - Nameless story.webm)
+filename The Promised Neverland - OP1 - Touch Off.webm                                                            [2021-02-14 01:38]    // (auto-add) The Promised Neverland - OP1 - Touch Off
+filename Toaru Kagaku no Railgun - OP1 - Only My Railgun.webm                                                     [2021-02-14 01:38]    // (auto-add) Toaru Kagaku no Railgun - OP1 - Only My Railgun
+Youtube  ToaruKagakunoRailgunS_OP1_Sistersnoise                                                                   [2021-02-14 01:38]    // (auto-add) Toaru Kagaku no Railgun S - OP1 - Sisters noise (Toaru Kagaku no Railgun S - OP1 - Sisters noise.webm)

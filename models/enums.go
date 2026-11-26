@@ -29,6 +29,10 @@ const (
 	EventCacheMigrated        EventType = "cache.migrated"         // Cache übernommen
 	EventLibraryScanFailed    EventType = "library.scan_failed"    // Scan fehlgeschlagen
 	EventJobFailed            EventType = "job.failed"             // Job fehlgeschlagen
+	EventOrderImported        EventType = "order.imported"         // Reihenfolge importiert
+	EventOrderAppended        EventType = "order.appended"         // Reihenfolge ergänzt
+	EventOrderCommitted       EventType = "order.committed"        // Order committed
+	EventOrderKeyGenerated    EventType = "order.key_generated"    // SSH-Key erzeugt
 )
 
 type JobState string //@enum:type
@@ -101,4 +105,12 @@ const (
 	PlayModeDownload  PlayMode = "download"  // Download
 	PlayModeVLC       PlayMode = "vlc"       // VLC-Stream
 	PlayModeYouTube   PlayMode = "youtube"   // YouTube
+)
+
+type OrderLineKind string //@enum:type
+
+const (
+	OrderLineEntry   OrderLineKind = "entry"   // Eintrag
+	OrderLineComment OrderLineKind = "comment" // Kommentar
+	OrderLineError   OrderLineKind = "error"   // unlesbar
 )
