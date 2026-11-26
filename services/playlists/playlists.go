@@ -539,11 +539,7 @@ func (s *Service) downloadFields(ctx context.Context, in download.Input) (map[st
 	}
 	tasks := make([]string, len(in.Tasks))
 	for i, t := range in.Tasks {
-		conn := ""
-		if t.TargetConnectionID != nil {
-			conn = connNames[*t.TargetConnectionID]
-		}
-		tasks[i] = download.TaskSummary(t, presetNames[t.PresetID], conn)
+		tasks[i] = download.TaskSummary(t, presetNames[t.PresetID], connNames)
 	}
 	return map[string]any{
 		"enabled": in.Config.Enabled, "cron": in.Cron, "notify": in.Config.Notify, "dry_run": in.Config.DryRun, "tasks": tasks,

@@ -111,13 +111,13 @@ var (
 
 // outputParser follows yt-dlp's --newline output: progress, problems and the videos yt-dlp starts.
 type outputParser struct {
-	mu        sync.Mutex
-	item      int
-	items     int
-	percent   float64
-	problems  []Problem
-	formats   map[string]bool
-	onLine    func(line string)
+	mu         sync.Mutex
+	item       int
+	items      int
+	percent    float64
+	problems   []Problem
+	formats    map[string]bool
+	onLine     func(line string)
 	onProgress func(item, items int, percent float64)
 }
 

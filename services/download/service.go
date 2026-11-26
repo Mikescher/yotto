@@ -216,13 +216,16 @@ func (s *Service) usages(ctx context.Context) ([]connections.Usage, error) {
 	return res, nil
 }
 
-// TaskSummary is a short description of a task for change events: "name: preset → target".
-func TaskSummary(t models.DownloadTask, presetName string, connName string) string {
-	target := t.TargetPath
-	if t.TargetConnectionID != nil {
-		target = connName + ":" + t.TargetPath
+// TaskSummary is a short description of a task for change events: "name: preset → target [template] archive …".
+// connNames resolves the connections of target and archive.
+func TaskSummary(t models.DownloadTask, presetName string, connNames map[models.ConnectionID]string) string {
+	loc := func(conn *models.ConnectionID, p string) string {
+		if conn == nil {
+			return p
+		}
+		return connNames[*conn] + ":" + p
 	}
-	s := t.Name + ": " + presetName + " → " + target + " [" + t.OutputTemplate + "]"
+	s := t.Name + ": " + presetName + " → " + loc(t.TargetConnectionID, t.TargetPath) + " [" + t.OutputTemplate + "] archive " + loc(t.ArchiveConnectionID, t.ArchivePath)
 	if !t.Enabled {
 		s += " (off)"
 	}

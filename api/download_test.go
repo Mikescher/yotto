@@ -142,6 +142,13 @@ func TestAdminPlaylistDownloadModule(t *testing.T) {
 	if rec := c.post("/admin/playlists/"+string(id), form, nil); !strings.Contains(rec.Header().Get("Location"), "msg=unchanged") {
 		t.Fatalf("no-op update: %q", rec.Header().Get("Location"))
 	}
+	form.Set("dl_task_archive_path", "Musik/Youtube/Audio.archive")
+	if rec := c.post("/admin/playlists/"+string(id), form, nil); !strings.Contains(rec.Header().Get("Location"), "msg=saved") {
+		t.Fatalf("archive-only update: %q", rec.Header().Get("Location"))
+	}
+	if after, _ := app.DB.ListDownloadTasks(ctx, &id); after[0].ArchivePath != "Musik/Youtube/Audio.archive" {
+		t.Fatalf("archive not saved: %q", after[0].ArchivePath)
+	}
 
 	// a used preset cannot be deleted; the connection lists the task
 	if rec := c.post("/admin/ytdlp/presets/"+string(mp3.ID)+"/delete", url.Values{"_csrf": {csrf}}, nil); !strings.Contains(rec.Body.String(), "Musik · Audio") {
