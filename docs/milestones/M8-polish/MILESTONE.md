@@ -17,7 +17,7 @@ Shell auf dem Server möglich.
   `api/access_test.go`)
 
 ### Mobil
-- [x] Touch: Tippen auf Thumbnail startet die Frame-Vorschau, große Tap-Flächen, Player-Gesten (Doppeltipp ±10 s)
+- [x] Touch: Tippen auf Thumbnail öffnet das Video (Frame-Vorschau nur bei Maus-Hover), große Tap-Flächen, Player-Gesten (Doppeltipp ±10 s)
 - [x] iOS: "Automatisch" wählt Transcode für nicht abspielbare Container/Codecs, `playsinline`; Transcode als HLS
   (`/media/hls/<id>/index.m3u8`, Segmente on demand, natives Seeking)
 - [x] Lighthouse-Check der Bibliothek auf Mobilgeräten (Werte in DECISIONS.md)
@@ -37,7 +37,7 @@ Shell auf dem Server möglich.
 - "Kinder"-Zugang: erfüllt – `api/access_test.go` (Akzeptanztest mit eingeschränktem Viewer, direkte URLs, Suche, signierte Links,
   Sweep über alle Routen inkl. `/media/hls/:id/:file`).
 - Bibliothek am iPhone ohne Zoomen bedienbar: in Chrome mit iPhone-Emulation (390 × 844, Touch) geprüft – kein horizontales Scrollen,
-  Bottom-Sheets, Tippen → Vorschau → Öffnen, Tap-Flächen ≥ 44 px, Lighthouse mobil Barrierefreiheit 100. Auf einem echten iPhone
+  Bottom-Sheets, Tippen → Öffnen, Tap-Flächen ≥ 44 px, Lighthouse mobil Barrierefreiheit 100. Auf einem echten iPhone
   **nicht prüfbar (iOS-Gerät fehlt)**.
 - Jedes Video abspielbar: HLS gegen den laufenden Server validiert (`ffprobe` auf die Playlist: H.264/AAC, Dauer 210,419 s; `ffmpeg -i
   <playlist> -c copy` lädt alle 36 Segmente lückenlos; Sprung auf Segment 30/31/12 mit passenden Zeitstempeln), in Chrome 158 (iPhone-UA,
