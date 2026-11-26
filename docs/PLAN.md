@@ -84,7 +84,9 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 
 Video-Zuordnung zwischen Datei und API-Eintrag läuft über die YouTube-ID aus `info.json`. Dadurch zeigt die UI
 **"auf YT gelöscht"** (Datei da, API sagt entfernt/"Deleted video") und **"ausstehend"** (API kennt es, Datei fehlt;
-Platzhalter-Karte mit YouTube-Link, nur bei aktivem API-Sync nach einem erfolgreichen Lauf). Eine Playlist mit API-Sync, aber ohne Bibliothek ist trotzdem
+Platzhalter-Karte mit YouTube-Link, nur bei aktivem API-Sync nach einem erfolgreichen Lauf). Steht die ID im
+yt-dlp-Archive eines Download-Tasks der Playlist (Stand des letzten Laufs, Tabelle `download_archive_ids`), fehlt die
+Datei absichtlich (gelöscht, verschoben) und es gibt keine Platzhalter-Karte. Eine Playlist mit API-Sync, aber ohne Bibliothek ist trotzdem
 ansehbar: alle Einträge, die die YouTube-Playlist je hatte, als Platzhalter (gelöschte mit ihrem letzten echten Titel).
 
 ### Änderungslog

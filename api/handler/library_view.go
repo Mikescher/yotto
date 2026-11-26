@@ -136,7 +136,11 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		if err != nil {
 			return ginext.Error(err)
 		}
-		lv = apisync.AnnotateLibrary(vids, items, cur.HasSyncedAPI())
+		archived, err := h.app.DB.ArchivedVideoIDs(ctx, cur.ID)
+		if err != nil {
+			return ginext.Error(err)
+		}
+		lv = apisync.AnnotateLibrary(vids, items, archived, cur.HasSyncedAPI())
 		lib := cur.Library
 		def = views.LibraryState{
 			View:  library.ListView(lib.DefaultView),

@@ -285,6 +285,9 @@ func TestDownloadUploadsNewVideosOnce(t *testing.T) {
 	if st := h.storedTask(); st.LastSuccessAt == nil || st.LastError != nil {
 		t.Fatalf("task state %+v", st)
 	}
+	if ids, err := h.db.ArchivedVideoIDs(h.ctx, h.pl.ID); err != nil || len(ids) != 3 || !ids["vid00000001"] || !ids["vid00000004"] {
+		t.Fatalf("archived ids %v %v", ids, err)
+	}
 	if lg := h.log(j); strings.Contains(lg, " 25.0% of") || !strings.Contains(lg, "100% of") {
 		t.Fatal("progress lines in the log")
 	}

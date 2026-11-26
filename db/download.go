@@ -184,3 +184,35 @@ func (d *Database) CountTasksByPreset(ctx context.Context) (map[models.PresetID]
 	}
 	return res, nil
 }
+
+// SetDownloadArchiveIDs replaces the recorded archive content of a task.
+func (d *Database) SetDownloadArchiveIDs(ctx context.Context, id models.DownloadTaskID, videoIDs []string) error {
+	return d.Tx(ctx, func(q sq.Queryable) error {
+		if _, err := q.Exec(ctx, "DELETE FROM download_archive_ids WHERE task_id = :id", sq.PP{"id": id}); err != nil {
+			return dbErr(err, "failed to clear archive ids")
+		}
+		for _, v := range videoIDs {
+			if _, err := q.Exec(ctx, "INSERT OR IGNORE INTO download_archive_ids (task_id, video_id) VALUES (:id, :v)", sq.PP{"id": id, "v": v}); err != nil {
+				return dbErr(err, "failed to insert archive id")
+			}
+		}
+		return nil
+	})
+}
+
+// ArchivedVideoIDs returns the YouTube video ids in the archive of any download task of the playlist.
+func (d *Database) ArchivedVideoIDs(ctx context.Context, pid models.PlaylistID) (map[string]bool, error) {
+	type row struct {
+		VideoID string `db:"video_id"`
+	}
+	rows, err := sq.QueryAll[row](ctx, d.sq, "SELECT DISTINCT a.video_id FROM download_archive_ids a JOIN download_tasks t ON t.id = a.task_id WHERE t.playlist_id = :pid",
+		sq.PP{"pid": pid}, sq.SModeFast, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to list archived video ids")
+	}
+	res := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		res[r.VideoID] = true
+	}
+	return res, nil
+}

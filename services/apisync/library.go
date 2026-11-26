@@ -15,8 +15,9 @@ type LibraryView struct {
 }
 
 // AnnotateLibrary links the local videos to their YouTube entries and appends a placeholder for every entry still
-// listed on YouTube that has no local file, if withPending.
-func AnnotateLibrary(vids []models.VideoListItem, items []models.YTItem, withPending bool) LibraryView {
+// listed on YouTube that has no local file and is not in archived (downloaded once, then deleted or moved), if
+// withPending.
+func AnnotateLibrary(vids []models.VideoListItem, items []models.YTItem, archived map[string]bool, withPending bool) LibraryView {
 	byID := make(map[string]*models.YTItem, len(items))
 	for i := range items {
 		byID[items[i].VideoID] = &items[i]
@@ -41,7 +42,7 @@ func AnnotateLibrary(vids []models.VideoListItem, items []models.YTItem, withPen
 	}
 	for i := range items {
 		it := &items[i]
-		if local[it.VideoID] || it.RemovedAt != nil || it.UnavailableSince != nil {
+		if local[it.VideoID] || archived[it.VideoID] || it.RemovedAt != nil || it.UnavailableSince != nil {
 			continue
 		}
 		p := Placeholder(it)

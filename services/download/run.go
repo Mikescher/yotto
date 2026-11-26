@@ -279,6 +279,7 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 	}
 	tr.Archive = arch
 	r.Logf("Archive %s: %d Einträge", locationLabel(tr.Task.ArchiveConnectionID, tr.Task.ArchivePath), arch.Len())
+	s.recordArchive(ctx, r, tr.Task, arch)
 
 	if s.beforeDownload != nil {
 		if err := s.beforeDownload(ctx, r, tr); err != nil {
@@ -346,6 +347,9 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 		}
 	}
 	if archErr == nil {
+		if final.Changed() {
+			s.recordArchive(context.WithoutCancel(ctx), r, tr.Task, final)
+		}
 		for _, fn := range tr.afterWrite {
 			fn(context.WithoutCancel(ctx))
 		}
@@ -359,6 +363,13 @@ func (s *Service) runTask(ctx context.Context, r *jobs.Run, tr *TaskRun, cfg mod
 		return out, "", archErr
 	}
 	return out, kind, ytErr
+}
+
+// recordArchive stores the archive's video ids for the library, which hides pending entries that were downloaded once.
+func (s *Service) recordArchive(ctx context.Context, r *jobs.Run, t models.DownloadTask, a *Archive) {
+	if err := s.db.SetDownloadArchiveIDs(ctx, t.ID, a.YouTubeIDs()); err != nil {
+		r.Warnf("Archive-Inhalt nicht in der DB vermerkt: %s", err.Error())
+	}
 }
 
 // checkLocalPaths repeats the save-time check of local targets and archives against the current library folders:

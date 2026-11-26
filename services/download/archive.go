@@ -159,3 +159,17 @@ func entryVideoID(entry string) string {
 	}
 	return strings.TrimSpace(id)
 }
+
+// YouTubeIDs are the video ids of the archive's YouTube entries.
+func (a *Archive) YouTubeIDs() []string {
+	var res []string
+	for e := range a.entries {
+		if ext, id, ok := strings.Cut(e, " "); ok && strings.EqualFold(ext, "youtube") {
+			if id = strings.TrimSpace(id); id != "" {
+				res = append(res, id)
+			}
+		}
+	}
+	slices.Sort(res)
+	return res
+}
