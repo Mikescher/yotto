@@ -109,6 +109,15 @@ func (s *Service) thumb(ctx context.Context, lg Log, src Source, duration float6
 		lastErr = err
 	}
 
+	entries, err := s.db.ListCacheEntries(ctx, src.ID)
+	if err != nil {
+		return nil, err
+	}
+	// a failed forced re-render keeps valid thumbnails
+	if !ThumbStale(src, entries) && !ThumbFailed(src, entries) && findEntry(entries, models.CacheKindThumb, models.ThumbMedium).Path != nil {
+		return nil, lastErr
+	}
+
 	now := s.now()
 	// the source is kept, so a sidecar that appears later is tried again
 	failMeta, err := json.Marshal(models.ThumbMeta{Source: ThumbSource(src)})

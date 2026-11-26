@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	PoolTranscode = "transcode"
-	TypeTranscode = "media.transcode"
+	PoolTranscode        = "transcode"
+	TypeTranscode        = "media.transcode"
+	TypeTranscodeCleanup = "maintenance.transcode_cleanup"
 )
 
 // TranscodeParams: one job per playlist pre-transcodes the videos the browser cannot play directly (newest first);
@@ -63,6 +64,29 @@ func (s *Service) registerTranscodeJobs(j *jobs.Service) {
 		},
 		Run: s.runTranscode,
 	})
+	s.cleanupJob = jobs.Register(j, jobs.Definition[cacheMaintParams]{
+		Type:        TypeTranscodeCleanup,
+		Label:       "Transcode-Cache aufräumen",
+		Pool:        jobs.PoolMaintenance,
+		ManualStart: true,
+		Describe: func(ctx context.Context, _ cacheMaintParams) (jobs.Meta, error) {
+			return jobs.Meta{Key: TypeTranscodeCleanup, Title: "Transcode-Cache aufräumen"}, nil
+		},
+		Run: func(ctx context.Context, r *jobs.Run, _ cacheMaintParams) error {
+			res, err := s.CleanupTranscodes(ctx, r, r.Events())
+			if err != nil {
+				return err
+			}
+			r.SetResult(fmt.Sprintf("%d veraltet, %d wegen Größenlimit gelöscht (%s)", res.Stale, res.Evicted, fmtBytes(res.Freed)))
+			return nil
+		},
+	})
+}
+
+// EnqueueTranscodeCleanup queues deleting outdated transcodes and those above the size limit.
+func (s *Service) EnqueueTranscodeCleanup(ctx context.Context, o jobs.Options) (models.Job, error) {
+	j, _, err := s.cleanupJob.Enqueue(ctx, cacheMaintParams{}, o)
+	return j, err
 }
 
 // transcodeRun reports per-file ffmpeg progress as progress of the whole run (weighted by duration).
@@ -117,7 +141,7 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		if err != nil {
 			return err
 		}
-		if lib == nil {
+		if lib == nil || !lib.Enabled {
 			return jobs.Skip("Bibliothek nicht aktiv")
 		}
 		probe, err := s.db.GetVideoProbe(ctx, v.ID)
@@ -150,7 +174,7 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		return err
 	}
 	prof := ts.Build()
-	if _, err := s.CleanupTranscodes(ctx, r); err != nil {
+	if _, err := s.CleanupTranscodes(ctx, r, r.Events()); err != nil {
 		return err
 	}
 
@@ -203,6 +227,8 @@ func (s *Service) runTranscode(ctx context.Context, r *jobs.Run, p TranscodePara
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, errSourceChanged):
+			continue
 		case errors.Is(err, errCacheFull):
 			stats.skipped = len(todo) - i
 			r.Warnf("Transcode-Cache voll (%d GB): %d Videos übersprungen; neuere Transcodes werden nicht für ältere Videos verdrängt", ts.CacheLimitGB, stats.skipped)

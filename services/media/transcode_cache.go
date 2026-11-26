@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,11 +112,14 @@ func recency(r db.TranscodeCacheRow) time.Time {
 }
 
 // planEviction chooses the least recently used files to delete so that need more bytes fit below limit.
-// Only files used before `before` qualify (zero = all), and never those of `keep`; ok is false if that is not enough.
+// Only files used before `before` qualify (zero = all). The files of `keep` are neither victims nor counted: the new
+// transcode of that video replaces them. ok is false if that is not enough.
 func planEviction(items []cacheItem, need int64, limit int64, before time.Time, keep models.VideoID) ([]cacheItem, bool) {
 	var total int64
 	for _, it := range items {
-		total += it.Size
+		if it.VideoID != keep {
+			total += it.Size
+		}
 	}
 	if total+need <= limit {
 		return nil, true
@@ -161,7 +165,8 @@ func staleTranscode(r db.TranscodeCacheRow, p TranscodeProfile) bool {
 }
 
 // CleanupTranscodes deletes outdated transcodes and then the least recently used ones above the size limit.
-func (s *Service) CleanupTranscodes(ctx context.Context, lg Log) (CleanupResult, error) {
+// Deleted files are reported as one cache.cleaned event in b (may be nil).
+func (s *Service) CleanupTranscodes(ctx context.Context, lg Log, b *events.Batch) (CleanupResult, error) {
 	s.transcodeMu.Lock()
 	defer s.transcodeMu.Unlock()
 
@@ -199,8 +204,17 @@ func (s *Service) CleanupTranscodes(ctx context.Context, lg Log) (CleanupResult,
 		res.Evicted++
 		res.Freed += v.Size
 	}
-	if lg != nil && res.Stale+res.Evicted > 0 {
-		lg.Logf("Transcode-Cache: %d veraltet, %d wegen Größenlimit gelöscht (%s)", res.Stale, res.Evicted, fmtBytes(res.Freed))
+	if res.Stale+res.Evicted > 0 {
+		if lg != nil {
+			lg.Logf("Transcode-Cache: %d veraltet, %d wegen Größenlimit gelöscht (%s)", res.Stale, res.Evicted, fmtBytes(res.Freed))
+		}
+		if b != nil {
+			b.Add(events.Entry{
+				Type:    models.EventCacheCleaned,
+				Text:    fmt.Sprintf("Transcode cache cleaned: %d outdated, %d evicted by the size limit (%s)", res.Stale, res.Evicted, fmtBytes(res.Freed)),
+				Details: map[string]any{"stale": res.Stale, "evicted": res.Evicted, "bytes": res.Freed},
+			})
+		}
 	}
 	return res, nil
 }
@@ -226,12 +240,13 @@ func (s *Service) TouchTranscode(ctx context.Context, e models.CacheEntry) error
 // errCacheFull ends a pre-transcode run: older videos would not fit either.
 var errCacheFull = errors.New("transcode cache full")
 
-// transcodeStep transcodes one video into the cache. It returns errCacheFull without work when the file could only
-// be stored by evicting transcodes that were used after this video was downloaded.
-func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.Batch, src Source, p TranscodeProfile, limitGB int, duration float64) (int64, error) {
-	unlock := s.lock(src.ID)
-	defer unlock()
+// errSourceChanged discards a transcode whose video file changed (or vanished) while it was encoded.
+var errSourceChanged = errors.New("video file changed during the transcode")
 
+// transcodeStep transcodes one video into the cache. It returns errCacheFull without work when the file could only
+// be stored by evicting transcodes that were used after this video was downloaded. The encode runs without locks;
+// only storing the result takes the video lock and then transcodeMu.
+func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.Batch, src Source, p TranscodeProfile, limitGB int, duration float64) (int64, error) {
 	limit := int64(limitGB) << 30
 	items, err := s.cacheItems(ctx, p)
 	if err != nil {
@@ -250,8 +265,14 @@ func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.
 	if err != nil {
 		return 0, err
 	}
+	// the temp file sits next to its target, so the rename stays on one volume
 	tmp := filepath.Join(dir, string(src.ID)+"-"+p.Variant+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp"+p.Ext())
 	defer func() { _ = os.Remove(tmp) }()
+	work, cleanup, err := s.tmpDir("transcode-" + string(src.ID))
+	if err != nil {
+		return 0, err
+	}
+	defer cleanup()
 
 	meta, err := json.Marshal(models.TranscodeMeta{Format: p.Format, Sig: p.Sig})
 	if err != nil {
@@ -267,7 +288,7 @@ func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.
 		Context(ctx).
 		KillProcessGroup().
 		InheritEnv().
-		Dir(src.Root).
+		Dir(work).
 		Timeout(transcodeTimeout).
 		FailOnTimeout().
 		FailOnExitCode().
@@ -287,6 +308,20 @@ func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
+
+	unlock, err := s.lockCtx(ctx, src.ID)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if changed, err := s.sourceChanged(ctx, src); err != nil || changed {
+		if err == nil {
+			lg.Warnf("Transcode verworfen, die Datei hat sich währenddessen geändert: %s", src.Title)
+			err = errSourceChanged
+		}
+		return 0, err
+	}
+
 	if runErr != nil {
 		msg := "ffmpeg failed"
 		if errors.Is(runErr, cmdext.ErrTimeout) {
@@ -296,6 +331,14 @@ func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.
 			msg += ": " + t
 		}
 		err := exerr.Wrap(runErr, msg).WithType(yotto.ErrProcess).Build()
+		cur, dbErr := s.db.GetCacheEntry(ctx, src.ID, models.CacheKindTranscode, p.Variant)
+		if dbErr != nil {
+			return 0, dbErr
+		}
+		// a failed re-transcode keeps a usable file
+		if cur != nil && cur.Path != nil && cur.Fresh(src.Size, src.MTime) && models.ParseTranscodeMeta(cur.Meta).Sig == p.Sig {
+			return 0, err
+		}
 		if dbErr := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
 			VideoID: src.ID, Kind: models.CacheKindTranscode, Variant: p.Variant, SourceSize: src.Size, SourceMTime: src.MTime,
 			Meta: new(string(meta)), Error: new(ErrorText(err)), CreatedAt: s.now(),
@@ -357,6 +400,15 @@ func (s *Service) transcodeStep(ctx context.Context, lg transcodeLog, b *events.
 		Details:    map[string]any{"id": src.ID, "title": src.Title, "profile": p.Variant, "size": fi.Size()},
 	})
 	return fi.Size(), nil
+}
+
+// sourceChanged reports whether the video is gone or its file differs from src (call under the video lock).
+func (s *Service) sourceChanged(ctx context.Context, src Source) (bool, error) {
+	v, err := s.db.GetVideo(ctx, src.ID)
+	if err != nil {
+		return false, err
+	}
+	return v == nil || v.MissingSince != nil || v.Size != src.Size || !v.MTime.Equal(src.MTime), nil
 }
 
 // cacheItems lists the transcode files that count against the limit.

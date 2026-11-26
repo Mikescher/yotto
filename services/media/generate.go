@@ -76,7 +76,10 @@ func (st Stats) Summary() string {
 
 // stepProbeThumb runs the probe (if needed) and the thumbnail (if wanted and needed) of one video.
 func (s *Service) stepProbeThumb(ctx context.Context, lg Log, b *events.Batch, st *videoState, w Want, stats *Stats) {
-	unlock := s.lock(st.src.ID)
+	unlock, err := s.lockCtx(ctx, st.src.ID)
+	if err != nil {
+		return
+	}
 	defer unlock()
 
 	if st.needProbe(w) {
@@ -127,7 +130,10 @@ func (s *Service) stepPreview(ctx context.Context, lg Log, b *events.Batch, st *
 	if !st.needPreview(w) {
 		return
 	}
-	unlock := s.lock(st.src.ID)
+	unlock, err := s.lockCtx(ctx, st.src.ID)
+	if err != nil {
+		return
+	}
 	defer unlock()
 
 	start := time.Now()

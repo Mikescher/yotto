@@ -80,21 +80,40 @@ type CacheFileRow struct {
 	Meta         *string           `db:"meta"`
 	SourceSize   int64             `db:"source_size"`
 	SourceMTime  int64             `db:"source_mtime"`
+	CreatedAt    int64             `db:"created_at"`
 	VideoSize    int64             `db:"video_size"`
 	VideoMTime   int64             `db:"video_mtime"`
 	VideoMissing *int64            `db:"video_missing"`
 }
 
+const cacheFileSelect = `
+	SELECT c.video_id, v.playlist_id, c.kind, c.variant, c.path, c.size, c.meta, c.source_size, c.source_mtime, c.created_at,
+	       v.size AS video_size, v.mtime AS video_mtime, v.missing_since AS video_missing
+	FROM cache_entries c JOIN videos v ON v.id = c.video_id`
+
 // ListCacheFiles returns every entry (also failures) with its video state; times stay unix millis for comparison.
 func (d *Database) ListCacheFiles(ctx context.Context) ([]CacheFileRow, error) {
-	r, err := sq.QueryAll[CacheFileRow](ctx, d.sq, `
-		SELECT c.video_id, v.playlist_id, c.kind, c.variant, c.path, c.size, c.meta, c.source_size, c.source_mtime,
-		       v.size AS video_size, v.mtime AS video_mtime, v.missing_since AS video_missing
-		FROM cache_entries c JOIN videos v ON v.id = c.video_id`, sq.PP{}, sq.SModeExtended, sq.Safe)
+	r, err := sq.QueryAll[CacheFileRow](ctx, d.sq, cacheFileSelect, sq.PP{}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to list cache entries")
 	}
 	return r, nil
+}
+
+// GetCacheFile is ListCacheFiles for one entry; nil if it does not exist.
+func (d *Database) GetCacheFile(ctx context.Context, id models.VideoID, kind models.CacheKind, variant string) (*CacheFileRow, error) {
+	r, err := sq.QuerySingleOpt[CacheFileRow](ctx, d.sq, cacheFileSelect+` WHERE c.video_id = :id AND c.kind = :k AND c.variant = :v`,
+		sq.PP{"id": id, "k": kind, "v": variant}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query cache entry")
+	}
+	return r, nil
+}
+
+// CachePathIndexed reports whether an entry references the file (path relative to the cache dir).
+func (d *Database) CachePathIndexed(ctx context.Context, rel string) (bool, error) {
+	n, err := d.queryInt(ctx, "SELECT COUNT(*) FROM cache_entries WHERE path = :p", sq.PP{"p": rel})
+	return n > 0, err
 }
 
 // SetCacheEntrySize corrects the indexed size of a file.

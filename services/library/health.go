@@ -55,7 +55,7 @@ func (s *Service) libHealth(ctx context.Context) ([]libHealth, error) {
 		if l.Enabled {
 			st := stats[l.Path]
 			h.hung = st.Busy >= dirProbeHung
-			h.missing = h.hung || (!st.Pending && !(st.Value.Exists && st.Value.IsDir))
+			h.missing = h.hung || (!st.Pending && (!st.Value.Exists || !st.Value.IsDir))
 		}
 		res = append(res, h)
 	}

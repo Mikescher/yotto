@@ -88,6 +88,14 @@ func (s *Service) preview(ctx context.Context, lg Log, src Source, duration floa
 	if err == nil || ctx.Err() != nil {
 		return meta, size, err
 	}
+	cur, dbErr := s.db.GetCacheEntry(ctx, src.ID, models.CacheKindPreview, "")
+	if dbErr != nil {
+		return nil, 0, dbErr
+	}
+	// a failed forced re-render keeps a valid sprite
+	if cur != nil && cur.Path != nil && cur.Fresh(src.Size, src.MTime) {
+		return nil, 0, err
+	}
 	if dbErr := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
 		VideoID: src.ID, Kind: models.CacheKindPreview, SourceSize: src.Size, SourceMTime: src.MTime,
 		Error: new(ErrorText(err)), CreatedAt: s.now(),

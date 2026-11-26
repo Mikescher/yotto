@@ -62,7 +62,7 @@ Hover-Previews, Timeline, Live-Transcode und Transcode-Cache. Der alte Cache wir
 
 - [x] Hover-Preview braucht genau einen Bild-Request pro Video. (Browser: Hover über 3,5 s → ein Request `/media/preview/<id>?v=…`)
 - [x] Übersicht und Cache-Seite laden in < 200 ms, unabhängig von der Cache-Größe. (Lokal: Übersicht 18–27 ms, Cache-Seite 6–11 ms;
-      Test mit 20.000 Videos / 62.000 Einträgen: Cache-Seite 1,5 ms aus dem Snapshot, erste Berechnung ≈ 230 ms, Übersicht 77–160 ms)
+      Test mit 20.000 Videos / 62.000 Einträgen: Cache-Seite 1,5 ms aus dem Snapshot, erste Berechnung ≈ 230 ms, Übersicht 77–160 ms; nach Review mit Indizes aus 0006: SQL der Übersicht ≈ 90 ms bei 20.570 Videos / 61.710 Einträgen, Ordner- und Plattenprüfung warten höchstens 100 ms)
 - [x] Ein mkv mit H.264 startet im Transcode-Modus in < 3 s und lässt sich an beliebige Stellen spulen. (Echte 1080p-H.264-mkv:
       erste 200 KB fMP4 nach 0,65 s, Sprung auf 250 s spielt nach 0,75 s)
 - [ ] Die Migration auf einer Kopie des Produktiv-Caches ordnet ≥ 95 % der Dateien zu. – **nicht prüfbar** (kein Produktiv-Cache lokal),

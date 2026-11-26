@@ -14,6 +14,8 @@ const EXTERNAL_HINT: Record<string, string> = {
 const SEEK_STEP = 5;
 /** arrow keys in a live transcode collect presses before the stream restarts */
 const LIVE_SEEK_DELAY = 400;
+/** a live stream that stops further than this before the end broke off (e.g. the server ended it during a pause) */
+const LIVE_END_SLACK = 3;
 
 /** what the <video> plays: the file, the cached transcode (seekable) or a live transcode from an offset */
 type Source = "file" | "cached" | "live";
@@ -175,7 +177,8 @@ export class Player extends Controller {
     return this.live() ? this.liveOffset + v.currentTime : v.currentTime;
   }
 
-  private play(source: Source, at: number, initial: boolean): void {
+  /** start = false only loads the source on the next play (preload none: a live stream does not start ffmpeg yet) */
+  private play(source: Source, at: number, initial: boolean, start = true): void {
     const v = this.video;
     if (!v) return;
     this.hideNote();
@@ -189,8 +192,9 @@ export class Player extends Controller {
       const base = source === "cached" ? this.p.cached : this.p.file;
       v.src = t > 0 ? `${base}#t=${t}` : base;
     }
-    v.preload = "auto";
+    v.preload = start ? "auto" : "none";
     this.renderBar();
+    if (!start) return;
     v.play().catch(() => {
       /* autoplay refused; the native controls remain */
     });
@@ -289,6 +293,23 @@ export class Player extends Controller {
     if (this.live()) this.showNote(text, "Transcode fehlgeschlagen");
   }
 
+  /**
+   * the live stream ended before the video does: the server stops streams that a paused player stopped reading.
+   * A stream that played less than 2 s is not resumed, so a file that breaks at one spot does not restart forever.
+   */
+  private brokeOff(): boolean {
+    const v = this.video;
+    if (!v || !this.live() || this.p.duration <= 0 || v.currentTime < 2) return false;
+    return this.position() < this.p.duration - LIVE_END_SLACK;
+  }
+
+  /** continues a broken-off live stream at the current position; while paused, it starts with the next play */
+  private resumeLive(): void {
+    const v = this.video;
+    if (!v) return;
+    this.play("live", this.position(), false, !v.paused);
+  }
+
   private onError(): void {
     const v = this.video;
     if (!v || !v.error || v.error.code === MediaError.MEDIA_ERR_ABORTED || !v.getAttribute("src")) return;
@@ -303,7 +324,9 @@ export class Player extends Controller {
       return;
     }
     if (this.live()) {
-      void this.explainLiveError();
+      // a stream that played and broke off is resumed; one that fails from the start (busy, ffmpeg error) is explained
+      if (this.brokeOff()) this.resumeLive();
+      else void this.explainLiveError();
       return;
     }
     this.showNote(`Die Datei (${this.p.format || "unbekanntes Format"}) ließ sich nicht abspielen.`, "Wiedergabe fehlgeschlagen");
@@ -347,6 +370,10 @@ export class Player extends Controller {
       this.listen(v, "error", () => this.onError());
       this.listen(v, "timeupdate", () => {
         if (this.live() && this.pendingSeek === null) this.updateBar(this.position());
+      });
+      // "ended" pauses the element, so this one always plays on
+      this.listen(v, "ended", () => {
+        if (this.brokeOff()) this.play("live", this.position(), false);
       });
     }
     const si = this.seekInput;

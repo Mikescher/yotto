@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"yotto/db"
@@ -80,6 +81,11 @@ func (h Handler) MediaLive(pctx ginext.PreContext) ginext.HTTPResponse {
 	return &liveResponse{h: h, vf: *vf, offset: offset}
 }
 
+// liveIdleTimeout ends a live transcode whose client accepted no data for that long (a paused player keeps the
+// connection open and ffmpeg blocks on the pipe): ffmpeg is killed and the live slot freed. The player restarts the
+// stream at its position when it plays on.
+const liveIdleTimeout = 90 * time.Second
+
 type liveResponse struct {
 	h      Handler
 	vf     db.VideoFile
@@ -90,11 +96,12 @@ func (r *liveResponse) Write(g *gin.Context) {
 	ctx, cancel := context.WithCancel(g.Request.Context())
 	defer cancel()
 	rc := http.NewResponseController(g.Writer)
-	// a write blocked on a paused player must not hold up the shutdown
-	stop := context.AfterFunc(r.h.app.Stopping(), func() {
+	// the deadline unblocks a write that hangs on a paused player
+	abort := func() {
 		cancel()
 		_ = rc.SetWriteDeadline(time.Now())
-	})
+	}
+	stop := context.AfterFunc(r.h.app.Stopping(), abort)
 	defer stop()
 
 	src := media.Source{ID: r.vf.ID, PlaylistID: r.vf.PlaylistID, Root: r.vf.Root, RelPath: r.vf.RelPath, Size: r.vf.Size, MTime: r.vf.MTime}
@@ -123,19 +130,24 @@ func (r *liveResponse) Write(g *gin.Context) {
 
 	start := time.Now()
 	w := &firstByteWriter{w: g.Writer}
+	w.last.Store(start.UnixNano())
+	stopWatch := watchIdle(liveIdleTimeout, w.lastWrite, abort)
 	err = ls.Run(ctx, w)
+	idle := stopWatch()
 	ev := log.Debug().Str("video", string(r.vf.ID)).Float64("offset", r.offset).Int64("bytes", w.n).Dur("duration", time.Since(start))
 	if w.n > 0 {
 		ev = ev.Dur("first_byte", w.first.Sub(start))
 	}
 	switch {
+	case idle:
+		ev.Msg("Live transcode stopped: client idle")
 	case err == nil:
 		ev.Msg("Live transcode finished")
 	case ctx.Err() != nil || w.err != nil:
 		ev.Msg("Live transcode ended by client")
 	case w.n == 0:
 		log.Warn().Err(err).Str("video", string(r.vf.ID)).Msg("Live transcode failed")
-		g.Header("Cache-Control", "no-store")
+		h.Set("Content-Type", "text/plain; charset=utf-8")
 		g.String(http.StatusBadGateway, "Transcode fehlgeschlagen: "+media.ErrorText(err))
 	default:
 		log.Warn().Err(err).Str("video", string(r.vf.ID)).Msg("Live transcode broke off")
@@ -158,6 +170,43 @@ type firstByteWriter struct {
 	first time.Time
 	// err is the first failed write: the client is gone
 	err error
+	// last is the end of the last successful write (unix nanos)
+	last atomic.Int64
+}
+
+func (f *firstByteWriter) lastWrite() time.Time {
+	return time.Unix(0, f.last.Load())
+}
+
+// watchIdle calls onIdle once when lastWrite lies more than timeout back. stop ends the watch and returns only when
+// onIdle cannot run any more (it touches the response, which must not happen after the handler); fired reports
+// whether it ran.
+func watchIdle(timeout time.Duration, lastWrite func() time.Time, onIdle func()) (stop func() (fired bool)) {
+	quit := make(chan struct{})
+	done := make(chan struct{})
+	var idle bool
+	go func() {
+		defer close(done)
+		t := time.NewTicker(max(timeout/6, 10*time.Millisecond))
+		defer t.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case now := <-t.C:
+				if now.Sub(lastWrite()) > timeout {
+					idle = true
+					onIdle()
+					return
+				}
+			}
+		}
+	}()
+	return func() bool {
+		close(quit)
+		<-done
+		return idle
+	}
 }
 
 func (f *firstByteWriter) Write(p []byte) (int, error) {
@@ -172,5 +221,6 @@ func (f *firstByteWriter) Write(p []byte) (int, error) {
 		return n, err
 	}
 	f.w.Flush()
+	f.last.Store(time.Now().UnixNano())
 	return n, nil
 }

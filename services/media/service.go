@@ -23,6 +23,7 @@ import (
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"github.com/rs/zerolog/log"
 )
 
 type Config struct {
@@ -41,10 +42,10 @@ type Service struct {
 	conf Config
 	now  func() time.Time
 
-	// serialises generation per video between playlist and single-video jobs
+	// per-video locks (see lockCtx): serialise writing the cache files and entries of one video
 	locks sync.Map
 
-	// serialises evictions from the transcode cache
+	// serialises cleanup and admission of the transcode cache; taken after a video lock, never before
 	transcodeMu sync.Mutex
 	live        liveLimiter
 
@@ -52,6 +53,7 @@ type Service struct {
 	videoJob     *jobs.Type[VideoParams]
 	allJob       *jobs.Type[AllParams]
 	transcodeJob *jobs.Type[TranscodeParams]
+	cleanupJob   *jobs.Type[cacheMaintParams]
 	figures      figuresSnapshot
 	reconcileJob *jobs.Type[cacheMaintParams]
 	orphansJob   *jobs.Type[cacheMaintParams]
@@ -64,6 +66,7 @@ func New(d *db.Database, j *jobs.Service, conf Config) *Service {
 	if conf.FFprobe == "" {
 		conf.FFprobe = "ffprobe"
 	}
+	ownTmp := conf.TmpDir != ""
 	// ffmpeg runs with other working directories; relative dirs (local config) would resolve against those
 	for _, d := range []*string{&conf.CacheDir, &conf.TmpDir} {
 		if abs, err := filepath.Abs(*d); err == nil {
@@ -71,6 +74,9 @@ func New(d *db.Database, j *jobs.Service, conf Config) *Service {
 		}
 	}
 	s := &Service{db: d, jobs: j, conf: conf, now: time.Now}
+	if ownTmp {
+		s.cleanTmp()
+	}
 	s.live.changed = make(chan struct{})
 	s.registerJobs(j)
 	s.registerTranscodeJobs(j)
@@ -91,11 +97,21 @@ type Log interface {
 	LogOutput(text string)
 }
 
-func (s *Service) lock(id models.VideoID) func() {
-	l, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
-	m := l.(*sync.Mutex)
-	m.Lock()
-	return m.Unlock
+// videoLock returns the lock of a video: a channel with one slot, so waiting for it can be cancelled.
+func (s *Service) videoLock(id models.VideoID) chan struct{} {
+	l, _ := s.locks.LoadOrStore(id, make(chan struct{}, 1))
+	return l.(chan struct{})
+}
+
+// lockCtx takes the lock of a video, or gives up when ctx ends. Lock order: video lock before transcodeMu.
+func (s *Service) lockCtx(ctx context.Context, id models.VideoID) (func(), error) {
+	l := s.videoLock(id)
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, nil
+	case <-ctx.Done():
+		return nil, exerr.Wrap(ctx.Err(), "cancelled while waiting for the video lock").WithType(yotto.ErrProcess).Str("video", string(id)).NoLog().Build()
+	}
 }
 
 // Source is a video file and what generation needs to know about it.
@@ -121,7 +137,11 @@ func sourceOf(v models.Video, root string) Source {
 }
 
 // abs resolves a path below the library root; the scanner only records local paths, this guards the invariant.
+// A relative root (e.g. of a disabled library without path) would resolve against the working directory.
 func (src Source) abs(rel string) (string, error) {
+	if !filepath.IsAbs(src.Root) {
+		return "", exerr.New(yotto.ErrFilesystem, "library folder is not an absolute path").Str("root", src.Root).Build()
+	}
 	p := filepath.FromSlash(rel)
 	if !filepath.IsLocal(p) {
 		return "", exerr.New(yotto.ErrFilesystem, "path leaves the library folder").Str("path", rel).Build()
@@ -213,9 +233,27 @@ func ErrorText(err error) string {
 	return err.Error()
 }
 
+func (s *Service) tmpBase() string {
+	return filepath.Join(s.conf.TmpDir, "media")
+}
+
+// cleanTmp removes working directories a previous process left behind; <TmpDir>/media belongs to this service alone.
+func (s *Service) cleanTmp() {
+	base := s.tmpBase()
+	des, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	for _, de := range des {
+		if err := os.RemoveAll(filepath.Join(base, de.Name())); err != nil {
+			log.Warn().Err(err).Str("path", filepath.Join(base, de.Name())).Msg("Failed to remove media temp leftover")
+		}
+	}
+}
+
 // tmpDir creates a private working directory for one generation; remove it with the returned func.
 func (s *Service) tmpDir(prefix string) (string, func(), error) {
-	base := filepath.Join(s.conf.TmpDir, "media")
+	base := s.tmpBase()
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", nil, exerr.Wrap(err, "failed to create temp dir").WithType(yotto.ErrFilesystem).Str("dir", base).Build()
 	}

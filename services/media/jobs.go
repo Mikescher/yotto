@@ -226,7 +226,7 @@ func (s *Service) runVideo(ctx context.Context, r *jobs.Run, p VideoParams) erro
 	if err != nil {
 		return err
 	}
-	if lib == nil {
+	if lib == nil || !lib.Enabled {
 		return jobs.Skip("Bibliothek nicht aktiv")
 	}
 	if err := s.checkTools(); err != nil {

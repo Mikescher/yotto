@@ -11,6 +11,7 @@ import (
 
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/jobs"
 	"yotto/services/settings"
 )
 
@@ -289,17 +290,40 @@ func SplitArgs(s string) ([]string, error) {
 	return res, nil
 }
 
-// validateCustomArgs rejects what would break the command line yotto builds around the custom arguments.
+// flagOptions are ffmpeg options without a value; every other option takes the next argument as its value.
+var flagOptions = map[string]bool{
+	"-an": true, "-vn": true, "-sn": true, "-dn": true, "-n": true, "-shortest": true, "-nostdin": true,
+	"-hide_banner": true, "-stats": true, "-nostats": true, "-re": true, "-copyts": true, "-start_at_zero": true,
+	"-accurate_seek": true, "-noaccurate_seek": true, "-autorotate": true, "-noautorotate": true, "-autoscale": true,
+	"-noautoscale": true, "-ignore_unknown": true, "-copy_unknown": true, "-fix_sub_duration": true, "-benchmark": true,
+}
+
+// validateCustomArgs rejects what would break the command line yotto builds around the custom arguments, and any
+// argument that is neither an option nor an option's value: ffmpeg would take it as another output file.
 func validateCustomArgs(v string) error {
 	args, err := SplitArgs(v)
 	if err != nil {
 		return err
 	}
+	wantValue := ""
 	for _, a := range args {
+		if wantValue != "" {
+			wantValue = ""
+			continue
+		}
 		switch a {
 		case "-i", "-f", "-y", "-progress":
 			return errors.New(a + " setzt yotto selbst")
 		}
+		if len(a) < 2 || a[0] != '-' {
+			return errors.New("„" + a + "“ ist weder Option noch Wert einer Option; weitere Ausgaben sind nicht erlaubt")
+		}
+		if !flagOptions[a] {
+			wantValue = a
+		}
+	}
+	if wantValue != "" {
+		return errors.New(wantValue + " fehlt ein Wert")
 	}
 	return nil
 }
@@ -360,7 +384,7 @@ func (s *Service) RegisterSettings(reg *settings.Service, section string) {
 		Default: strconv.Itoa(def.CacheLimitGB), Min: 1, Max: 100000, Unit: "GB",
 		Hint: "Darüber werden die am längsten nicht genutzten Transcodes gelöscht.",
 		Apply: func(ctx context.Context, _ string) error {
-			_, err := s.CleanupTranscodes(ctx, nil)
+			_, err := s.EnqueueTranscodeCleanup(ctx, jobs.Options{Trigger: models.JobTriggerSystem})
 			return err
 		},
 	})

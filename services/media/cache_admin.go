@@ -332,14 +332,16 @@ func (s *Service) runCacheOrphans(ctx context.Context, r *jobs.Run, _ cacheMaint
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		n, err := s.deleteEntry(ctx, v)
+		n, deleted, err := s.deleteOrphan(ctx, v, p)
 		if err != nil {
 			return err
 		}
-		entries++
-		if v.Path != nil {
-			files++
-			freed += n
+		if deleted {
+			entries++
+			if v.Path != nil {
+				files++
+				freed += n
+			}
 		}
 		r.Progress(int64(i+1), int64(len(victims)))
 	}
@@ -359,18 +361,40 @@ func (s *Service) runCacheOrphans(ctx context.Context, r *jobs.Run, _ cacheMaint
 	return nil
 }
 
-// deleteEntry removes the file (if any) and the entry, under the lock of the video.
-func (s *Service) deleteEntry(ctx context.Context, v db.CacheFileRow) (int64, error) {
-	unlock := s.lock(v.VideoID)
+// deleteOrphan removes the file (if any) and the entry under the lock of the video, but only while the entry is
+// still the listed one and still orphaned: it may have been regenerated or its video may have come back since.
+func (s *Service) deleteOrphan(ctx context.Context, v db.CacheFileRow, p TranscodeProfile) (int64, bool, error) {
+	unlock, err := s.lockCtx(ctx, v.VideoID)
+	if err != nil {
+		return 0, false, err
+	}
 	defer unlock()
+	cur, err := s.db.GetCacheFile(ctx, v.VideoID, v.Kind, v.Variant)
+	if err != nil {
+		return 0, false, err
+	}
+	if cur == nil || !sameCacheFile(*cur, v) || !orphanFile(*cur, p) {
+		return 0, false, nil
+	}
 	var n int64
 	if v.Path != nil {
-		var err error
 		if n, err = s.removeCacheFile(*v.Path); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
-	return n, s.db.DeleteCacheEntry(ctx, v.VideoID, v.Kind, v.Variant)
+	return n, true, s.db.DeleteCacheEntry(ctx, v.VideoID, v.Kind, v.Variant)
+}
+
+func sameCacheFile(a db.CacheFileRow, b db.CacheFileRow) bool {
+	return equalPtr(a.Path, b.Path) && equalPtr(a.Meta, b.Meta) && a.CreatedAt == b.CreatedAt &&
+		a.SourceSize == b.SourceSize && a.SourceMTime == b.SourceMTime
+}
+
+func equalPtr[T comparable](a *T, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // ReconcileResult counts what runCacheReconcile changed.
@@ -468,6 +492,10 @@ func (s *Service) ReconcileCache(ctx context.Context, lg Log) (ReconcileResult, 
 				res.Young++
 				return nil
 			}
+			// indexed since the list was read (generation, or migrate-cache moving in a file with an old mtime)
+			if indexed, err := s.db.CachePathIndexed(ctx, rel); err != nil || indexed {
+				return err
+			}
 			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return exerr.Wrap(err, "failed to delete unindexed cache file").WithType(yotto.ErrFilesystem).Str("path", rel).Build()
 			}
@@ -502,7 +530,10 @@ func (s *Service) ReconcileCache(ctx context.Context, lg Log) (ReconcileResult, 
 // dropIfGone removes the entry when its file is still missing under the video lock (it may have been regenerated
 // since the index was read).
 func (s *Service) dropIfGone(ctx context.Context, lg Log, row db.CacheFileRow, res *ReconcileResult) error {
-	unlock := s.lock(row.VideoID)
+	unlock, err := s.lockCtx(ctx, row.VideoID)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	cur, err := s.db.GetCacheEntry(ctx, row.VideoID, row.Kind, row.Variant)
 	if err != nil {

@@ -124,8 +124,16 @@ func TestSplitArgs(t *testing.T) {
 			t.Errorf("SplitArgs(%q) must fail", bad)
 		}
 	}
-	if validateCustomArgs("-c:v libx264 -i other.mkv") == nil || validateCustomArgs("-c:v libx264 -crf 20") != nil {
-		t.Error("custom args validation")
+	for _, ok := range []string{`-c:v libx264 -crf 20`, `-map_metadata -1 -an -c:v libx264`, `-vf "scale=-2:480" -shortest`} {
+		if err := validateCustomArgs(ok); err != nil {
+			t.Errorf("validateCustomArgs(%q): %v", ok, err)
+		}
+	}
+	// -i and friends are yotto's; a positional argument would be another output, written to ffmpeg's working dir
+	for _, bad := range []string{`-c:v libx264 -i other.mkv`, `-c:v libx264 out.mp4`, `out.mp4 -c:v libx264`, `-an out.mp4`, `-c:v libx264 -crf`, `-c:v libx264 -`} {
+		if validateCustomArgs(bad) == nil {
+			t.Errorf("validateCustomArgs(%q) must fail", bad)
+		}
 	}
 }
 
@@ -162,8 +170,12 @@ func TestPlanEviction(t *testing.T) {
 	if _, ok := planEviction(items, 1, 100, day(1), ""); ok {
 		t.Fatal("an older video must not evict anything")
 	}
-	if v, ok := planEviction(items, 35, 100, day(4), "VIDb"); ok || ids(v) != "VIDd" {
-		t.Fatalf("the video's own file is never a victim: %s %v", ids(v), ok)
+	// the video's own file is never a victim and does not count: its new transcode replaces it
+	if v, ok := planEviction(items, 35, 100, day(4), "VIDb"); !ok || ids(v) != "VIDd" {
+		t.Fatalf("own file: %s %v", ids(v), ok)
+	}
+	if v, ok := planEviction(items, 30, 100, time.Time{}, "VIDb"); !ok || len(v) != 0 {
+		t.Fatalf("replacing the own file fits without eviction: %s %v", ids(v), ok)
 	}
 }
 
@@ -292,7 +304,7 @@ func TestTranscodeJob(t *testing.T) {
 	if got, _ := f.media.CachedTranscode(f.ctx, a2.ID, a2.Size, a2.MTime); got != nil {
 		t.Fatal("transcode of the old file must not be used")
 	}
-	res, err := f.media.CleanupTranscodes(f.ctx, nil)
+	res, err := f.media.CleanupTranscodes(f.ctx, nil, nil)
 	if err != nil || res.Stale != 1 {
 		t.Fatalf("cleanup: %+v %v", res, err)
 	}

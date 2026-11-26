@@ -68,7 +68,8 @@ func (s *Service) LiveRunning() int {
 type LiveStream struct {
 	s       *Service
 	Profile TranscodeProfile
-	root    string
+	// work is the working directory of ffmpeg, removed by Close
+	work    string
 	input   string
 	offset  float64
 	release func()
@@ -89,7 +90,15 @@ func (s *Service) StartLive(ctx context.Context, src Source, offset float64) (*L
 	if !ok {
 		return nil, exerr.Wrap(ErrLiveLimit, "too many live transcodes").WithType(yotto.ErrProcess).Int("limit", ts.LiveLimit).NoLog().Build()
 	}
-	return &LiveStream{s: s, Profile: ts.Build(), root: src.Root, input: input, offset: max(offset, 0), release: release}, nil
+	work, cleanup, err := s.tmpDir("live-" + string(src.ID))
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &LiveStream{s: s, Profile: ts.Build(), work: work, input: input, offset: max(offset, 0), release: func() {
+		cleanup()
+		release()
+	}}, nil
 }
 
 func (l *LiveStream) Close() {
@@ -105,7 +114,7 @@ func (l *LiveStream) Run(ctx context.Context, w io.Writer) error {
 		Context(ctx).
 		KillProcessGroup().
 		InheritEnv().
-		Dir(l.root).
+		Dir(l.work).
 		DisableOutputBuffering().
 		StdoutWriter(w).
 		ListenStderr(stderr.add).
