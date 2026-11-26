@@ -27,4 +27,6 @@ var (
 	ErrFilesystem = exerr.NewType("FILESYSTEM", new(500))
 	ErrRender     = exerr.NewType("RENDER", new(500))
 	ErrProcess    = exerr.NewType("PROCESS", new(500))
+	// a call to an external service (WebDAV, SCN, YouTube, LLM) failed
+	ErrExternal = exerr.NewType("EXTERNAL", new(502))
 )
