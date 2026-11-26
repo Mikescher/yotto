@@ -295,3 +295,7 @@ Paketplan:
 ### M2 · Cache per SHA-256 der Videodatei · 45b569a, 016eb86
 - `videos.file_hash` (+ Größe/mtime), Hash-Phase vor Probe/Thumbs/Previews und für Transcode-Kandidaten; `cache_entries` an der Prüfsumme (Migration 0016 leert, einmaliger Abgleich entfernt das alte Layout), migrate-cache hasht selbst und speichert.
 - Echt geprüft (Kids, Kill la Kill Parody Shorts): 69 Dateien / 625 MB mit 520–560 MB/s (warmer Page-Cache); Hover, Timeline, gecachter Transcode, HLS, Cache-Seite hell/dunkel ohne Konsolenfehler. Der restliche lokale Cache ist leer, bis „Erzeugen“ läuft.
+
+### M2 · Thumbnail-Quelle in der Cache-Variante · 8e7edcb
+- Variante `s-<quelle>`/`m-<quelle>` aus `videos.thumb_sig` (`f` oder `<endung>-<größe>-<mtime ms>`, Migration 0017): geändertes Sidecar → neues Thumbnail ohne „Neu erzeugen“, alte Einträge verwaist; Kopien mit verschiedenen Sidecars eigene Thumbnails; Export → Scan → Thumbnail aus dem Sidecar → genau ein weiterer Export-Lauf ohne Kandidaten.
+- Echt geprüft (DB-Kopie, Kids/Kill la Kill): Start-Abgleich löschte 138 alte `-s/-m.webp`, 69 Videos neu erzeugt (59 aus Sidecar), Bibliothek 56/56 Karten mit `srcset`, Watch-Poster und Status „aus Sidecar“, keine Konsolenfehler.
