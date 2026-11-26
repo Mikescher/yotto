@@ -66,7 +66,8 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
 | `ytdlp_presets` | name, args (Text in yt-dlp-Konfig-Syntax), description; Standard-Presets einmalig beim Start angelegt. Globale Optionen (Argumente, Rate-Limit, Sleep, Proxy als Secret) als `settings` `ytdlp.*`, Cookie-Datei unter `<data>/ytdlp/cookies.txt` |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`) |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`; `playlist_thumbexport`: enabled, Verbindung (NULL = lokal), Zielpfad, Format png/jpg, Modus manual/auto + last_run/last_success/last_error) |
+| `thumbexport_items` | je Video das zuletzt exportierte (oder schon vorhandene) Thumbnail: Ziel (`<Verbindung>\|<Pfad>`), Pfad, Ergebnis exported/exists, Quelle size/mtime |
 | `download_tasks` | playlist, name (eindeutig je Playlist), enabled, sort, preset, output_template (nur Dateiname mit `%(ext)s`), target_connection + target_path, archive_connection + archive_path (Verbindung NULL = lokaler Pfad im Container, nie in einem Bibliotheksordner oder in yottos Daten-/Cache-Ordner, auch nicht über Symlinks; kein Archive wird von zwei Tasks geteilt), last_run/last_success/last_error |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
@@ -255,10 +256,14 @@ Vorteil gegenüber "laden, dann verwerfen": keine Bandbreite für Duplikate, Ent
 
 ### Thumbnail-Export-Modul
 
-Ersetzt "Persist Missing Thumbnails": Für Videos ohne Thumbnail-Datei wird das erzeugte Thumbnail als `<basename>.png`
-(bzw. `.jpg`) ins konfigurierte Ziel geschrieben (lokaler Ordner oder WebDAV, typischerweise der Nextcloud-Ordner der Playlist).
-Modus **automatisch** (nach jeder Thumbnail-/Preview-Erzeugung) oder **manuell** (Button "Jetzt exportieren").
-Der nächste Library-Scan findet die Datei dann als normales Sidecar.
+Ersetzt "Persist Missing Thumbnails": Für Videos ohne Thumbnail-Datei, deren aktuelles yotto-Thumbnail aus einem Frame
+stammt, wird dieser Frame (gleiche Position, höchstens 1280 px breit) als `<basename>.png` (bzw. `.jpg`) ins konfigurierte
+Ziel geschrieben (lokaler Ordner oder WebDAV, typischerweise der Bibliotheksordner bzw. sein Nextcloud-Pendant), unter dem
+relativen Pfad des Videos in der Bibliothek, nie überschreibend (Part-Datei + Hardlink bzw. MOVE ohne Overwrite).
+Modus **automatisch** (nach jedem Medien-Job, der Thumbnails erzeugt hat) oder **manuell** (Button "Jetzt exportieren"
+mit Anzahl ausstehender Videos). Job `thumbexport.playlist` (eigener Pool), danach ein Scan der Bibliothek: Der Scanner
+findet die Datei als normales Sidecar, die Thumbnails werden daraus neu erzeugt und das Video ist kein Kandidat mehr.
+Ziele außerhalb der Bibliothek merkt sich `thumbexport_items`. Dry-Run protokolliert nur.
 
 ### Auth
 
