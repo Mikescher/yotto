@@ -603,6 +603,12 @@ func Skip(reason string) error {
 	return &skipError{reason: reason}
 }
 
+// IsSkip reports whether err was made by Skip.
+func IsSkip(err error) bool {
+	var skip *skipError
+	return errors.As(err, &skip)
+}
+
 func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 	j := rj.job
 	r := newRun(s, j)

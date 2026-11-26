@@ -10,6 +10,7 @@ import (
 	"yotto"
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/apisync"
 	"yotto/services/auth"
 	"yotto/services/connections"
 	"yotto/services/events"
@@ -41,6 +42,7 @@ type Application struct {
 	Order     *ordersync.Service
 	Conns     *connections.Service
 	Notify    *notify.Service
+	APISync   *apisync.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -91,10 +93,13 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Order = ordersync.New(database, ev, app.Jobs, app.Conns, conf.DataDir)
 	app.Conns.RegisterUsage(app.Order.Usages)
 	app.Library.AfterScan = app.Order.AfterScan
+	app.APISync = apisync.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Order)
+	app.Playlists.Schedules = app.Jobs
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
 	app.Overview.RegisterModule(app.Media.HealthModule())
 	app.Overview.RegisterModule(app.Order.HealthModule())
+	app.Overview.RegisterModule(app.APISync.HealthModule())
 	app.Overview.RegisterProblemSource(app.Notify.Problems)
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()

@@ -1,0 +1,446 @@
+package apisync
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"yotto"
+	"yotto/models"
+	"yotto/services/connections"
+	"yotto/services/events"
+	"yotto/services/jobs"
+	"yotto/services/notify"
+	"yotto/services/tvc"
+	"yotto/services/webdav"
+	"yotto/services/youtube"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+)
+
+const maxTVCBytes = 64 << 20
+
+func (s *Service) runSync(ctx context.Context, r *jobs.Run, p SyncParams) error {
+	pl, err := s.db.GetPlaylist(ctx, p.PlaylistID)
+	if err != nil {
+		return err
+	}
+	if pl == nil {
+		return exerr.New(yotto.ErrEntityNotFound, "playlist not found").Str("playlist", string(p.PlaylistID)).Build()
+	}
+	cfg, err := s.db.GetPlaylistAPISync(ctx, p.PlaylistID)
+	if err != nil {
+		return err
+	}
+	if cfg == nil || !cfg.Enabled {
+		return jobs.Skip("API-Sync ist für diese Playlist aus")
+	}
+	start := s.now()
+	changed, err := s.sync(ctx, r, *pl, *cfg, start)
+	var text *string
+	if err != nil && !jobs.IsSkip(err) {
+		text = new(jobs.ErrorText(err))
+	}
+	if serr := s.db.SetAPISyncResult(context.WithoutCancel(ctx), pl.ID, start, text, changed); serr != nil && err == nil {
+		return serr
+	}
+	return err
+}
+
+func explain(t models.ConnectionType, err error) error {
+	return exerr.Wrap(err, connections.Explain(t, err)).Build()
+}
+
+func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, start time.Time) (bool, error) {
+	dry := r.DryRun(ctx) || cfg.DryRun
+	if dry {
+		r.Logf("Dry-Run: der Stand wird gespeichert, aber keine TVC-Datei geschrieben und keine Benachrichtigung gesendet")
+	}
+	if pl.YoutubePlaylistID == nil || *pl.YoutubePlaylistID == "" {
+		return false, exerr.New(yotto.ErrConfig, "Die Playlist hat keine YouTube-Playlist-ID.").Build()
+	}
+	if cfg.ConnectionID == nil {
+		return false, exerr.New(yotto.ErrConfig, "Keine YouTube-Verbindung gewählt.").Build()
+	}
+	ytID := *pl.YoutubePlaylistID
+
+	yt, err := s.conns.YouTube(ctx, *cfg.ConnectionID)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if err := s.db.AddAPIQuota(context.WithoutCancel(ctx), *cfg.ConnectionID, QuotaDay(start), yt.QuotaUsed()); err != nil {
+			r.Warnf("Quota nicht gespeichert: %s", jobs.ErrorText(err))
+		}
+	}()
+
+	r.Logf("YouTube-Playlist %s abrufen", ytID)
+	items, err := yt.PlaylistItems(ctx, ytID)
+	if err != nil {
+		return false, explain(models.ConnectionTypeYouTube, err)
+	}
+	r.Logf("%d Einträge gelesen (%d Quota-Einheiten)", len(items), yt.QuotaUsed())
+
+	var folder *tvcFolder
+	var tvcErr error
+	if cfg.TVCEnabled {
+		if folder, tvcErr = s.readTVC(ctx, r, cfg, dry); tvcErr != nil {
+			r.Errorf("TVC-Ordner nicht lesbar: %s", jobs.ErrorText(tvcErr))
+		}
+	}
+
+	old, err := s.db.ListYTItems(ctx, pl.ID)
+	if err != nil {
+		return false, err
+	}
+	if len(items) == 0 {
+		if len(old) == 0 {
+			return false, jobs.Skip("Die Playlist ist leer")
+		}
+		// the legacy script failed on an empty list as well; a glitch must not mark every video as removed
+		return false, exerr.New(yotto.ErrExternal, "YouTube liefert die Playlist leer; der Stand wird nicht übernommen.").Build()
+	}
+	if len(old) == 0 && folder != nil && folder.videos != nil {
+		if old, err = s.seedFromTVC(ctx, r, pl.ID, folder); err != nil {
+			return false, err
+		}
+	}
+
+	snap := Snapshot{At: start, Source: models.YTSourceAPI, Entries: make([]Entry, len(items))}
+	for i, it := range items {
+		e := Entry{VideoID: it.VideoID, Title: it.Title, ChannelID: it.ChannelID, ChannelTitle: it.ChannelTitle, PrivacyStatus: it.PrivacyStatus, PublishedAt: it.VideoPublishedAt}
+		if !it.AddedAt.IsZero() {
+			e.AddedAt = &it.AddedAt
+		}
+		snap.Entries[i] = e
+	}
+	d := computeDiff(pl.ID, old, snap)
+	s.fillDetails(ctx, r, yt, &d, start)
+	s.logDiff(r, d)
+
+	notified, err := s.notifyRemoved(ctx, r, pl, cfg, d, dry)
+	if err != nil {
+		return false, err
+	}
+	if err := s.db.SaveYTItems(ctx, pl.ID, d.items, d.titles, start, models.YTSourceAPI); err != nil {
+		return false, err
+	}
+	if err := s.writeEvents(ctx, r, pl, d, notified); err != nil {
+		return false, err
+	}
+
+	if n, err := s.order.ApplyAPIOrder(ctx, pl.ID, displayOrder(d.Prev, cfg.ReverseOrder), displayOrder(d.Cur, cfg.ReverseOrder)); err != nil {
+		return false, err
+	} else if n > 0 {
+		r.Logf("Reihenfolge: %d Zeilen der Order-Datei auf ihre YouTube-Position gesetzt", n)
+		if err := s.order.PushIfEnabled(ctx, pl.ID, jobs.Options{Parent: r}); err != nil {
+			return false, err
+		}
+	}
+
+	result := fmt.Sprintf("%d Videos", len(d.Cur))
+	if d.Initial {
+		result += ", Ausgangsstand"
+	} else {
+		result += fmt.Sprintf(", +%d/−%d, %d Titel", len(d.Added), len(d.Removed), len(d.TitleChanged))
+	}
+
+	if cfg.TVCEnabled {
+		if tvcErr != nil {
+			r.SetResult(result)
+			return true, tvcErr
+		}
+		file, err := s.writeTVC(ctx, r, pl, cfg, folder, old, items, d, start, dry)
+		if err != nil {
+			r.SetResult(result)
+			return true, err
+		}
+		switch {
+		case file == "":
+			result += ", TVC unverändert"
+		case dry:
+			result += ", TVC " + file + " (Dry-Run)"
+		default:
+			result += ", TVC " + file
+		}
+	}
+	r.SetResult(result)
+	return d.Changed() || d.Initial, nil
+}
+
+// displayOrder is the playlist order of ids listed by API position.
+func displayOrder(ids []string, reverse bool) []string {
+	if !reverse {
+		return ids
+	}
+	res := slices.Clone(ids)
+	slices.Reverse(res)
+	return res
+}
+
+func (s *Service) fillDetails(ctx context.Context, r *jobs.Run, yt *youtube.Client, d *Diff, at time.Time) {
+	var ids []string
+	for _, it := range d.items {
+		if it.RemovedAt == nil && it.DetailsAt == nil && !IsDeletionMarker(it.Title) {
+			ids = append(ids, it.VideoID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	vids, err := yt.Videos(ctx, ids)
+	if err != nil {
+		r.Warnf("Dauer der neuen Videos nicht abgerufen: %s", connections.Explain(models.ConnectionTypeYouTube, err))
+		return
+	}
+	byID := make(map[string]youtube.Video, len(vids))
+	for _, v := range vids {
+		byID[v.ID] = v
+	}
+	asked := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		asked[id] = true
+	}
+	for i := range d.items {
+		it := &d.items[i]
+		if !asked[it.VideoID] {
+			continue
+		}
+		it.DetailsAt = &at
+		if v, ok := byID[it.VideoID]; ok {
+			if v.Duration > 0 {
+				it.DurationMS = new(v.Duration.Milliseconds())
+			}
+			if !v.PublishedAt.IsZero() && it.PublishedAt == nil {
+				it.PublishedAt = &v.PublishedAt
+			}
+		}
+	}
+	r.Logf("Details für %d Videos abgefragt (%d gefunden)", len(ids), len(vids))
+}
+
+func (s *Service) logDiff(r *jobs.Run, d Diff) {
+	if d.Initial {
+		r.Logf("Kein gespeicherter Stand: %d Videos als Ausgangsstand übernommen", len(d.Cur))
+		return
+	}
+	for _, c := range d.Added {
+		r.Logf("+ [%s] %s", c.VideoID, c.Title)
+	}
+	for _, c := range d.Removed {
+		r.Logf("− [%s] %s (%s)", c.VideoID, c.Title, c.Reason)
+	}
+	for _, c := range d.TitleChanged {
+		r.Logf("~ [%s] %s → %s", c.VideoID, c.OldTitle, c.Title)
+	}
+	if len(d.Moved) > 0 {
+		r.Logf("%d Videos auf YouTube verschoben", len(d.Moved))
+	}
+	if !d.Changed() {
+		r.Logf("Keine Änderungen")
+	}
+}
+
+// notifyRemoved queues one SCN per real removal before the state is stored: a failed store repeats the sync, and the
+// notification id (playlist, video, last sighting) makes the repeated message a duplicate SCN drops.
+func (s *Service) notifyRemoved(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, d Diff, dry bool) (bool, error) {
+	if len(d.Removed) == 0 {
+		return false, nil
+	}
+	if !cfg.Notify {
+		r.Logf("Keine Benachrichtigung: im Modul ausgeschaltet")
+		return false, nil
+	}
+	name := internalName(pl, cfg)
+	ytID := ""
+	if pl.YoutubePlaylistID != nil {
+		ytID = *pl.YoutubePlaylistID
+	}
+	for _, c := range d.Removed {
+		n := notify.Notification{
+			Channel:    notify.ChannelTVC,
+			Title:      "Removed video in '" + name + "': '" + c.Title + "'",
+			Content:    "Playlist: [ " + ytID + " ] " + name + "\nVideo-ID: " + c.VideoID + "\nTitle:    " + c.Title,
+			Key:        "apisync.removed|" + string(pl.ID) + "|" + c.VideoID + "|" + strconv.FormatInt(c.LastSeen.UnixMilli(), 10),
+			PlaylistID: &pl.ID,
+		}
+		if dry {
+			r.Logf("Dry-Run: würde benachrichtigen: %s", n.Title)
+			continue
+		}
+		r.Logf("Benachrichtigung: %s", n.Title)
+		if _, err := s.notify.Send(ctx, n, jobs.Options{Parent: r}); err != nil {
+			return false, err
+		}
+	}
+	return !dry, nil
+}
+
+func (s *Service) writeEvents(ctx context.Context, r *jobs.Run, pl models.Playlist, d Diff, notified bool) error {
+	pid := new(string(pl.ID))
+	if d.Initial {
+		return s.events.Write(ctx, events.Entry{
+			Type:       models.EventYTAdded,
+			Text:       fmt.Sprintf("YouTube playlist read for the first time: %d videos", len(d.Cur)),
+			PlaylistID: pid,
+			Details:    map[string]any{"initial": true, "count": len(d.Cur)},
+		})
+	}
+	local, err := s.db.VideosByYoutubeID(ctx, pl.ID)
+	if err != nil {
+		return err
+	}
+	add := func(t models.EventType, text string, c Change, details any) {
+		e := events.Entry{Type: t, Text: text, PlaylistID: pid, Details: details, Videos: local[c.VideoID]}
+		if len(e.Videos) > 0 {
+			e.VideoID = new(string(e.Videos[0]))
+		}
+		r.Events().Add(e)
+	}
+	for _, c := range d.Added {
+		text := "New in YouTube playlist: '" + c.Title + "'"
+		if c.Readded {
+			text = "Back in YouTube playlist: '" + c.Title + "'"
+		}
+		add(models.EventYTAdded, text, c, c)
+	}
+	for _, c := range d.Removed {
+		text := "Removed on YouTube: '" + c.Title + "'"
+		if c.Reason != "removed" {
+			text = "Unavailable on YouTube (" + c.Reason + "): '" + c.Title + "'"
+		}
+		add(models.EventYTRemoved, text, c, map[string]any{"yt": c.VideoID, "title": c.Title, "reason": c.Reason, "notified": notified})
+	}
+	for _, c := range d.TitleChanged {
+		add(models.EventYTTitleChanged, "YouTube title changed: '"+c.OldTitle+"' → '"+c.Title+"'", c, c)
+	}
+	return nil
+}
+
+type tvcFolder struct {
+	dav    *webdav.Client
+	folder string
+	latest string
+	raw    []byte
+	// videos of the latest snapshot; nil if there is none or it could not be parsed
+	videos []tvc.Video
+}
+
+func (s *Service) readTVC(ctx context.Context, r *jobs.Run, cfg models.PlaylistAPISync, dry bool) (*tvcFolder, error) {
+	if cfg.TVCConnectionID == nil || cfg.TVCFolder == "" {
+		return nil, exerr.New(yotto.ErrConfig, "TVC-Export: WebDAV-Verbindung oder Ordner fehlt.").Build()
+	}
+	dav, err := s.conns.WebDAV(ctx, *cfg.TVCConnectionID, webdav.Options{DryRun: dry, Logf: r.Logf})
+	if err != nil {
+		return nil, err
+	}
+	f := &tvcFolder{dav: dav, folder: cfg.TVCFolder}
+	entries, err := dav.List(ctx, cfg.TVCFolder)
+	if webdav.IsNotFound(err) {
+		r.Logf("TVC-Ordner %s gibt es noch nicht", cfg.TVCFolder)
+		return f, nil
+	}
+	if err != nil {
+		return nil, explain(models.ConnectionTypeWebDAV, err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir {
+			names = append(names, e.Name)
+		}
+	}
+	f.latest = tvc.Latest(names)
+	if f.latest == "" {
+		r.Logf("TVC-Ordner %s enthält noch keine Datei", cfg.TVCFolder)
+		return f, nil
+	}
+	rc, err := dav.Get(ctx, f.filePath(f.latest))
+	if err != nil {
+		return nil, explain(models.ConnectionTypeWebDAV, err)
+	}
+	defer func() { _ = rc.Close() }()
+	if f.raw, err = io.ReadAll(io.LimitReader(rc, maxTVCBytes)); err != nil {
+		return nil, explain(models.ConnectionTypeWebDAV, err)
+	}
+	if f.videos, err = tvc.Parse(f.raw); err != nil {
+		r.Warnf("Letzte TVC-Datei %s nicht lesbar: %s", f.latest, jobs.ErrorText(err))
+	}
+	r.Logf("Letzte TVC-Datei: %s (%d Videos)", f.latest, len(f.videos))
+	return f, nil
+}
+
+func (f *tvcFolder) filePath(name string) string {
+	return f.folder + "/" + name
+}
+
+// seedFromTVC stores the latest snapshot as the state before the first sync, so removals since the legacy script's
+// last run are found.
+func (s *Service) seedFromTVC(ctx context.Context, r *jobs.Run, pid models.PlaylistID, f *tvcFolder) ([]models.YTItem, error) {
+	at, ok := tvc.FileTime(f.latest, time.Local)
+	if !ok || len(f.videos) == 0 {
+		return nil, nil
+	}
+	snap := Snapshot{At: at, Source: models.YTSourceImport, Entries: make([]Entry, len(f.videos))}
+	for i, v := range f.videos {
+		snap.Entries[i] = Entry{VideoID: v.ID, Title: v.Title}
+	}
+	d := computeDiff(pid, nil, snap)
+	if err := s.db.SaveYTItems(ctx, pid, d.items, d.titles, at, models.YTSourceImport); err != nil {
+		return nil, err
+	}
+	r.Logf("Ausgangsstand aus %s übernommen (%d Videos)", f.latest, len(d.Cur))
+	return s.db.ListYTItems(ctx, pid)
+}
+
+// writeTVC uploads a new snapshot when the playlist differs from the latest file of the folder (compared like the
+// legacy script, ignoring CR). It returns the new file name, "" if nothing changed.
+func (s *Service) writeTVC(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, f *tvcFolder, old []models.YTItem,
+	items []youtube.PlaylistItem, d Diff, at time.Time, dry bool) (string, error) {
+	videos := make([]tvc.Video, len(items))
+	for i, it := range items {
+		videos[i] = tvc.Video{ID: it.VideoID, Title: it.Title}
+	}
+	content, err := tvc.Render(videos)
+	if err != nil {
+		return "", err
+	}
+	if f.raw != nil && len(old) > 0 {
+		prev := tvcVideos(old)
+		stored := make([]tvc.Video, len(prev))
+		for i, e := range prev {
+			stored[i] = tvc.Video{ID: e.id, Title: e.title}
+		}
+		if before, err := tvc.Render(stored); err == nil && !tvc.Same(before, f.raw) {
+			r.Warnf("Die letzte TVC-Datei %s weicht vom gespeicherten Stand ab (anderer Schreiber im Ordner?)", f.latest)
+		}
+	}
+	if f.raw != nil && tvc.Same(f.raw, content) {
+		r.Logf("TVC: unverändert gegenüber %s", f.latest)
+		return "", nil
+	}
+	name := tvc.FileName(at.Local())
+	if err := f.dav.Put(ctx, f.filePath(name), bytes.NewReader(content), int64(len(content))); err != nil {
+		return "", explain(models.ConnectionTypeWebDAV, err)
+	}
+	if dry {
+		return name, nil
+	}
+	r.Logf("TVC: %s geschrieben (%d Videos)", f.filePath(name), len(videos))
+	if err := s.db.SetAPISyncTVC(ctx, pl.ID, f.filePath(name), at); err != nil {
+		return name, err
+	}
+	return name, s.events.Write(ctx, events.Entry{
+		Type:       models.EventTVCWritten,
+		Text:       "TVC snapshot written: " + f.filePath(name),
+		PlaylistID: new(string(pl.ID)),
+		Details: map[string]any{
+			"file": f.filePath(name), "previous": f.latest, "videos": len(videos),
+			"added": len(d.Added), "removed": len(d.Removed), "titles": len(d.TitleChanged), "name": strings.TrimSuffix(name, ".json"),
+		},
+	})
+}

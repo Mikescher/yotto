@@ -221,3 +221,20 @@ func (d *Database) YTSortKeys(ctx context.Context, pid models.PlaylistID, revers
 	}
 	return res, nil
 }
+
+// VideosByYoutubeID maps the YouTube ids of a playlist's local videos to their video ids.
+func (d *Database) VideosByYoutubeID(ctx context.Context, pid models.PlaylistID) (map[string][]models.VideoID, error) {
+	type row struct {
+		YoutubeID string         `db:"youtube_id"`
+		ID        models.VideoID `db:"id"`
+	}
+	rows, err := sq.QueryAll[row](ctx, d.sq, "SELECT youtube_id, id FROM videos WHERE playlist_id = :pid AND youtube_id IS NOT NULL", sq.PP{"pid": pid}, sq.SModeFast, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query videos by youtube id")
+	}
+	res := map[string][]models.VideoID{}
+	for _, r := range rows {
+		res[r.YoutubeID] = append(res[r.YoutubeID], r.ID)
+	}
+	return res, nil
+}
