@@ -29,7 +29,7 @@ var WatchTabs = []WatchTab{
 	{"desc", "Beschreibung", ""},
 	{"timeline", "Timeline", ""},
 	{"info", "Datei & Metadaten", ""},
-	{"history", "Verlauf", "M5"},
+	{"history", "Verlauf", ""},
 }
 
 // ValidWatchTab returns tab if it can be shown, else the description tab.
@@ -60,6 +60,7 @@ type WatchPageData struct {
 	IsAdmin  bool
 
 	Transcode TranscodeInfo
+	History   WatchHistory
 }
 
 // TranscodeInfo is what the player needs for the transcode modes.

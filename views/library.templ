@@ -1,9 +1,6 @@
 package views
 
-import (
-	"yotto/models"
-	"yotto/services/library"
-)
+import "yotto/models"
 
 // libInitJS applies stored view/width preferences before the cards are parsed, so the list never renders in the
 // wrong layout first. It must agree with readState() in web/ts/controllers/library.ts.
@@ -135,7 +132,13 @@ templ libraryTopTools(d LibraryPageData) {
 			</a>
 		}
 	}
-	@filterPopover()
+	@filterPopover(d.statusFilters())
+	if !d.APIOnly() {
+		@playModeMenu(d)
+	}
+}
+
+templ playModeMenu(d LibraryPageData) {
 	@Dropdown("Wiedergabe", "js-only lib-mode", iconPlayMode()) {
 		<h6>
 			if d.Playlist != nil {
@@ -180,7 +183,7 @@ templ viewTrigger(cur models.LibraryView) {
 	}
 }
 
-templ filterPopover() {
+templ filterPopover(statuses []statusFilter) {
 	<details class="dd js-only" data-ctrl="dropdown">
 		<summary class="icon-btn" aria-label="Filter" title="Filter" aria-haspopup="dialog">
 			@iconFilter()
@@ -190,7 +193,9 @@ templ filterPopover() {
 			<div class="fgrid">
 				<span class="lbl">Status</span>
 				<div class="tog">
-					<button type="button" aria-pressed="false" data-lib-f="new">Neu</button>
+					for _, st := range statuses {
+						<button type="button" aria-pressed="false" data-lib-f="status" data-value={ st.Key }>{ st.Label }</button>
+					}
 				</div>
 				<label for="lf-dur">Dauer</label>
 				<select id="lf-dur" data-lib-f="dur">
@@ -259,6 +264,9 @@ templ libraryList(d LibraryPageData) {
 				<p>Die Suche durchsucht Titel, Uploader, Dateinamen und Video-IDs aller Playlists.</p>
 			} else if d.IsSearch() {
 				<b>Keine Treffer</b>
+			} else if len(d.Videos) == 0 && d.APIOnly() {
+				<b>Keine Videos</b>
+				<p>Die YouTube-Playlist wurde noch nicht abgerufen.</p>
 			} else if len(d.Videos) == 0 {
 				<b>Keine Videos</b>
 				<p>Der Ordner wurde noch nicht gescannt oder enthält keine Videos.</p>
@@ -272,19 +280,23 @@ templ libraryList(d LibraryPageData) {
 
 templ videoCard(d LibraryPageData, v models.VideoListItem) {
 	{{ pm := models.ParsePreviewMeta(v.PreviewMeta) }}
-	<div class="vc" { videoCardAttrs(v, pm, d.Now, !d.IsSearch())... }>
-		<div class={ "th", templ.KV("nothumb", !hasThumb(v)) }>
-			if hasThumb(v) {
+	<div class={ cardClass(v) } { videoCardAttrs(v, pm, d.Now, !d.IsSearch())... }>
+		<div class={ "th", templ.KV("nothumb", !v.Placeholder && !hasThumb(v)) }>
+			if !v.Placeholder && hasThumb(v) {
 				<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>
 			}
-			if library.IsNew(v, d.Now) {
-				<span class="flag"><span class="chip ok">neu</span></span>
+			if f := videoFlag(v, d.Now); f != nil {
+				<span class="flag"><span class={ "chip " + f.Class } title={ f.Title }>{ f.Label }</span></span>
 			}
 			if v.Duration != nil {
 				<span class="dur">{ FormatVideoDuration(*v.Duration) }</span>
 			}
 		</div>
-		<a class="ttl" href={ templ.URL(watchURL(v.ID)) }>{ v.Title }</a>
+		if v.Placeholder {
+			<a class="ttl" href={ templ.URL(v.YouTubeURL()) } target="_blank" rel="noopener noreferrer" title="Auf YouTube öffnen">{ v.Title }</a>
+		} else {
+			<a class="ttl" href={ templ.URL(watchURL(v.ID)) }>{ v.Title }</a>
+		}
 		<div class="meta">
 			if d.IsSearch() {
 				<a class="pl" href={ templ.URL(playlistURL(v.PlaylistID)) }>{ d.PlaylistNames[v.PlaylistID] }</a>
@@ -304,7 +316,11 @@ templ videoCard(d LibraryPageData, v models.VideoListItem) {
 			if v.ExtractorID != nil {
 				<span class="id">{ *v.ExtractorID }</span>
 			}
-			<span class="sz">{ FormatBytes(v.Size) }</span>
+			if v.Placeholder {
+				<span class="sz"></span>
+			} else {
+				<span class="sz">{ FormatBytes(v.Size) }</span>
+			}
 		</div>
 		if h := descHead(v); d.WithDesc && h != "" {
 			<div class="desc">{ h }</div>
@@ -319,8 +335,23 @@ templ libraryFooter(d LibraryPageData) {
 		<span><b>Suche</b></span>
 	}
 	<span data-lib-count>{ d.countText() }</span>
-	<span>{ FormatBytes(d.totalSize()) }</span>
-	if d.Playlist != nil && d.Playlist.Library != nil {
+	if !d.APIOnly() {
+		<span>{ FormatBytes(d.totalSize()) }</span>
+	}
+	if d.HasYT {
+		<span>{ FormatInt(int64(d.YTGone)) } auf YT gelöscht</span>
+	}
+	if d.YTPending > 0 {
+		<span>{ FormatInt(int64(d.YTPending)) } ausstehend</span>
+	}
+	if d.Playlist != nil && d.Playlist.HasAPISync() {
+		if text, title, bad := d.syncText(); bad {
+			<span class="err-text" title={ title }>{ text }</span>
+		} else {
+			<span title={ title }>{ text }</span>
+		}
+	}
+	if d.Playlist != nil && d.Playlist.HasLibrary() {
 		if lib := d.Playlist.Library; d.ScanState == "running" {
 			<span>Scan läuft</span>
 		} else if lib.LastScanError != nil {

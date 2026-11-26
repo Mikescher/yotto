@@ -48,7 +48,7 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 			pl = &pls[i]
 		}
 	}
-	if pl == nil {
+	if pl == nil || !pl.HasLibrary() {
 		return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
 	}
 
@@ -92,7 +92,13 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		tc.Cached, tc.CachedType = e, media.TranscodeMimeType(*e)
 	}
 
+	history, err := h.watchHistory(ctx, *v)
+	if err != nil {
+		return ginext.Error(err)
+	}
+
 	d := views.WatchPageData{
+		History:      history,
 		Probe:        probe,
 		CacheEntries: entries,
 		MediaJob:     mediaJob,
@@ -107,6 +113,27 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		UpNext:       upNext,
 	}
 	return views.Render(ctx, views.WatchPage(d))
+}
+
+const historyEventLimit = 200
+
+func (h Handler) watchHistory(ctx *ginext.AppContext, v models.Video) (views.WatchHistory, error) {
+	var item *models.YTItem
+	var titles []models.YTItemTitle
+	if v.YoutubeID != nil && *v.YoutubeID != "" {
+		var err error
+		if item, err = h.app.DB.GetYTItem(ctx, v.PlaylistID, *v.YoutubeID); err != nil {
+			return views.WatchHistory{}, err
+		}
+		if titles, err = h.app.DB.ListYTItemTitles(ctx, v.PlaylistID, *v.YoutubeID); err != nil {
+			return views.WatchHistory{}, err
+		}
+	}
+	evs, err := h.app.Events.VideoEvents(ctx, v.ID, historyEventLimit)
+	if err != nil {
+		return views.WatchHistory{}, err
+	}
+	return views.BuildWatchHistory(item, titles, evs), nil
 }
 
 // parseStartAt accepts seconds ("95") and YouTube-style values ("1m35s", "95s").

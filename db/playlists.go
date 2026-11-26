@@ -164,6 +164,19 @@ func (d *Database) ListPlaylistOverviews(ctx context.Context) ([]models.Playlist
 		return nil, dbErr(err, "failed to query video stats")
 	}
 
+	syncs, err := d.ListPlaylistAPISyncs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	yt, err := d.CountYTItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	syncMap := make(map[models.PlaylistID]models.PlaylistAPISync, len(syncs))
+	for _, a := range syncs {
+		syncMap[a.PlaylistID] = a
+	}
+
 	libMap := make(map[models.PlaylistID]models.PlaylistLibrary, len(libs))
 	for _, l := range libs {
 		libMap[l.PlaylistID] = l
@@ -181,6 +194,12 @@ func (d *Database) ListPlaylistOverviews(ctx context.Context) ([]models.Playlist
 		}
 		if s, ok := statMap[p.ID]; ok {
 			o.VideoCount, o.MissingCount, o.TotalSize = s.Present, s.Missing, s.Size
+		}
+		if a, ok := syncMap[p.ID]; ok {
+			o.APISync = &a
+		}
+		if c, ok := yt[p.ID]; ok {
+			o.YTListed, o.YTGone = c.Present+c.Unavailable, c.Removed
 		}
 		res = append(res, o)
 	}

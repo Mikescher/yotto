@@ -305,3 +305,13 @@ func (d *Database) ReplaceYTHistory(ctx context.Context, pid models.PlaylistID, 
 		return nil
 	})
 }
+
+// GetYTItem returns the entry of a video in a playlist's API state, nil if there is none.
+func (d *Database) GetYTItem(ctx context.Context, pid models.PlaylistID, videoID string) (*models.YTItem, error) {
+	r, err := sq.QuerySingleOpt[models.YTItem](ctx, d.sq, "SELECT * FROM yt_items WHERE playlist_id = :pid AND video_id = :vid",
+		sq.PP{"pid": pid, "vid": videoID}, sq.SModeExtended, sq.Safe)
+	if err != nil {
+		return nil, dbErr(err, "failed to query yt item")
+	}
+	return r, nil
+}

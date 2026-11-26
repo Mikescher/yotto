@@ -29,6 +29,8 @@ type PickerItem struct {
 	Count   int64
 	Dot     string
 	Current bool
+	// YT: a playlist without library, Count are its YouTube entries
+	YT bool
 }
 
 // PickerSection is a run of playlists under one group header; Group "" has no header.
@@ -51,6 +53,10 @@ type LibraryPageData struct {
 
 	Playlist  *models.PlaylistOverview
 	ScanState string
+	// HasYT: the playlist has API-sync data; YTGone and YTPending count the gone and pending cards.
+	HasYT     bool
+	YTGone    int
+	YTPending int
 
 	// global search only
 	Query         string
@@ -77,15 +83,39 @@ func (d LibraryPageData) Title() string {
 	return d.Playlist.FullName()
 }
 
+func (d LibraryPageData) APIOnly() bool { return d.Playlist != nil && d.Playlist.APIOnly() }
+
+type statusFilter struct {
+	Key   string
+	Label string
+}
+
+// statusFilters are the status toggles of the filter popover; a status only exists where cards can have it.
+func (d LibraryPageData) statusFilters() []statusFilter {
+	res := []statusFilter{{"new", "Neu"}}
+	if d.HasYT {
+		res = append(res, statusFilter{"gone", "Gelöscht"})
+	}
+	if d.Playlist != nil && !d.APIOnly() && d.Playlist.HasAPISync() {
+		res = append(res, statusFilter{"pending", "Ausstehend"})
+	}
+	return res
+}
+
 type libraryProps struct {
 	Key      string       `json:"key"`
 	Defaults LibraryState `json:"defaults"`
 	Total    int          `json:"total"`
 	Global   bool         `json:"global"`
+	Statuses []string     `json:"statuses"`
 }
 
 func (d LibraryPageData) props() templ.Attributes {
-	js, err := templ.JSONString(libraryProps{Key: d.Key, Defaults: d.Defaults, Total: len(d.Videos), Global: d.IsSearch()})
+	var st []string
+	for _, f := range d.statusFilters() {
+		st = append(st, f.Key)
+	}
+	js, err := templ.JSONString(libraryProps{Key: d.Key, Defaults: d.Defaults, Total: len(d.Videos), Global: d.IsSearch(), Statuses: st})
 	if err != nil {
 		return templ.Attributes{}
 	}
@@ -158,8 +188,19 @@ var libraryPlayModes = []playModeInfo{
 	{models.PlayModeYouTube, "Originalseite öffnen", ""},
 }
 
-// pickerDot maps scan state to the status dot; "" renders a spinner.
-func pickerDot(lib *models.PlaylistLibrary, state string) string {
+// pickerDot maps scan state (API-sync state without a library) to the status dot; "" renders a spinner.
+func pickerDot(p models.PlaylistOverview, state string) string {
+	if p.APIOnly() {
+		switch a := p.APISync; {
+		case a.LastSyncAt == nil:
+			return "off"
+		case a.LastError != nil:
+			return "bad"
+		default:
+			return "ok"
+		}
+	}
+	lib := p.Library
 	switch {
 	case state != "":
 		return ""
@@ -177,7 +218,10 @@ func BuildPicker(pls []models.PlaylistOverview, states map[models.PlaylistID]str
 	var res []PickerSection
 	groupIdx := map[string]int{}
 	for _, p := range pls {
-		it := PickerItem{ID: p.ID, Name: p.Name, Group: p.Group, Count: p.VideoCount, Dot: pickerDot(p.Library, states[p.ID]), Current: p.ID == current}
+		it := PickerItem{ID: p.ID, Name: p.Name, Group: p.Group, Count: p.VideoCount, Dot: pickerDot(p, states[p.ID]), Current: p.ID == current, YT: p.APIOnly()}
+		if it.YT {
+			it.Count = p.YTListed
+		}
 		if p.Group == "" {
 			if len(res) == 0 || res[len(res)-1].Group != "" {
 				res = append(res, PickerSection{})
@@ -234,8 +278,54 @@ func FormatUploadDate(d string) string {
 	return d
 }
 
+// cardFlag is the one status chip of a card: gone before pending before new.
+type cardFlag struct {
+	Label string
+	Class string
+	Title string
+}
+
+func videoFlag(v models.VideoListItem, now time.Time) *cardFlag {
+	switch {
+	case v.GoneOnYT():
+		return &cardFlag{"gelöscht", "bad", goneText(v.YT)}
+	case v.Pending:
+		return &cardFlag{"ausstehend", "warn", "In der YouTube-Playlist, aber noch nicht heruntergeladen"}
+	case library.IsNew(v, now):
+		return &cardFlag{"neu", "ok", ""}
+	}
+	return nil
+}
+
+func goneText(it *models.YTItem) string {
+	var s string
+	switch {
+	case it.RemovedAt != nil:
+		s = "Am " + it.RemovedAt.Local().Format("02.01.2006") + " aus der YouTube-Playlist verschwunden"
+	case it.UnavailableSince != nil:
+		s = "Seit " + it.UnavailableSince.Local().Format("02.01.2006") + " auf YouTube „" + it.Title + "“"
+	}
+	return s
+}
+
+func cardClass(v models.VideoListItem) string {
+	c := "vc"
+	if v.Placeholder {
+		c += " ph"
+	}
+	if v.GoneOnYT() {
+		c += " gone"
+	}
+	return c
+}
+
 func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time, withOrder bool) templ.Attributes {
-	a := previewAttrs(v, m)
+	var a templ.Attributes
+	if v.Placeholder {
+		a = templ.Attributes{"data-yt": v.YT.VideoID}
+	} else {
+		a = previewAttrs(v, m)
+	}
 	a["data-f"] = v.RelPath
 	if withOrder {
 		a["data-o"] = strconv.Itoa(v.OrderRank)
@@ -248,6 +338,12 @@ func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time
 	}
 	if library.IsNew(v, now) {
 		a["data-n"] = "1"
+	}
+	if v.GoneOnYT() {
+		a["data-g"] = "1"
+	}
+	if v.Pending {
+		a["data-p"] = "1"
 	}
 	return a
 }
@@ -278,6 +374,17 @@ func strOr(p *string, def string) string {
 		return def
 	}
 	return *p
+}
+
+func (d LibraryPageData) syncText() (string, string, bool) {
+	a := d.Playlist.APISync
+	switch {
+	case a.LastSyncAt == nil:
+		return "noch nicht synchronisiert", "", false
+	case a.LastError != nil:
+		return "Sync fehlgeschlagen", "Letzter Sync: " + FormatTime(*a.LastSyncAt) + " – " + *a.LastError, true
+	}
+	return "Sync " + RelTime(*a.LastSyncAt), "Letzter Sync mit YouTube: " + FormatTime(*a.LastSyncAt), false
 }
 
 func (d LibraryPageData) countText() string {

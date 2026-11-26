@@ -62,7 +62,29 @@ func NewPlaylistLibrary(id PlaylistID) PlaylistLibrary {
 type PlaylistOverview struct {
 	Playlist
 	Library      *PlaylistLibrary
+	APISync      *PlaylistAPISync
 	VideoCount   int64
 	MissingCount int64
 	TotalSize    int64
+	// YTListed counts the entries of the YouTube playlist (unavailable ones included), YTGone those removed since.
+	YTListed int64
+	YTGone   int64
+}
+
+func (p PlaylistOverview) HasLibrary() bool {
+	return p.Library != nil && p.Library.Enabled
+}
+
+func (p PlaylistOverview) HasAPISync() bool {
+	return p.APISync != nil && p.APISync.Enabled
+}
+
+// APIOnly: the playlist is browsed as its YouTube list, without local files.
+func (p PlaylistOverview) APIOnly() bool {
+	return !p.HasLibrary() && p.HasAPISync()
+}
+
+// Browsable: the library shows the playlist (local files or the YouTube list).
+func (p PlaylistOverview) Browsable() bool {
+	return p.Enabled && (p.HasLibrary() || p.HasAPISync())
 }

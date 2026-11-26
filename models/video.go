@@ -76,6 +76,28 @@ type VideoListItem struct {
 	PreviewMeta *string    `db:"preview_meta"`
 	// OrderRank is the position in the playlist order (0 = first), filled by ordersync.Rank.
 	OrderRank int `db:"-"`
+	// YT is the entry of the YouTube playlist (API sync) this video belongs to, if any.
+	YT *YTItem `db:"-"`
+	// Placeholder: no local file, the card stands for the YouTube entry YT (ID is "yt:<youtube id>").
+	Placeholder bool `db:"-"`
+	// Pending: a placeholder for an entry still listed on YouTube that the library does not have yet.
+	Pending bool `db:"-"`
+}
+
+// GoneOnYT: the YouTube entry was removed from the playlist or is "Deleted video"/"Private video".
+func (v VideoListItem) GoneOnYT() bool {
+	return v.YT != nil && (v.YT.RemovedAt != nil || v.YT.UnavailableSince != nil)
+}
+
+// YouTubeURL is the watch page of the video on YouTube, "" for videos from other sites.
+func (v VideoListItem) YouTubeURL() string {
+	if v.YT != nil {
+		return "https://www.youtube.com/watch?v=" + url.QueryEscape(v.YT.VideoID)
+	}
+	if v.Extractor != nil && v.ExtractorID != nil && strings.EqualFold(*v.Extractor, "youtube") {
+		return "https://www.youtube.com/watch?v=" + url.QueryEscape(*v.ExtractorID)
+	}
+	return ""
 }
 
 // SourceURL is the page of the video at its origin (only http/https), or "".

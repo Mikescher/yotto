@@ -13,6 +13,7 @@ const ORDER_SORTS = ["order-desc", "order-asc"];
 const WIDTHS = ["narrow", "normal", "wide", "full"];
 const MODES = ["auto", "transcode", "file", "download", "vlc", "youtube"];
 const DURATIONS: Record<string, string> = { s: "< 4 min", m: "4–20 min", l: "> 20 min" };
+const STATUSES: Record<string, string> = { new: "Neu", gone: "Gelöscht", pending: "Ausstehend" };
 /** modes in which a click on a video opens the target directly; ⓘ leads to the watch page */
 const EXTERNAL = ["download", "vlc", "youtube"];
 const INFO_ICON =
@@ -28,7 +29,8 @@ interface State {
 
 interface Filter {
   q: string;
-  isNew: boolean;
+  /** a card matches when it has any of these statuses */
+  status: string[];
   dur: string;
   from: string;
   to: string;
@@ -41,6 +43,8 @@ interface Props {
   total: number;
   /** global search page: the query runs on the server, the search field submits instead of filtering */
   global: boolean;
+  /** the statuses cards of this page can have (filter toggles) */
+  statuses: string[];
 }
 
 interface Item {
@@ -55,13 +59,16 @@ interface Item {
   dur: number;
   /** position in the playlist order (data-o, computed by the server) */
   ord: number;
-  isNew: boolean;
+  /** "new", "gone" (removed or unavailable on YouTube), "pending" (listed on YouTube, no file) */
+  status: string[];
+  /** a placeholder for a YouTube entry without local file; its link opens YouTube */
+  ph: boolean;
   hay: string;
 }
 
 type Chip = [key: string, label: string, value: string];
 
-const emptyFilter = (): Filter => ({ q: "", isNew: false, dur: "", from: "", to: "", up: "" });
+const emptyFilter = (): Filter => ({ q: "", status: [], dur: "", from: "", to: "", up: "" });
 
 const pick = (v: unknown, allowed: string[]): string | undefined => (typeof v === "string" && allowed.includes(v) ? v : undefined);
 
@@ -85,7 +92,8 @@ const newSeed = (): string => Math.random().toString(36).slice(2, 8);
 
 /**
  * Sorts, filters and searches the server-rendered cards in place. Sort keys come from data-* on each card
- * (data-d date, data-du duration, data-f file, data-o playlist order, data-n new); title, uploader and video ID are read from the card text.
+ * (data-d date, data-du duration, data-f file, data-o playlist order, data-n new, data-g gone on YouTube, data-p pending,
+ * data-yt placeholder of a YouTube entry); title, uploader and video ID are read from the card text.
  * Effective state: URL query > per-playlist preference (localStorage) > playlist default from the server.
  * Menu changes are stored as preference; filters and search live only in the URL.
  */
@@ -104,7 +112,7 @@ export class Library extends Controller {
   private stripObserver: IntersectionObserver | null = null;
 
   connect(): void {
-    this.p = this.props<Props>({ key: "", defaults: { view: "grid", sort: "date-desc", seed: "", width: "normal", mode: "auto" }, total: 0, global: false });
+    this.p = this.props<Props>({ key: "", defaults: { view: "grid", sort: "date-desc", seed: "", width: "normal", mode: "auto" }, total: 0, global: false, statuses: ["new"] });
     this.list = this.el.querySelector<HTMLElement>("[data-lib-list]");
     this.index();
 
@@ -163,8 +171,9 @@ export class Library extends Controller {
       const i = raw.indexOf(":");
       const k = i < 0 ? raw : raw.slice(0, i);
       const v = i < 0 ? "" : raw.slice(i + 1);
-      if (k === "new") f.isNew = true;
-      else if (k === "dur" && v in DURATIONS) f.dur = v;
+      if (k in STATUSES && i < 0) {
+        if (this.p.statuses.includes(k) && !f.status.includes(k)) f.status.push(k);
+      } else if (k === "dur" && v in DURATIONS) f.dur = v;
       else if (k === "from") f.from = year(v);
       else if (k === "to") f.to = year(v);
       else if (k === "up") f.up = v;
@@ -199,7 +208,7 @@ export class Library extends Controller {
     if (s.sort !== d.sort || s.sort === "random") q.set("sort", s.sort);
     if (s.sort === "random") q.set("seed", s.seed);
     if (s.width !== d.width) q.set("width", s.width);
-    if (f.isNew) q.append("f", "new");
+    for (const st of Object.keys(STATUSES)) if (f.status.includes(st)) q.append("f", st);
     if (f.dur) q.append("f", `dur:${f.dur}`);
     if (f.from) q.append("f", `from:${f.from}`);
     if (f.to) q.append("f", `to:${f.to}`);
@@ -214,6 +223,11 @@ export class Library extends Controller {
   private index(): void {
     this.items = $$<HTMLElement>(".vc", this.el).map((el) => {
       const ttl = el.querySelector<HTMLAnchorElement>(".ttl");
+      const yt = el.dataset.yt;
+      const status: string[] = [];
+      if (el.hasAttribute("data-n")) status.push("new");
+      if (el.hasAttribute("data-g")) status.push("gone");
+      if (el.hasAttribute("data-p")) status.push("pending");
       const title = ttl?.textContent ?? "";
       const up = el.querySelector(".up")?.textContent ?? "";
       const vid = el.querySelector(".id")?.textContent ?? "";
@@ -222,14 +236,16 @@ export class Library extends Controller {
       const o = el.dataset.o;
       return {
         el,
-        id: (ttl?.getAttribute("href") ?? "").replace(/^\/watch\//, "").replace(/\?.*$/, ""),
+        // identical to the ID the server gives placeholders (random order)
+        id: yt ? `yt:${yt}` : (ttl?.getAttribute("href") ?? "").replace(/^\/watch\//, "").replace(/\?.*$/, ""),
         title,
         up,
         file,
         date: el.dataset.d ?? "",
         dur: du ? Number(du) : -1,
         ord: o ? Number(o) : 0,
-        isNew: el.hasAttribute("data-n"),
+        status,
+        ph: !!yt,
         hay: fold(`${title} ${up} ${file} ${vid}`),
       };
     });
@@ -294,7 +310,7 @@ export class Library extends Controller {
 
   private matches(it: Item, terms: string[]): boolean {
     const f = this.filter;
-    if (f.isNew && !it.isNew) return false;
+    if (f.status.length && !f.status.some((st) => it.status.includes(st))) return false;
     if (f.dur) {
       if (it.dur < 0) return false;
       if (f.dur === "s" && it.dur >= 240) return false;
@@ -372,6 +388,7 @@ export class Library extends Controller {
     if (q === this.watchQuery) return;
     this.watchQuery = q;
     for (const it of this.items) {
+      if (it.ph) continue;
       const href = `/watch/${it.id}${q}`;
       for (const a of it.el.querySelectorAll<HTMLAnchorElement>("a.ttl, a.info-btn")) a.setAttribute("href", href);
     }
@@ -382,6 +399,7 @@ export class Library extends Controller {
     if (this.infoButtons) return;
     this.infoButtons = true;
     for (const it of this.items) {
+      if (it.ph) continue;
       const a = document.createElement("a");
       a.className = "info-btn";
       a.href = `/watch/${it.id}${this.watchQuery}`;
@@ -457,7 +475,7 @@ export class Library extends Controller {
     const f = this.filter;
     const out: Chip[] = [];
     if (f.q && !this.p.global) out.push(["q", "Suche", `„${f.q}“`]);
-    if (f.isNew) out.push(["new", "Status", "Neu"]);
+    for (const st of f.status) out.push([`st:${st}`, "Status", STATUSES[st]]);
     if (f.dur) out.push(["dur", "Dauer", DURATIONS[f.dur]]);
     if (f.from || f.to) out.push(["year", "Upload", `${f.from || "…"}–${f.to || "…"}`]);
     if (f.up) out.push(["up", "Uploader", f.up]);
@@ -512,7 +530,7 @@ export class Library extends Controller {
     const f = this.filter;
     for (const el of $$<HTMLElement>("[data-lib-f]")) {
       const k = el.dataset.libF;
-      if (k === "new") el.setAttribute("aria-pressed", String(f.isNew));
+      if (k === "status") el.setAttribute("aria-pressed", String(f.status.includes(el.dataset.value ?? "")));
       else if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
         const v = k === "dur" ? f.dur : k === "from" ? f.from : k === "to" ? f.to : k === "up" ? f.up : "";
         if (el.value !== v) el.value = v;
@@ -558,7 +576,7 @@ export class Library extends Controller {
       const ttl = t.closest<HTMLAnchorElement>(".vc a.ttl");
       if (ttl && EXTERNAL.includes(this.state.mode) && !(e instanceof MouseEvent && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0))) {
         const it = this.items.find((x) => x.el === ttl.closest(".vc"));
-        if (it) {
+        if (it && !it.ph) {
           e.preventDefault();
           this.openExternal(it.id, this.state.mode);
           return;
@@ -585,7 +603,7 @@ export class Library extends Controller {
           this.filter = emptyFilter();
           if (this.p.global) this.filter.q = f.q;
         } else if (k === "q") f.q = "";
-        else if (k === "new") f.isNew = false;
+        else if (k?.startsWith("st:")) f.status = f.status.filter((st) => st !== k.slice(3));
         else if (k === "dur") f.dur = "";
         else if (k === "year") f.from = f.to = "";
         else if (k === "up") f.up = "";
@@ -610,9 +628,11 @@ export class Library extends Controller {
         return;
       }
 
-      const tog = t.closest<HTMLElement>('[data-lib-f="new"]');
+      const tog = t.closest<HTMLElement>('[data-lib-f="status"]');
       if (tog) {
-        this.filter.isNew = !this.filter.isNew;
+        const st = tog.dataset.value ?? "";
+        const f = this.filter;
+        f.status = f.status.includes(st) ? f.status.filter((x) => x !== st) : [...f.status, st];
         this.syncControls();
         this.changed(false);
         return;
@@ -627,7 +647,7 @@ export class Library extends Controller {
     const onField = (e: Event) => {
       const el = e.target as HTMLInputElement | HTMLSelectElement;
       const k = el.dataset?.libF;
-      if (!k || k === "new") return;
+      if (!k || k === "status") return;
       if (k === "dur") this.filter.dur = el.value in DURATIONS ? el.value : "";
       else if (k === "up") this.filter.up = el.value;
       else if (k === "from" || k === "to") {

@@ -415,6 +415,7 @@ export class Player extends Controller {
       if (tab && !(e instanceof MouseEvent && (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0))) {
         e.preventDefault();
         this.showTab(tab.dataset.tab ?? "desc");
+        if (!tab.closest(".tabs")) document.getElementById("tabs")?.scrollIntoView({ block: "start" });
         return;
       }
 
@@ -429,7 +430,7 @@ export class Player extends Controller {
   }
 
   private showTab(key: string): void {
-    for (const a of document.querySelectorAll<HTMLElement>("a[data-tab]")) a.setAttribute("aria-selected", String(a.dataset.tab === key));
+    for (const a of document.querySelectorAll<HTMLElement>(".tabs a[data-tab]")) a.setAttribute("aria-selected", String(a.dataset.tab === key));
     for (const p of document.querySelectorAll<HTMLElement>(".panel[role=tabpanel]")) p.hidden = p.id !== `tab-${key}`;
     const q = new URLSearchParams(location.search);
     if (key === "desc") q.delete("tab");

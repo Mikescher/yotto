@@ -38,6 +38,9 @@ templ WatchPage(d WatchPageData) {
 								<span class="num">{ strconv.FormatInt(*ev.Height, 10) }p</span>
 							}
 							<span class="faint" data-player-mode-label>{ d.DefaultMode.Description() }</span>
+							if it := d.History.Item; it != nil && (it.RemovedAt != nil || it.UnavailableSince != nil) {
+								<a class="chip bad" href="?tab=history#tabs" data-tab="history">auf YT gelöscht</a>
+							}
 						</div>
 					</div>
 					<div class="wact">
@@ -167,6 +170,9 @@ templ watchTabs(d WatchPageData) {
 	</div>
 	<div class="panel" id="tab-info" role="tabpanel" hidden?={ d.Tab != "info" }>
 		@watchInfo(d)
+	</div>
+	<div class="panel" id="tab-history" role="tabpanel" hidden?={ d.Tab != "history" }>
+		@watchHistory(d)
 	</div>
 }
 
@@ -381,4 +387,72 @@ templ cacheStatusLine(st CacheStatus) {
 		default:
 			<span class="faint">{ st.Text }</span>
 	}
+}
+
+templ watchHistory(d WatchPageData) {
+	{{ h := d.History }}
+	<div class="hist">
+		<h3>YouTube-Playlist</h3>
+		if it := h.Item; it != nil {
+			<dl class="kv">
+				<dt>Status</dt>
+				<dd>
+					if it.RemovedAt != nil {
+						<span class="chip bad">gelöscht</span> am { histDate(*it.RemovedAt) } aus der Playlist verschwunden
+					} else if it.UnavailableSince != nil {
+						<span class="chip bad">gelöscht</span> seit { histDate(*it.UnavailableSince) } „{ it.Title }“
+					} else {
+						<span class="chip ok">in der Playlist</span>
+					}
+				</dd>
+				<dt>Zuerst gesehen</dt>
+				<dd><span class="num">{ histDate(it.FirstSeen) }</span> <span class="faint">· { ytSourceLabel(it.Source) }</span></dd>
+				if it.AddedAt != nil {
+					<dt>Hinzugefügt</dt>
+					<dd class="num">{ histDate(*it.AddedAt) }</dd>
+				}
+				<dt>Zuletzt gesehen</dt>
+				<dd class="num">{ histDate(it.LastSeen) }</dd>
+			</dl>
+			<h3>Titel auf YouTube</h3>
+			<ul class="hlist">
+				for _, t := range h.Titles {
+					<li>
+						<span class="num faint" title={ "Quelle: " + ytSourceLabel(t.Source) }>{ titleSpan(t) }</span>
+						if isDeletionMarker(t.Title) {
+							<span><span class="chip bad">{ t.Title }</span></span>
+						} else {
+							<span>„{ t.Title }“</span>
+						}
+					</li>
+				}
+			</ul>
+		} else if d.Video.YoutubeID == nil {
+			<p class="faint">Kein YouTube-Video.</p>
+		} else {
+			<p class="faint">Die YouTube-Playlist kennt dieses Video nicht (kein API-Sync oder keine TVC-Historie).</p>
+		}
+		<h3>Ereignisse</h3>
+		if len(h.Events) > 0 {
+			<ul class="hlist">
+				for _, e := range h.Events {
+					<li>
+						<span class="num faint" title={ FormatTime(e.CreatedAt) }>{ eventTime(e.CreatedAt) }</span>
+						<span>
+							<span class={ eventChipClass(e.Type) } title={ eventTypeLabel(e.Type) }>{ eventChipLabel(e.Type) }</span>
+							{ e.Text }
+							if e.Notified {
+								<span class="chip acc" title="Benachrichtigung über SCN gesendet">SCN gesendet</span>
+							}
+							if d.IsAdmin && e.JobID != nil {
+								<a class="faint" href={ templ.URL("/admin/jobs/" + *e.JobID + "#detail") }>Job</a>
+							}
+						</span>
+					</li>
+				}
+			</ul>
+		} else {
+			<p class="faint">Noch keine Ereignisse.</p>
+		}
+	</div>
 }

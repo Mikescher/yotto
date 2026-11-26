@@ -8,6 +8,7 @@ import (
 
 	"yotto/api/reqctx"
 	"yotto/models"
+	"yotto/services/apisync"
 	"yotto/services/library"
 	"yotto/views"
 
@@ -37,7 +38,7 @@ func (h Handler) visiblePlaylists(ctx context.Context) ([]models.PlaylistOvervie
 	}
 	res := make([]models.PlaylistOverview, 0, len(all))
 	for _, p := range all {
-		if canBrowse(acc, p.Enabled, p.Library != nil && p.Library.Enabled) {
+		if p.Browsable() && canBrowse(acc, p.Enabled, true) {
 			res = append(res, p)
 		}
 	}
@@ -114,20 +115,35 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
 	}
 
-	vids, err := h.app.DB.ListLibraryVideos(ctx, cur.ID)
+	items, err := h.app.DB.ListYTItems(ctx, cur.ID)
 	if err != nil {
 		return ginext.Error(err)
 	}
+	var lv apisync.LibraryView
+	var def views.LibraryState
+	if cur.APIOnly() {
+		lv = apisync.APIOnlyLibrary(items)
+		def = views.LibraryState{View: models.LibraryViewCompact, Sort: models.LibrarySortOrderAsc, Width: models.LibraryWidthNormal, Mode: models.PlayModeAuto}
+		if cur.APISync.ReverseOrder {
+			def.Sort = models.LibrarySortOrderDesc
+		}
+	} else {
+		vids, err := h.app.DB.ListLibraryVideos(ctx, cur.ID)
+		if err != nil {
+			return ginext.Error(err)
+		}
+		lv = apisync.AnnotateLibrary(vids, items, cur.HasAPISync())
+		lib := cur.Library
+		def = views.LibraryState{
+			View:  library.ListView(lib.DefaultView),
+			Sort:  library.ListSort(lib.DefaultSort),
+			Width: library.ListWidth(lib.DefaultWidth),
+			Mode:  library.ListPlayMode(lib.DefaultPlayMode),
+		}
+	}
+	vids := lv.Videos
 	if err := h.app.Order.RankVideos(ctx, cur.ID, vids); err != nil {
 		return ginext.Error(err)
-	}
-
-	lib := cur.Library
-	def := views.LibraryState{
-		View:  library.ListView(lib.DefaultView),
-		Sort:  library.ListSort(lib.DefaultSort),
-		Width: library.ListWidth(lib.DefaultWidth),
-		Mode:  library.ListPlayMode(lib.DefaultPlayMode),
 	}
 	state := libraryState(g, def)
 	library.SortVideos(vids, state.Sort, state.Seed)
@@ -147,6 +163,9 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		Playlist:  cur,
 		ScanState: states[cur.ID],
 		WithDesc:  state.View == models.LibraryViewDetailed,
+		HasYT:     len(items) > 0,
+		YTGone:    lv.Gone,
+		YTPending: lv.Pending,
 	}
 	return views.Render(ctx, views.LibraryPage(d)).
 		WithCookie(lastPlaylistCookie, string(cur.ID), 365*24*3600, "/", "", h.app.Conf.CookieSecure, true)
