@@ -520,7 +520,7 @@ func derefStr(s *string) string {
 	return *s
 }
 
-var downloadFieldOrder = []string{"enabled", "cron", "notify", "dry_run", "tasks"}
+var downloadFieldOrder = []string{"enabled", "cron", "notify", "dry_run", "dedup", "tasks"}
 
 func (s *Service) downloadFields(ctx context.Context, in download.Input) (map[string]any, error) {
 	presets, err := s.db.ListPresets(ctx)
@@ -543,8 +543,20 @@ func (s *Service) downloadFields(ctx context.Context, in download.Input) (map[st
 	for i, t := range in.Tasks {
 		tasks[i] = download.TaskSummary(t, presetNames[t.PresetID], connNames)
 	}
+	c := in.Config
+	dedup := "off"
+	if c.DedupEnabled {
+		dedup = "on"
+	}
+	dedup += fmt.Sprintf(", %s, %.0f %%", c.DedupScope, c.DedupThreshold*100)
+	if c.DedupConnectionID != nil {
+		dedup += ", " + connNames[*c.DedupConnectionID]
+	}
+	if c.DedupDryRun {
+		dedup += ", dry run"
+	}
 	return map[string]any{
-		"enabled": in.Config.Enabled, "cron": in.Cron, "notify": in.Config.Notify, "dry_run": in.Config.DryRun, "tasks": tasks,
+		"enabled": c.Enabled, "cron": in.Cron, "notify": c.Notify, "dry_run": c.DryRun, "dedup": dedup, "tasks": tasks,
 	}, nil
 }
 

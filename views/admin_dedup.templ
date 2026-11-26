@@ -1,0 +1,137 @@
+package views
+
+import (
+	"strconv"
+
+	"yotto/models"
+)
+
+templ AdminDedupPage(d AdminDedupData) {
+	@AdminLayout("Auto-Dedup · "+d.Playlist.FullName(), "playlists") {
+		<div class="dedup-page">
+			<div class="lhead">
+				<a class="icon-btn" href={ templ.URL("/admin/playlists/" + string(d.Playlist.ID) + "#download") } title="Zurück zur Playlist" aria-label="Zurück zur Playlist">
+					@iconBack()
+				</a>
+				<h1>Auto-Dedup · { d.Playlist.FullName() }</h1>
+				<div class="stats num">
+					<span>{ FormatInt(d.Counts.Total) } bewertet</span>
+					<span>{ FormatInt(d.Counts.Duplicate) } übersprungen</span>
+					if d.Counts.Overridden > 0 {
+						<span>{ FormatInt(d.Counts.Overridden) } freigegeben</span>
+					}
+					if d.Counts.Error > 0 {
+						<span>{ FormatInt(d.Counts.Error) } LLM-Fehler</span>
+					}
+				</div>
+			</div>
+			if d.Error != "" {
+				<div class="note bad" role="alert">{ d.Error }</div>
+			} else if d.Flash != "" {
+				<div class="note" role="status">{ d.Flash }</div>
+			}
+			if d.Config == nil || !d.Config.DedupEnabled {
+				<div class="note">Auto-Dedup ist für diese Playlist aus; frühere Entscheidungen bleiben sichtbar und lassen sich freigeben.</div>
+			} else if d.Config.DedupDryRun || d.Config.DryRun {
+				<div class="note">Dry-Run: Duplikate werden nur bewertet und protokolliert, das Archive bleibt unverändert.</div>
+			}
+			if len(d.Rows) == 0 {
+				<div class="box">
+					<div class="empty">
+						<b>Noch keine Entscheidungen</b>
+						<p>Entscheidungen entstehen nur für neue Einträge, die nach Dauer, Titel oder Uploader einem vorhandenen Video ähneln.</p>
+					</div>
+				</div>
+			} else {
+				for _, r := range d.Rows {
+					@dedupItem(d.Playlist.ID, r)
+				}
+				if int64(len(d.Rows)) < d.Counts.Total {
+					<p class="faint">Die neuesten { strconv.Itoa(len(d.Rows)) } von { FormatInt(d.Counts.Total) } Entscheidungen.</p>
+				}
+			}
+		</div>
+	}
+}
+
+templ dedupItem(pid models.PlaylistID, r DedupRow) {
+	{{ label, cls, tip := r.status() }}
+	<article class="box ddc" id={ "d-" + string(r.ID) }>
+		<header>
+			<span class={ cls } title={ tip }>{ label }</span>
+			if r.confidence() != "" {
+				<span class="chip" title="Antwort des Sprachmodells und seine Konfidenz">LLM: { r.duplicateLabel() } · { r.confidence() }</span>
+			}
+			<span class="faint num ddc-meta">
+				Vorfilter { percent(r.Score) } · Schwelle { percent(r.Threshold) } · { r.TaskName } ·
+				<span title={ FormatTime(r.UpdatedAt) }>{ RelTime(r.UpdatedAt) }</span>
+				if r.JobID != nil {
+					· <a href={ templ.URL("/admin/jobs/" + string(*r.JobID) + "#detail") }>Job</a>
+				}
+			</span>
+			if r.canOverride() {
+				<div class="act">
+					<form method="post" action={ templ.URL(dedupOverridePath(pid, r.ID)) } data-ctrl="confirm" data-confirm={ "„" + r.Title + "“ trotzdem herunterladen? Das Video wird aus dem Archive genommen und beim nächsten Lauf geladen; Auto-Dedup überspringt es danach nie wieder." }>
+						@CSRFField()
+						<button class="btn" type="submit">
+							@iconDownload()
+							<span>Trotzdem herunterladen</span>
+						</button>
+					</form>
+				</div>
+			}
+		</header>
+		<div class="bd">
+			<div class="ddc-pair">
+				<div class="ddc-v">
+					<div class="ddc-k">Neu in der Playlist</div>
+					<a class="ddc-t" href={ templ.URL(youtubeWatch(r.VideoID)) } target="_blank" rel="noopener noreferrer">
+						<b>{ r.Title }</b>
+						@iconExternal()
+					</a>
+					<div class="ddc-m">{ metaLine(r.Uploader, optDuration(r.Duration), optDate(r.UploadDate)) }</div>
+					<div class="ddc-m"><span class="mono">{ r.VideoID }</span> · aus { dedupSourceLabel(r.Source) }</div>
+				</div>
+				<div class="ddc-v">
+					<div class="ddc-k">Vorhanden · { r.MatchOrigin }</div>
+					if r.MatchVideoID != nil {
+						<a class="ddc-t" href={ templ.URL(watchURL(*r.MatchVideoID)) }><b>{ r.MatchTitle }</b></a>
+					} else if r.MatchYoutubeID != nil {
+						<a class="ddc-t" href={ templ.URL(youtubeWatch(*r.MatchYoutubeID)) } target="_blank" rel="noopener noreferrer">
+							<b>{ r.MatchTitle }</b>
+							@iconExternal()
+						</a>
+					} else {
+						<b class="ddc-t">{ r.MatchTitle }</b>
+					}
+					<div class="ddc-m">{ metaLine(r.MatchUploader, optDuration(r.MatchDuration), optDate(r.MatchDate)) }</div>
+					if r.MatchYoutubeID != nil {
+						<div class="ddc-m"><span class="mono">{ *r.MatchYoutubeID }</span></div>
+					}
+				</div>
+			</div>
+			if r.LLMReason != nil && *r.LLMReason != "" {
+				<p class="ddc-r"><span class="ddc-k">Begründung</span> { *r.LLMReason }</p>
+			}
+			if r.LLMError != nil {
+				<p class="ddc-r"><span class="ddc-k">Fehler</span> <span class="err-text">{ *r.LLMError }</span></p>
+			}
+			if r.Overridden && r.OverriddenAt != nil {
+				<p class="ddc-r faint">Freigegeben { RelTime(*r.OverriddenAt) }</p>
+			}
+			if len(r.Others) > 0 {
+				<details class="ddc-o">
+					<summary>{ strconv.Itoa(len(r.Others)) } weitere Kandidaten</summary>
+					<ul>
+						for _, c := range r.Others {
+							<li>
+								{ c.Title }
+								<span class="faint">{ metaLine(c.Uploader, optDuration(&c.Duration), c.Origin, "Vorfilter "+percent(c.Score)) }</span>
+							</li>
+						}
+					</ul>
+				</details>
+			}
+		</div>
+	</article>
+}

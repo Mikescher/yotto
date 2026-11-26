@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,6 +79,12 @@ type playlistForm struct {
 	DLCron    string `form:"dl_cron"`
 	DLNotify  bool   `form:"dl_notify"`
 	DLDryRun  bool   `form:"dl_dry_run"`
+
+	DLDedup          bool   `form:"dl_dedup"`
+	DLDedupScope     string `form:"dl_dedup_scope"`
+	DLDedupThreshold string `form:"dl_dedup_threshold"`
+	DLDedupConn      string `form:"dl_dedup_conn"`
+	DLDedupDryRun    bool   `form:"dl_dedup_dry_run"`
 	// one entry per task row, in form order
 	DLTaskID          []string `form:"dl_task_id"`
 	DLTaskName        []string `form:"dl_task_name"`
@@ -101,6 +108,17 @@ func (f playlistForm) downloadInput() (*download.Input, bool) {
 	}
 	cfg := models.NewPlaylistDownload("")
 	cfg.Enabled, cfg.Notify, cfg.DryRun = f.DLEnabled, f.DLNotify, f.DLDryRun
+	cfg.DedupEnabled, cfg.DedupConnectionID, cfg.DedupDryRun = f.DLDedup, optConn(f.DLDedupConn), f.DLDedupDryRun
+	if f.DLDedupScope != "" {
+		cfg.DedupScope = models.DedupScope(f.DLDedupScope)
+	}
+	// percent in the form; empty keeps the default, an unreadable value fails validation
+	if v := strings.TrimSpace(f.DLDedupThreshold); v != "" {
+		cfg.DedupThreshold = -1
+		if pc, err := strconv.ParseFloat(v, 64); err == nil {
+			cfg.DedupThreshold = pc / 100
+		}
+	}
 	in := &download.Input{Config: cfg, Cron: f.DLCron}
 	for i := range n {
 		in.Tasks = append(in.Tasks, models.DownloadTask{
@@ -296,6 +314,14 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 				return ginext.Error(err)
 			}
 			_, sel.DownloadRunning = dlActive[download.TypePlaylist+":"+string(sel.ID)]
+			dd, err := h.app.DB.CountDedupDecisions(ctx, sel.ID)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			sel.DedupCounts = &dd
+		}
+		if sel.LLMConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeLLM); err != nil {
+			return ginext.Error(err)
 		}
 		if sel.Presets, err = h.app.DB.ListPresets(ctx); err != nil {
 			return ginext.Error(err)

@@ -71,6 +71,9 @@ type PlaylistForm struct {
 	DownloadRunning bool
 	Presets         []models.YtdlpPreset
 	YtdlpInstalled  bool
+	LLMConns        []models.Connection
+	// DedupCounts are the stored auto-dedup decisions (nil for a new playlist)
+	DedupCounts *db.DedupCounts
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }

@@ -82,7 +82,7 @@ func (s *Service) beforeDownload(ctx context.Context, r *jobs.Run, tr *download.
 		r.Warnf("Auto-Dedup übersprungen, Vergleichsmenge nicht lesbar: %s", jobs.ErrorText(err))
 		return nil
 	}
-	r.Logf("Auto-Dedup: %d neue Einträge (%s), Vergleichsmenge %s mit %d Videos", len(entries), sourceLabel(source), cfg.DedupScope.Description(), len(refs))
+	r.Logf("Auto-Dedup: %d neue Einträge (%s), Vergleich mit %d Videos (%s)", len(entries), sourceLabel(source), len(refs), scopeLabel(cfg.DedupScope))
 
 	ev := evaluator{s: s, r: r, cfg: *cfg}
 	var skipped []models.DedupDecision
@@ -226,6 +226,16 @@ func sourceLabel(source string) string {
 		return "aus dem API-Sync"
 	}
 	return "per yt-dlp gelistet"
+}
+
+func scopeLabel(sc models.DedupScope) string {
+	switch sc {
+	case models.DedupScopeLibrary:
+		return "Bibliothek der Playlist"
+	case models.DedupScopeAll:
+		return "alle Bibliotheken und Archive"
+	}
+	return "Bibliothek, Download-Ziel und Archive"
 }
 
 // refs are the videos new entries are compared with: the playlist's library ("library"), plus the libraries the

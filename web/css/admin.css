@@ -185,3 +185,26 @@ a.hc:hover .ct { color: var(--fg); }
 .yt-example { border-top: 1px solid var(--line); }
 .yt-example .lbl { color: var(--fg-2); font-size: 12px; margin-bottom: 3px; }
 .yt-example pre { margin: 0; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }
+
+.dedup-page .lhead h1 { min-width: 0; overflow-wrap: anywhere; }
+.ddc > header { font-weight: 500; }
+.ddc-meta { font-size: 11.5px; }
+.ddc-meta a { color: inherit; text-decoration: underline; }
+.ddc > header form { margin: 0; }
+.ddc-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.ddc-v { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); min-width: 0; }
+.ddc-k { color: var(--fg-3); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }
+.ddc-t { color: inherit; overflow-wrap: anywhere; }
+.ddc-t svg { width: 11px; height: 11px; margin-left: 4px; vertical-align: baseline; color: var(--fg-3); }
+.ddc-t b { font-weight: 600; }
+.ddc-m { color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
+.ddc-m .mono { font-size: 11.5px; }
+.ddc-r { margin: 6px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.ddc-o { margin-top: 6px; font-size: 12px; }
+.ddc-o summary { cursor: pointer; color: var(--fg-3); width: max-content; }
+.ddc-o ul { margin: 4px 0 0; padding-left: 18px; }
+.ddc-o li .faint { margin-left: 4px; }
+@media (max-width: 600px) {
+  .ddc-pair { grid-template-columns: minmax(0, 1fr); }
+  .ddc > header .act { margin-left: 0; }
+}

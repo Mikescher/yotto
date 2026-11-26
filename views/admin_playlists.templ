@@ -509,6 +509,7 @@ templ downloadModule(f PlaylistForm) {
 				<div><label><input id="f-dl-notify" class="sw" type="checkbox" name="dl_notify" value="1" checked?={ f.Download.Config.Notify }/> SCN je neuem Video (Kanal YT-DL)</label></div>
 				<label for="f-dl-dry">Dry-Run</label>
 				<div><label><input id="f-dl-dry" class="sw" type="checkbox" name="dl_dry_run" value="1" checked?={ f.Download.Config.DryRun }/> Nur simulieren (<span class="mono">--simulate</span>), nichts ablegen oder senden</label></div>
+				@dedupSettings(f)
 				if !f.IsNew() {
 					<span class="lbl">Lauf</span>
 					<div class="sw-row">
@@ -624,4 +625,43 @@ templ downloadStatusCell(f PlaylistForm) {
 			}
 		</span>
 	</span>
+}
+
+templ dedupSettings(f PlaylistForm) {
+	<label for="f-dd">Auto-Dedup</label>
+	<div><label><input id="f-dd" class="sw" type="checkbox" name="dl_dedup" value="1" checked?={ f.Download.Config.DedupEnabled }/> Re-Uploads schon vorhandener Videos nicht laden</label></div>
+	<div class="hint">Vor jedem Task: neue Einträge mit ähnlichem Titel und gleicher Dauer (±3 s) prüft das Sprachmodell; Duplikate kommen ins Archive und werden nie geladen. Ohne Kandidaten keine Anfrage.</div>
+	<label for="f-dd-scope">Vergleichen mit</label>
+	@enumSelect("f-dd-scope", "dl_dedup_scope", dedupScopeOptions(), string(f.Download.Config.DedupScope))
+	<div class="hint">Download-Ziel = Bibliotheken, in deren Ordner ein Task ablegt, und die Videos in seinem Archive (Titel aus dem API-Sync).</div>
+	<label for="f-dd-th">Schwelle</label>
+	<input id="f-dd-th" name="dl_dedup_threshold" type="number" min="50" max="100" step="1" value={ thresholdPercent(f.Download.Config.DedupThreshold) } class="narrow"/>
+	<div class="hint">Mindest-Konfidenz des Sprachmodells in %, ab der ein Video übersprungen wird (50–100).</div>
+	<label for="f-dd-conn">LLM-Verbindung</label>
+	@connSelect("f-dd-conn", "dl_dedup_conn", f.LLMConns, f.Download.Config.DedupConnectionID)
+	if len(f.LLMConns) == 0 {
+		<div class="hint warn-text">Noch keine LLM-Verbindung: <a href="/admin/connections">Verbindungen</a></div>
+	}
+	<label for="f-dd-dry">Dedup-Dry-Run</label>
+	<div><label><input id="f-dd-dry" class="sw" type="checkbox" name="dl_dedup_dry_run" value="1" checked?={ f.Download.Config.DedupDryRun }/> Nur bewerten und protokollieren; Archive bleibt unverändert, Videos werden geladen</label></div>
+	if f.DedupCounts != nil {
+		<span class="lbl">Entscheidungen</span>
+		<div class="sw-row">
+			if f.DedupCounts.Total == 0 {
+				<span class="muted">noch keine</span>
+			} else {
+				<span class="muted num">{ FormatInt(f.DedupCounts.Total) } bewertet</span>
+				if f.DedupCounts.Duplicate > 0 {
+					<span class="chip acc">{ FormatInt(f.DedupCounts.Duplicate) } Duplikate</span>
+				}
+				if f.DedupCounts.Overridden > 0 {
+					<span class="chip">{ FormatInt(f.DedupCounts.Overridden) } freigegeben</span>
+				}
+				if f.DedupCounts.Error > 0 {
+					<span class="chip warn">{ FormatInt(f.DedupCounts.Error) } LLM-Fehler</span>
+				}
+			}
+			<a class="btn" href={ templ.URL(dedupPath(f.ID)) }>Entscheidungen ansehen</a>
+		</div>
+	}
 }

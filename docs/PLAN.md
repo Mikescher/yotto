@@ -66,7 +66,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
 | `ytdlp_presets` | name, args (Text in yt-dlp-Konfig-Syntax), description; Standard-Presets einmalig beim Start angelegt. Globale Optionen (Argumente, Rate-Limit, Sleep, Proxy als Secret) als `settings` `ytdlp.*`, Cookie-Datei unter `<data>/ytdlp/cookies.txt` |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run; Zeitplan `download:<playlist>`) |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`) |
 | `download_tasks` | playlist, name (eindeutig je Playlist), enabled, sort, preset, output_template (nur Dateiname mit `%(ext)s`), target_connection + target_path, archive_connection + archive_path (Verbindung NULL = lokaler Pfad im Container, nie in einem Bibliotheksordner oder in yottos Daten-/Cache-Ordner, auch nicht über Symlinks; kein Archive wird von zwei Tasks geteilt), last_run/last_success/last_error |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
 | `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
@@ -75,7 +75,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `order_entries` | jede Zeile der Order-Datei: playlist, line, kind (entry/comment/error), extractor, entry_id, date, comment, raw (importierter Text; NULL = von yotto angehängt), added_at |
 | `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
 | `video_probes` | ffprobe je Video: source_size/mtime, Dauer, Container, Video-/Audio-Codec, Auflösung, fps, Bitrate, Fehler |
-| `dedup_decisions` | playlist, kandidat (yt id, titel, dauer), match-video, score, begründung, entscheidung, overridden |
+| `dedup_decisions` | je Task und neuer YouTube-ID: Kandidat (Titel, Uploader, Dauer, Datum, Quelle api/ytdlp), Match (Bibliotheks-Video bzw. Archive-Eintrag, Momentaufnahme), Vorfilter-Score + alle Kandidaten, LLM-Antwort (duplicate, confidence, reason, Modell, Fehler), Entscheidung duplicate/keep/error, Schwelle, Dry-Run, archived_at, overridden(+_at/_by), restored_at |
 | `jobs` | num (laufende Nummer), type, key (Dedupe), state, priority, trigger, title, params (JSON), playlist/video/account, parent/retry_of/schedule_key, progress + progress_text, result, error, created/started/finished; Log-Pfad = `/app/logs/jobs/<id>.log` (aus der ID) |
 | `schedules` | key (PK, z. B. `library.scan_all`, `download:<playlist>`), job_type + params, playlist (FK, kaskadiert), cron, enabled, next_run, last_run, last_success, last_job |
 | `events` | **Änderungslog**: Typ, Playlist, Video, Job, Account, Text, Details (JSON), Zeitpunkt |
@@ -233,14 +233,23 @@ Problem: Ein Video wird aus der Playlist entfernt und später (meist als Re-Uplo
 kuratierte Fassung (`Anime/` mit eigenen `.info.toml`-IDs) existiert schon. Dieselbe YouTube-ID verhindert bereits das
 yt-dlp-Archive; Dedup betrifft also nur **andere IDs mit gleichem Inhalt**.
 
-1. Vor dem Download die neuen Einträge per yt-dlp `--flat-playlist -J` (bzw. aus `yt_items`) ermitteln. Einhängestelle:
-   `download.Service.SetBeforeDownload` (je Task, nach dem Holen des Archives, vor yt-dlp; `TaskRun.Archive.Add`).
-2. **Vorfilter ohne LLM**: Kandidaten aus der gewählten Vergleichsmenge mit Dauer ±3 s und normalisierter Titel-Ähnlichkeit
-   bzw. gleichem Uploader. Kein Kandidat → normal herunterladen (der Normalfall kostet nichts).
-3. **LLM-Bewertung** (OpenAI-Verbindung) nur für Kandidaten: Titel, Uploader, Dauer, Beschreibung-Anfang, Upload-Datum beider
-   Seiten → strukturierte Antwort `{duplicate, confidence, reason}`.
-4. Duplikat über Schwelle → ID ins Archive eintragen (wird nie geladen), Event "Duplikat übersprungen" + SCN, Eintrag in
-   `dedup_decisions`. Im UI lässt sich die Entscheidung umkehren ("trotzdem herunterladen" entfernt die ID wieder aus dem Archive).
+1. Vor dem Download die neuen Einträge (minus Archive, minus freigegebene IDs) aus `yt_items` (API-Sync aktiv, letzter Erfolg
+   ≤ 12 h) bzw. per yt-dlp `--flat-playlist -J` (gleicher Aufrufweg wie der Download) ermitteln. Einhängestelle:
+   `download.Service.SetBeforeDownload` (je Task, nach dem Holen des Archives, vor yt-dlp; `TaskRun.Archive.Add/Remove`,
+   `TaskRun.AfterArchiveWrite`). Vergleichsmenge je Playlist: Bibliothek der Playlist / + Bibliotheken im Download-Ziel und
+   Videos im Archive des Tasks (Metadaten aus `yt_items`) / alle Bibliotheken + Archive.
+2. **Vorfilter ohne LLM** (`services/dedup`): Dauer ±3 s (ohne Dauer nur sehr ähnliche Titel), Titel-Ähnlichkeit über Trigramme
+   nach Normalisierung (Groß/Klein, Akzente, Vollbreite, Klammerzusätze, Hashtags, Füllwörter wie „Official Video“/„HD“/„1080p“),
+   gleicher Uploader senkt die Hürde; widersprüchliche Folgen-/Teil-/OP-/ED-Nummern und OP vs. ED schließen aus. Höchstens 3
+   Kandidaten. Kein Kandidat → normal herunterladen (der Normalfall kostet nichts).
+3. **LLM-Bewertung** (LLM-Verbindung) nur für Kandidaten, eine Anfrage je Eintrag: Titel, Uploader, Dauer, Beschreibung-Anfang,
+   Upload-Datum beider Seiten → `{duplicate, match, confidence, reason}`; Prompt und Antwort im Job-Log. Eine frühere Antwort zum
+   selben Video der Playlist wird wiederverwendet (z. B. für den Audio-Task). LLM-Fehler → normal laden (fail-open) + Warnung.
+4. Duplikat mit Konfidenz ≥ Schwelle → ID ins Archive eintragen (wird nie geladen), nach dem Rückschreiben Event "Duplikat
+   übersprungen" + SCN, Eintrag in `dedup_decisions`. Seite „Auto-Dedup“ je Playlist zeigt Kandidat und Match nebeneinander;
+   "trotzdem herunterladen" markiert alle Entscheidungen zum Video als freigegeben und reiht einen Lauf ein, der die ID über den
+   normalen Archive-Rückschreibweg wieder entfernt; danach überspringt Dedup das Video nie wieder. Dry-Run (Modul oder Download):
+   nur bewerten und protokollieren.
 
 Vorteil gegenüber "laden, dann verwerfen": keine Bandbreite für Duplikate, Entscheidung nachvollziehbar und umkehrbar.
 

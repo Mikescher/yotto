@@ -1,6 +1,9 @@
 package views
 
 import (
+	"math"
+	"strconv"
+
 	"yotto/models"
 )
 
@@ -73,4 +76,24 @@ func (f PlaylistForm) taskState(t models.DownloadTask) (models.DownloadTask, boo
 
 func presetSelected(id models.PresetID, p models.YtdlpPreset) bool {
 	return id == p.ID
+}
+
+func dedupScopeOptions() []selectOption {
+	return []selectOption{
+		{string(models.DedupScopeLibrary), "Bibliothek dieser Playlist"},
+		{string(models.DedupScopeTarget), "Bibliothek + Download-Ziel und Archive"},
+		{string(models.DedupScopeAll), "Alle Bibliotheken + Archive"},
+	}
+}
+
+// thresholdPercent is the threshold as the form shows it.
+func thresholdPercent(t float64) string {
+	if t < 0 {
+		return ""
+	}
+	return strconv.Itoa(int(math.Round(t * 100)))
+}
+
+func dedupPath(id models.PlaylistID) string {
+	return "/admin/playlists/" + string(id) + "/dedup"
 }

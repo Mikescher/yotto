@@ -1,6 +1,6 @@
 # M7 – Auto-Dedup & Thumbnail-Export
 
-**Status:** offen · **Abhängigkeiten:** M6 (Download), M2 (Thumbnails), M4 (LLM-/WebDAV-Verbindung)
+**Status:** in Arbeit · **Abhängigkeiten:** M6 (Download), M2 (Thumbnails), M4 (LLM-/WebDAV-Verbindung)
 
 ## Ziel
 
@@ -10,15 +10,15 @@ Konzept siehe PLAN §3 "Auto-Dedup" und "Thumbnail-Export-Modul".
 
 ## Auto-Dedup
 
-- [ ] Migration: Dedup-Felder in `playlist_download`, `dedup_decisions`
-- [ ] Einstellungen je Playlist: an/aus, Vergleichsmenge (diese Bibliothek / + Download-Ziel / alle Bibliotheken),
+- [x] Migration: Dedup-Felder in `playlist_download`, `dedup_decisions`
+- [x] Einstellungen je Playlist: an/aus, Vergleichsmenge (diese Bibliothek / + Download-Ziel / alle Bibliotheken),
       Schwelle, LLM-Verbindung
-- [ ] Neue Einträge vor dem Download ermitteln (`yt_items` bzw. `yt-dlp --flat-playlist -J`) minus Archive
-- [ ] Vorfilter ohne LLM: Dauer ±3 s, normalisierte Titel-Ähnlichkeit (Trigramme), gleicher Uploader → Kandidaten
-- [ ] LLM-Bewertung nur für Kandidaten, strukturierte Antwort `{duplicate, confidence, reason}`; Prompt und Antwort im Job-Log
-- [ ] Duplikat → ID ins Archive (kein Download), Event "Duplikat übersprungen" + SCN, `dedup_decisions`
-- [ ] UI: Entscheidungen je Playlist ansehen, "trotzdem herunterladen" (ID aus Archive entfernen, Task neu einreihen)
-- [ ] Dry-Run: nur bewerten und protokollieren
+- [x] Neue Einträge vor dem Download ermitteln (`yt_items` bzw. `yt-dlp --flat-playlist -J`) minus Archive
+- [x] Vorfilter ohne LLM: Dauer ±3 s, normalisierte Titel-Ähnlichkeit (Trigramme), gleicher Uploader → Kandidaten
+- [x] LLM-Bewertung nur für Kandidaten, strukturierte Antwort `{duplicate, confidence, reason}`; Prompt und Antwort im Job-Log
+- [x] Duplikat → ID ins Archive (kein Download), Event "Duplikat übersprungen" + SCN, `dedup_decisions`
+- [x] UI: Entscheidungen je Playlist ansehen, "trotzdem herunterladen" (ID aus Archive entfernen, Task neu einreihen)
+- [x] Dry-Run: nur bewerten und protokollieren
 
 ## Thumbnail-Export
 
