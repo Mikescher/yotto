@@ -152,3 +152,19 @@ func TestOverviewStatus(t *testing.T) {
 		t.Error("settings lack the overdue chip")
 	}
 }
+
+// Connection routes need an admin session and a CSRF token.
+func TestConnectionRoutesProtected(t *testing.T) {
+	c, pw, _ := setupApp(t)
+	anon := &client{t: t, r: c.r, cookies: map[string]*http.Cookie{}}
+	if rec := anon.get("/admin/connections"); rec.Code == http.StatusOK {
+		t.Fatalf("anonymous list: %d", rec.Code)
+	}
+	if rec := anon.post("/admin/connections", url.Values{"type": {"scn"}, "name": {"X"}, "f.key": {"k"}}, nil); rec.Code == http.StatusSeeOther || rec.Code == http.StatusOK {
+		t.Fatalf("anonymous create: %d", rec.Code)
+	}
+	login(t, c, pw)
+	if rec := c.post("/admin/connections", url.Values{"type": {"scn"}, "name": {"X"}, "f.key": {"k"}}, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("create without csrf: %d", rec.Code)
+	}
+}

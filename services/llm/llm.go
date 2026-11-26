@@ -254,7 +254,7 @@ func (c *Client) Ping(ctx context.Context) error {
 			"additionalProperties": false,
 		}},
 		// reasoning models spend part of this on reasoning; too small a limit yields an empty answer
-		MaxTokens: 256,
+		MaxTokens: 1024,
 	})
 	if err != nil {
 		return exerr.Wrap(err, "LLM connection test failed").WithType(yotto.ErrExternal).Build()

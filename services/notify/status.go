@@ -223,15 +223,8 @@ func Overdue(sc models.Schedule, n int, now time.Time) (bool, time.Time, error) 
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	t := sc.CreatedAt
-	if sc.LastSuccessAt != nil && sc.LastSuccessAt.After(t) {
-		t = *sc.LastSuccessAt
-	}
-	if sc.UpdatedAt.After(t) {
-		t = sc.UpdatedAt
-	}
 	// the scheduler evaluates cron in local time
-	t = t.Local()
+	t := overdueBase(sc).Local()
 	for range max(n, 1) {
 		t = sch.Next(t)
 		if t.IsZero() {
@@ -240,6 +233,17 @@ func Overdue(sc models.Schedule, n int, now time.Time) (bool, time.Time, error) 
 	}
 	deadline := t.Add(overdueGrace)
 	return now.After(deadline), deadline, nil
+}
+
+func overdueBase(sc models.Schedule) time.Time {
+	t := sc.CreatedAt
+	if sc.LastSuccessAt != nil && sc.LastSuccessAt.After(t) {
+		t = *sc.LastSuccessAt
+	}
+	if sc.UpdatedAt.After(t) {
+		t = sc.UpdatedAt
+	}
+	return t
 }
 
 func (s *Service) overdueIntervals(ctx context.Context) int {
@@ -349,10 +353,14 @@ func overdueText(sc models.Schedule, n int) string {
 	if n == 1 {
 		runs = "1 Lauf"
 	}
-	if sc.LastSuccessAt == nil {
-		return "Noch kein Erfolg seit Anlage des Zeitplans am " + sc.CreatedAt.Local().Format("02.01.2006 15:04") + " (" + runs + ", Zeitplan " + sc.Cron + ")"
+	base := overdueBase(sc)
+	switch {
+	case sc.LastSuccessAt != nil && base.Equal(*sc.LastSuccessAt):
+		return "Kein Erfolg seit " + base.Local().Format("02.01.2006 15:04") + " (" + runs + " verpasst, Zeitplan " + sc.Cron + ")"
+	case base.Equal(sc.CreatedAt):
+		return "Noch kein Erfolg seit Anlage des Zeitplans am " + base.Local().Format("02.01.2006 15:04") + " (" + runs + ", Zeitplan " + sc.Cron + ")"
 	}
-	return "Kein Erfolg seit " + sc.LastSuccessAt.Local().Format("02.01.2006 15:04") + " (" + runs + " verpasst, Zeitplan " + sc.Cron + ")"
+	return "Kein Erfolg seit der Änderung des Zeitplans am " + base.Local().Format("02.01.2006 15:04") + " (" + runs + ", Zeitplan " + sc.Cron + ")"
 }
 
 // Start runs the overdue check periodically until ctx ends.
