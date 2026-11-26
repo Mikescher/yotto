@@ -1,0 +1,70 @@
+package models
+
+import "time"
+
+// PlaylistAPISync is the API-sync module of a playlist: YouTube Data API sync, deletion notifications and the
+// TVC export. Its schedule lives in schedules under APISyncScheduleKey.
+type PlaylistAPISync struct {
+	PlaylistID      PlaylistID    `db:"playlist_id"`
+	Enabled         bool          `db:"enabled"`
+	ConnectionID    *ConnectionID `db:"connection_id"`
+	ReverseOrder    bool          `db:"reverse_order"`
+	Notify          bool          `db:"notify"`
+	DryRun          bool          `db:"dry_run"`
+	TVCEnabled      bool          `db:"tvc_enabled"`
+	TVCConnectionID *ConnectionID `db:"tvc_connection_id"`
+	TVCFolder       string        `db:"tvc_folder"`
+	LastSyncAt      *time.Time    `db:"last_sync_at"`
+	LastSuccessAt   *time.Time    `db:"last_success_at"`
+	LastError       *string       `db:"last_error"`
+	LastChangeAt    *time.Time    `db:"last_change_at"`
+	TVCLastFile     *string       `db:"tvc_last_file"`
+	TVCLastAt       *time.Time    `db:"tvc_last_at"`
+	UpdatedAt       time.Time     `db:"updated_at"`
+}
+
+func NewPlaylistAPISync(id PlaylistID) PlaylistAPISync {
+	return PlaylistAPISync{PlaylistID: id, Notify: true, UpdatedAt: time.Now()}
+}
+
+func APISyncScheduleKey(id PlaylistID) string {
+	return "apisync:" + string(id)
+}
+
+const (
+	YTSourceAPI    = "api"
+	YTSourceImport = "import"
+)
+
+// YTItem is one video of a playlist as the YouTube Data API lists it.
+type YTItem struct {
+	PlaylistID  PlaylistID `db:"playlist_id"`
+	VideoID     string     `db:"video_id"`
+	Position    int        `db:"position"`
+	PositionRev int        `db:"position_rev"`
+	// ExtraPositions is a JSON array of further positions of a video listed more than once.
+	ExtraPositions   *string    `db:"extra_positions"`
+	Title            string     `db:"title"`
+	ChannelID        string     `db:"channel_id"`
+	ChannelTitle     string     `db:"channel_title"`
+	PrivacyStatus    string     `db:"privacy_status"`
+	DurationMS       *int64     `db:"duration_ms"`
+	PublishedAt      *time.Time `db:"published_at"`
+	AddedAt          *time.Time `db:"added_at"`
+	DetailsAt        *time.Time `db:"details_at"`
+	Source           string     `db:"source"`
+	FirstSeen        time.Time  `db:"first_seen"`
+	LastSeen         time.Time  `db:"last_seen"`
+	RemovedAt        *time.Time `db:"removed_at"`
+	UnavailableSince *time.Time `db:"unavailable_since"`
+}
+
+// YTItemTitle is one title a playlist entry had from SeenFrom to SeenTo (its last sighting).
+type YTItemTitle struct {
+	PlaylistID PlaylistID `db:"playlist_id"`
+	VideoID    string     `db:"video_id"`
+	Title      string     `db:"title"`
+	SeenFrom   time.Time  `db:"seen_from"`
+	SeenTo     time.Time  `db:"seen_to"`
+	Source     string     `db:"source"`
+}

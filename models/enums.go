@@ -39,6 +39,11 @@ const (
 	EventConnectionKey        EventType = "connection.key"         // SSH-Key erzeugt
 	EventStatusFailed         EventType = "status.failed"          // Status: Fehler
 	EventStatusRecovered      EventType = "status.recovered"       // Wieder in Ordnung
+	EventYTAdded              EventType = "yt.added"               // Neu in YouTube-Playlist
+	EventYTRemoved            EventType = "yt.removed"             // Auf YouTube gelöscht
+	EventYTTitleChanged       EventType = "yt.title_changed"       // YouTube-Titel geändert
+	EventTVCWritten           EventType = "tvc.written"            // TVC aktualisiert
+	EventOrderReordered       EventType = "order.reordered"        // Reihenfolge von YouTube übernommen
 )
 
 type JobState string //@enum:type
