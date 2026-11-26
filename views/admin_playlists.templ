@@ -80,7 +80,11 @@ templ playlistTable(rows []PlaylistRow) {
 						<td class="hide-m">
 							if r.Library != nil && r.Library.Enabled {
 								<span class="chip acc">Bibliothek</span>
-							} else {
+							}
+							if r.OrderEnabled {
+								<span class="chip acc">Order</span>
+							}
+							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled {
 								<span class="faint">–</span>
 							}
 						</td>
@@ -173,6 +177,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			<form id="pl-media" method="post" action={ templ.URL(f.path("media")) }>
 				@CSRFField()
 			</form>
+			<form id="pl-order-push" method="post" action={ templ.URL(f.path("order/push")) }>
+				@CSRFField()
+			</form>
 			<form id="pl-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
 				@CSRFField()
 			</form>
@@ -241,6 +248,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 					</div>
 				</div>
 			</div>
+			@orderModule(f)
 			for i, m := range laterModules {
 				<div class="mod soon">
 					<div class="mh">
@@ -287,4 +295,56 @@ templ enumSelect(id string, name string, opts []selectOption, value string) {
 			<option value={ o.Value } selected?={ o.Value == value }>{ o.Label }</option>
 		}
 	</select>
+}
+
+templ orderModule(f PlaylistForm) {
+	<div class="mod" id="order">
+		<div class="mh">
+			<input class="sw" type="checkbox" name="order_enabled" value="1" checked?={ f.Order.Enabled } aria-label="Order aktiv" id="f-order"/>
+			<label for="f-order"><b>Order</b></label>
+			<span class="muted">Reihenfolge ins Order-Repo committen</span>
+			if !f.IsNew() {
+				<span class="mh-r">
+					@orderStatusCell(f)
+				</span>
+			}
+		</div>
+		<div class="mb">
+			<div class="form">
+				<label for="f-order-file">Datei im Repo</label>
+				<input id="f-order-file" name="order_filename" type="text" value={ f.Order.Filename } placeholder="z. B. Favorites.txt" class="mono narrow" autocomplete="off" spellcheck="false"/>
+				if f.OrderRepo == "" {
+					<div class="hint warn-text">Noch kein Order-Repository: <a href="/admin/settings#order-repo">Einstellungen → Order-Repository</a></div>
+				} else {
+					<div class="hint">Im Wurzelordner von <span class="mono">{ f.OrderRepo }</span>; Format wie youtube-dl-viewer.</div>
+				}
+				if !f.IsNew() {
+					<span class="lbl">Reihenfolge</span>
+					<div class="sw-row">
+						<span class="muted">{ FormatInt(f.OrderEntries) } Einträge</span>
+						<a href={ templ.URL(f.path("order.txt")) } target="_blank">Datei ansehen</a>
+						<button class="btn" type="submit" form="pl-order-push" disabled?={ !f.Order.Enabled || f.OrderRepo == "" } title="Datei schreiben, committen und pushen (nur bei Änderungen)">Jetzt committen</button>
+					</div>
+					<div class="hint">Neue Videos werden nach jedem Scan angehängt; Sortierung „Playlist-Reihenfolge“ in der Bibliothek. Commit nur bei Änderungen, im Dry-Run nur protokolliert.</div>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+templ orderStatusCell(f PlaylistForm) {
+	{{ dot, text, detail := orderStatus(f) }}
+	<span class="scan-st" title={ orderTooltip(f) }>
+		if dot == "" {
+			<span class="spin"></span>
+		} else {
+			<span class={ "dot", dot }></span>
+		}
+		<span class="muted num">
+			{ text }
+			if detail != "" {
+				<span class="hide-m">· { detail }</span>
+			}
+		</span>
+	</span>
 }

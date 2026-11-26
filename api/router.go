@@ -102,6 +102,8 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/move").Handle(h.AdminPlaylistMove)
 		admin.POST("/admin/playlists/:id/scan").Handle(h.AdminPlaylistScan)
 		admin.POST("/admin/playlists/:id/media").Handle(h.AdminPlaylistMedia)
+		admin.POST("/admin/playlists/:id/order/push").Handle(h.AdminPlaylistOrderPush)
+		admin.GET("/admin/playlists/:id/order.txt").Handle(h.AdminPlaylistOrderFile)
 		admin.POST("/admin/videos/:id/media").Handle(h.AdminVideoMedia)
 		admin.POST("/admin/videos/:id/transcode").Handle(h.AdminVideoTranscode)
 		admin.GET("/admin/log").Handle(h.AdminLogPage)
@@ -118,6 +120,7 @@ func (r *Router) init() {
 		admin.POST("/admin/cache/orphans").Handle(h.AdminCacheOrphans)
 		admin.GET("/admin/settings").Handle(h.AdminSettingsPage)
 		admin.POST("/admin/settings").Handle(h.AdminSettingsSave)
+		admin.POST("/admin/settings/order-key").Handle(h.AdminSettingsOrderKey)
 		for _, it := range views.AdminNav {
 			if it.Milestone != "" {
 				admin.GET(it.Href).Handle(h.AdminPlaceholderPage(it))

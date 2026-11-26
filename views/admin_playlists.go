@@ -17,8 +17,9 @@ type AdminPlaylistsData struct {
 type PlaylistRow struct {
 	models.PlaylistOverview
 	// "", "queued" or "running"
-	ScanState string
-	Selected  bool
+	ScanState    string
+	Selected     bool
+	OrderEnabled bool
 }
 
 // PlaylistForm is the detail form; ID is empty for a new playlist.
@@ -38,6 +39,14 @@ type PlaylistForm struct {
 	TotalSize     int64
 	SidecarErrors int64
 	ScanState     string
+
+	Order models.PlaylistOrder
+	// OrderState is the stored module including its sync state (nil = never configured)
+	OrderState   *models.PlaylistOrder
+	OrderEntries int64
+	// OrderRepo is the configured remote ("" = none)
+	OrderRepo    string
+	OrderPushing bool
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }
@@ -85,11 +94,7 @@ func viewOptions() []selectOption {
 func sortOptions() []selectOption {
 	res := []selectOption{}
 	for _, v := range models.LibrarySortValues() {
-		l := v.Description()
-		if v == models.LibrarySortOrderAsc || v == models.LibrarySortOrderDesc {
-			l += " (ab M3)"
-		}
-		res = append(res, selectOption{string(v), l})
+		res = append(res, selectOption{string(v), v.Description()})
 	}
 	return res
 }
@@ -119,7 +124,6 @@ type moduleStub struct {
 var laterModules = []moduleStub{
 	{"Download", "Neue Videos per yt-dlp laden", "M6"},
 	{"API-Sync", "Playlist per YouTube Data API abgleichen, Löschungen erkennen", "M5"},
-	{"Order", "Reihenfolge ins Order-Repo committen", "M3"},
 	{"Thumbnail-Export", "Fehlende Thumbnails als Datei neben die Videos schreiben", "M7"},
 }
 
@@ -173,4 +177,47 @@ func scanTooltip(lib *models.PlaylistLibrary) string {
 		return "Letzter Scan: " + FormatTime(*lib.LastScanAt)
 	}
 	return ""
+}
+
+// orderStatus returns dot class ("" = spinner), text and detail of the order module, like scanStatus.
+func orderStatus(f PlaylistForm) (dot string, text string, detail string) {
+	o := f.OrderState
+	switch {
+	case o == nil || !o.Enabled:
+		return "off", "Export aus", ""
+	case f.OrderPushing:
+		return "", "Commit läuft", ""
+	case f.OrderRepo == "":
+		return "warn", "kein Repo", ""
+	case o.LastError != nil:
+		return "bad", "Fehler", ""
+	case o.Pending():
+		return "warn", "ausstehend", RelTime(*o.ChangedAt)
+	case o.LastCommitAt != nil:
+		return "ok", "Commit", RelTime(*o.LastCommitAt)
+	case o.SyncedAt != nil:
+		return "ok", "aktuell", RelTime(*o.SyncedAt)
+	default:
+		return "off", "noch nicht exportiert", ""
+	}
+}
+
+func orderTooltip(f PlaylistForm) string {
+	o := f.OrderState
+	switch {
+	case o == nil:
+		return ""
+	case o.LastError != nil:
+		return *o.LastError
+	case o.LastCommit != nil && o.LastCommitAt != nil:
+		return "Letzter Commit " + shortHash(*o.LastCommit) + ": " + FormatTime(*o.LastCommitAt)
+	}
+	return ""
+}
+
+func shortHash(h string) string {
+	if len(h) > 10 {
+		return h[:10]
+	}
+	return h
 }

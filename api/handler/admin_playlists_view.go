@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"yotto"
@@ -12,6 +14,7 @@ import (
 	"yotto/models"
 	"yotto/services/fsprobe"
 	"yotto/services/jobs"
+	"yotto/services/ordersync"
 	"yotto/services/playlists"
 	"yotto/views"
 
@@ -27,6 +30,7 @@ var playlistFlash = map[string]string{
 	"scan":      "Scan gestartet.",
 	"media":     "Erzeugen von Thumbnails und Previews gestartet.",
 	"scanall":   "Scan aller Bibliotheken gestartet.",
+	"orderpush": "Order-Export gestartet.",
 }
 
 type playlistURI struct {
@@ -51,6 +55,9 @@ type playlistForm struct {
 	LibPregenThumbs      bool   `form:"lib_pregen_thumbs"`
 	LibPregenPreviews    bool   `form:"lib_pregen_previews"`
 	LibPregenTranscodes  bool   `form:"lib_pregen_transcodes"`
+
+	OrderEnabled  bool   `form:"order_enabled"`
+	OrderFilename string `form:"order_filename"`
 }
 
 func (f playlistForm) input() playlists.Input {
@@ -67,7 +74,8 @@ func (f playlistForm) input() playlists.Input {
 	lib.PregenThumbs = f.LibPregenThumbs
 	lib.PregenPreviews = f.LibPregenPreviews
 	lib.PregenTranscodes = f.LibPregenTranscodes
-	return playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib}
+	order := &models.PlaylistOrder{Enabled: f.OrderEnabled, Filename: f.OrderFilename}
+	return playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order}
 }
 
 func actorID(ctx context.Context) *models.AccountID {
@@ -124,15 +132,49 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 	}
 	sort.Strings(d.Groups)
 
+	orders, err := h.app.DB.ListPlaylistOrders(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	for i := range d.Rows {
+		for _, o := range orders {
+			if o.PlaylistID == d.Rows[i].ID && o.Enabled {
+				d.Rows[i].OrderEnabled = true
+			}
+		}
+	}
+
 	if sel != nil {
 		sel.PathState = pathState(sel.Library.Path)
 		sel.ScanState = states[sel.ID]
+		cfg, err := h.app.Order.RepoConfig(ctx)
+		if err != nil {
+			return ginext.Error(err)
+		}
+		sel.OrderRepo = cfg.Remote
 		if !sel.IsNew() {
 			n, err := h.app.DB.CountVideoSidecarErrors(ctx, sel.ID)
 			if err != nil {
 				return ginext.Error(err)
 			}
 			sel.SidecarErrors = n
+			counts, err := h.app.DB.CountOrderEntries(ctx)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			sel.OrderEntries = counts[sel.ID]
+			for _, o := range orders {
+				if o.PlaylistID == sel.ID {
+					sel.OrderState = &o
+				}
+			}
+			active, err := h.app.Jobs.ActiveKeys(ctx, ordersync.TypePush)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			_, one := active[ordersync.TypePush+":"+string(sel.ID)]
+			_, all := active[ordersync.TypePush]
+			sel.OrderPushing = one || all
 		}
 	}
 
@@ -157,7 +199,7 @@ func pathState(p string) string {
 }
 
 func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm {
-	return &views.PlaylistForm{
+	f := &views.PlaylistForm{
 		ID:                id,
 		Name:              in.Name,
 		Group:             in.Group,
@@ -165,6 +207,10 @@ func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm
 		Enabled:           in.Enabled,
 		Library:           in.Library,
 	}
+	if in.Order != nil {
+		f.Order = *in.Order
+	}
+	return f
 }
 
 func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*views.PlaylistForm, error) {
@@ -188,6 +234,13 @@ func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*v
 	} else {
 		f.Library = models.NewPlaylistLibrary(id)
 		f.Library.Enabled = false
+	}
+	ord, err := h.app.DB.GetPlaylistOrder(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if ord != nil {
+		f.Order = *ord
 	}
 	return f, nil
 }
@@ -284,12 +337,58 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 	if len(changed) == 0 {
 		return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "unchanged"))
 	}
-	if in.Library.Enabled {
+	if in.Library.Enabled && slices.ContainsFunc(changed, func(c string) bool { return !strings.HasPrefix(c, "order.") }) {
 		if _, err := h.app.Library.EnqueueScan(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
 			return ginext.Error(err)
 		}
 	}
+	if in.Order.Enabled && slices.ContainsFunc(changed, func(c string) bool { return strings.HasPrefix(c, "order.") }) {
+		if _, err := h.app.Order.EnqueuePush(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+			return ginext.Error(err)
+		}
+	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "saved"))
+}
+
+// AdminPlaylistOrderPush queues the export of the playlist order into the order repository.
+func (h Handler) AdminPlaylistOrderPush(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.Order.EnqueuePush(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "orderpush"))
+}
+
+// AdminPlaylistOrderFile shows the order file as the export would write it.
+func (h Handler) AdminPlaylistOrderFile(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	ctx, _, errResp := pctx.URI(&u).Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	p, err := h.app.DB.GetPlaylist(ctx, u.ID)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	if p == nil {
+		return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+	}
+	text, err := h.app.Order.Export(ctx, u.ID)
+	if err != nil {
+		return ginext.Error(err)
+	}
+	return ginext.Text(http.StatusOK, text).WithHeader("Cache-Control", "no-store")
 }
 
 func (h Handler) AdminPlaylistDelete(pctx ginext.PreContext) ginext.HTTPResponse {

@@ -14,6 +14,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+	"yotto/services/ordersync"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -30,12 +31,14 @@ func New(d *db.Database, ev *events.Service) *Service {
 }
 
 // Input is everything an admin edits on a playlist; Library is the library module (always stored, Enabled switches it).
+// Order is the order module; nil keeps the stored one.
 type Input struct {
 	Name              string
 	Group             string
 	YoutubePlaylistID string
 	Enabled           bool
 	Library           models.PlaylistLibrary
+	Order             *models.PlaylistOrder
 }
 
 func validationErr(msg string) error {
@@ -104,6 +107,26 @@ func (s *Service) normalize(ctx context.Context, in *Input, self *models.Playlis
 	if strings.ContainsAny(l.FileFilter, "/\\") {
 		return validationErr("Bibliothek: Dateifilter gilt nur für Dateinamen, ohne „/“.")
 	}
+
+	if o := in.Order; o != nil {
+		o.Filename = strings.TrimSpace(o.Filename)
+		if o.Enabled || o.Filename != "" {
+			if err := ordersync.ValidateFilename(o.Filename); err != nil {
+				return err
+			}
+		}
+		if o.Filename != "" {
+			all, err := s.db.ListPlaylistOrders(ctx)
+			if err != nil {
+				return err
+			}
+			for _, other := range all {
+				if other.Filename == o.Filename && (self == nil || other.PlaylistID != *self) {
+					return validationErr("Order: „" + o.Filename + "“ gehört schon zu einer anderen Playlist.")
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -141,12 +164,21 @@ func (s *Service) Create(ctx context.Context, in Input, actor *models.AccountID)
 	if err := s.db.CreatePlaylist(ctx, p, &lib); err != nil {
 		return nil, err
 	}
+	details := map[string]any{"name": p.Name, "group": p.Group, "library": libraryFields(lib)}
+	if in.Order != nil {
+		o := *in.Order
+		o.PlaylistID, o.UpdatedAt = p.ID, now
+		if err := s.db.SavePlaylistOrderConfig(ctx, o); err != nil {
+			return nil, err
+		}
+		details["order"] = orderFields(o)
+	}
 	if err := s.events.Write(ctx, events.Entry{
 		Type:       models.EventPlaylistCreated,
 		Text:       "Playlist '" + p.FullName() + "' created",
 		PlaylistID: new(string(p.ID)),
 		AccountID:  actor,
-		Details:    map[string]any{"name": p.Name, "group": p.Group, "library": libraryFields(lib)},
+		Details:    details,
 	}); err != nil {
 		return nil, err
 	}
@@ -190,6 +222,20 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 			diff("library."+k, oldLibFields[k], newLibFields[k])
 		}
 	}
+	if in.Order != nil {
+		oldOrder, err := s.db.GetPlaylistOrder(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		oldFields := orderFields(models.PlaylistOrder{})
+		if oldOrder != nil {
+			oldFields = orderFields(*oldOrder)
+		}
+		newFields := orderFields(*in.Order)
+		for _, k := range orderFieldOrder {
+			diff("order."+k, oldFields[k], newFields[k])
+		}
+	}
 	if len(changes) == 0 {
 		return p, nil, nil
 	}
@@ -209,9 +255,17 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 	if err := s.db.SavePlaylistLibrary(ctx, lib); err != nil {
 		return nil, nil, err
 	}
+	if in.Order != nil {
+		o := *in.Order
+		o.PlaylistID, o.UpdatedAt = id, now
+		if err := s.db.SavePlaylistOrderConfig(ctx, o); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	fields := make([]string, 0, len(changes))
-	for _, k := range append([]string{"name", "group", "youtube_playlist_id", "enabled", "library"}, prefixed("library.", libraryFieldOrder)...) {
+	order := append([]string{"name", "group", "youtube_playlist_id", "enabled", "library"}, prefixed("library.", libraryFieldOrder)...)
+	for _, k := range append(order, prefixed("order.", orderFieldOrder)...) {
 		if _, ok := changes[k]; ok {
 			fields = append(fields, k)
 		}
@@ -292,6 +346,12 @@ func libraryFields(l models.PlaylistLibrary) map[string]any {
 		"pregen_previews":     l.PregenPreviews,
 		"pregen_transcodes":   l.PregenTranscodes,
 	}
+}
+
+var orderFieldOrder = []string{"enabled", "filename"}
+
+func orderFields(o models.PlaylistOrder) map[string]any {
+	return map[string]any{"enabled": o.Enabled, "filename": o.Filename}
 }
 
 func prefixed(p string, vals []string) []string {

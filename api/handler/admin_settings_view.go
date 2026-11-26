@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"yotto"
+	"yotto/application"
 	"yotto/models"
 	"yotto/services/jobs"
 	"yotto/services/settings"
@@ -32,6 +33,8 @@ func (h Handler) AdminSettingsPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		d.Flash = "Gespeichert."
 	case "unchanged":
 		d.Flash = "Keine Änderungen."
+	case "key":
+		d.Flash = "Neuer SSH-Key erzeugt. Den Public Key als Deploy-Key mit Schreibrecht im Order-Repo eintragen."
 	}
 	return views.Render(ctx, views.AdminSettingsPage(d))
 }
@@ -42,7 +45,12 @@ func (h Handler) settingsData(ctx context.Context, input map[models.SettingKey]s
 	if err != nil {
 		return views.AdminSettingsData{}, err
 	}
-	d := views.AdminSettingsData{ForceDryRun: h.app.Conf.ForceDryRun, Namespace: h.app.Conf.Namespace}
+	d := views.AdminSettingsData{ForceDryRun: h.app.Conf.ForceDryRun, Namespace: h.app.Conf.Namespace, OrderSection: application.SectionOrder}
+	key, err := h.app.Order.PublicKey(ctx)
+	if err != nil {
+		d.OrderKeyError = exerr.FromError(err).Message
+	}
+	d.OrderKey = key
 	idx := map[string]int{}
 	for _, f := range h.app.Settings.Fields() {
 		v := vals[f.Key]
@@ -165,6 +173,20 @@ func (h Handler) AdminSettingsSave(pctx ginext.PreContext) ginext.HTTPResponse {
 		msg = "unchanged"
 	}
 	return ginext.Redirect(http.StatusSeeOther, "/admin/settings?msg="+msg)
+}
+
+// AdminSettingsOrderKey generates a new SSH key pair for the order repository.
+func (h Handler) AdminSettingsOrderKey(pctx ginext.PreContext) ginext.HTTPResponse {
+	ctx, _, errResp := pctx.IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if _, err := h.app.Order.GenerateKey(ctx, actorID(ctx)); err != nil {
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, "/admin/settings?msg=key#order-repo")
 }
 
 func scheduleText(cron string, enabled bool) string {

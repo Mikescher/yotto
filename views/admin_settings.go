@@ -3,8 +3,11 @@ package views
 import (
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"yotto/models"
 	"yotto/services/jobs"
+	"yotto/services/ordersync"
 	"yotto/services/settings"
 )
 
@@ -45,6 +48,11 @@ type AdminSettingsData struct {
 	// ForceDryRun: the config forces dry-run regardless of the setting (dev namespaces)
 	ForceDryRun bool
 	Namespace   string
+
+	// OrderSection is the section the SSH key box follows
+	OrderSection  string
+	OrderKey      *ordersync.KeyInfo
+	OrderKeyError string
 }
 
 func isDryRun(f SettingField) bool {
@@ -68,4 +76,11 @@ func maxAttr(n int) string {
 		return ""
 	}
 	return strconv.Itoa(n)
+}
+
+func sectionAttrs(sec SettingsSection, d AdminSettingsData) templ.Attributes {
+	if sec.Name == d.OrderSection {
+		return templ.Attributes{"id": "order-repo"}
+	}
+	return templ.Attributes{}
 }

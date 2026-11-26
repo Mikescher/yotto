@@ -30,7 +30,7 @@
 .input:focus, .form input:focus, .form select:focus, .form textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
 select.sel { background: var(--surface); }
 .form { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
-.form > label { color: var(--fg-2); font-size: 12px; }
+.form > label, .form > .lbl { color: var(--fg-2); font-size: 12px; }
 .form input[type=text], .form input[type=password], .form input[type=number], .form input[type=url], .form select, .form textarea { width: 100%; max-width: 480px; }
 .form textarea { height: auto; padding: 4px 6px; font: 12px/1.4 var(--f-mono); }
 .form .hint { grid-column: 2; color: var(--fg-3); font-size: 11.5px; margin-top: -3px; }
@@ -160,10 +160,11 @@ input.sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .warn-text { color: var(--warn); }
 @media (max-width: 600px) {
   .form { grid-template-columns: minmax(0, 1fr); gap: 3px 0; }
-  .form > label { margin-top: 5px; }
+  .form > label, .form > .lbl { margin-top: 5px; }
   .form .hint, .form .actions { grid-column: 1; margin-top: 0; }
 }
 .form .hint.err-text { color: var(--bad); }
+.form .hint.warn-text { color: var(--warn); }
 
 /* ---------- progress ---------- */
 progress { appearance: none; -webkit-appearance: none; display: inline-block; vertical-align: middle; width: 90px; height: 5px; border: 0; border-radius: 3px; background: var(--line); overflow: hidden; color: var(--accent); }

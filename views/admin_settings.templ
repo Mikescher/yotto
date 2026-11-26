@@ -18,12 +18,15 @@ templ AdminSettingsPage(d AdminSettingsData) {
 				<div class="note" role="status">{ d.Flash }</div>
 			}
 			for _, sec := range d.Sections {
-				<div class="box">
+				<div class="box" { sectionAttrs(sec, d)... }>
 					<header>{ sec.Name }</header>
 					<div class="bd">
 						<div class="form">
 							for _, f := range sec.Fields {
 								@settingField(f, d)
+							}
+							if sec.Name == d.OrderSection {
+								@orderKeyRows(d)
 							}
 						</div>
 					</div>
@@ -89,6 +92,37 @@ templ AdminSettingsPage(d AdminSettingsData) {
 				</div>
 			}
 		</form>
+		<form
+			id="order-key-form"
+			method="post"
+			action="/admin/settings/order-key"
+			if d.OrderKey != nil {
+				data-ctrl="confirm"
+				data-confirm="Neuen SSH-Key erzeugen? Der bisherige Public Key funktioniert danach nicht mehr und muss im Repo ersetzt werden."
+			}
+		>
+			@CSRFField()
+		</form>
+	}
+}
+
+templ orderKeyRows(d AdminSettingsData) {
+	<label for="order-pubkey">SSH-Key</label>
+	if d.OrderKey != nil {
+		<textarea id="order-pubkey" class="mono pubkey" rows="3" readonly spellcheck="false">{ d.OrderKey.PublicKey }</textarea>
+		<div class="hint"><span class="mono">{ d.OrderKey.Fingerprint }</span> · als Deploy-Key mit Schreibrecht im Order-Repo eintragen</div>
+		<div class="actions">
+			<button class="btn" type="submit" form="order-key-form">Neuen Schlüssel erzeugen</button>
+		</div>
+	} else {
+		<div class="actions" id="order-pubkey">
+			<button class="btn" type="submit" form="order-key-form">Schlüssel erzeugen</button>
+		</div>
+		if d.OrderKeyError != "" {
+			<div class="hint err-text">Gespeicherter Schlüssel unlesbar: { d.OrderKeyError }</div>
+		} else {
+			<div class="hint">ed25519; der private Schlüssel bleibt in yotto, angezeigt wird nur der Public Key. Ohne Schlüssel nutzt git die Zugangsdaten des Systems (z. B. lokale Pfade).</div>
+		}
 	}
 }
 

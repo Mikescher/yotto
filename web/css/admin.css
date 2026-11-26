@@ -141,3 +141,4 @@ a.hc:hover .ct { color: var(--fg); }
   .cache-tbl td:first-child { max-width: 140px; }
   .cov .bar2 { display: none; }
 }
+.form textarea.pubkey { word-break: break-all; resize: vertical; }
