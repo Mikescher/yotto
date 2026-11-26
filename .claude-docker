@@ -1,14 +1,6 @@
 {
   "automount-ro": [ 
-     "../youtube-dl-viewer",
      "/home/mike/Nextcloud/Videos", 
-     "/home/mike/Nextcloud/Backup/TVC/yt_music.json", 
-     "/home/mike/Nextcloud/Backup/TVC/yt_shorts.json", 
-     "/home/mike/Nextcloud/Backup/TVC/yt_kids.json", 
-     "/home/mike/Nextcloud/Backup/TVC/yt_favorites.json",
-     "../ebook-db-webview/"
-  ],
-  "automount": [
-    "../../bfb/goext"
+     "/home/mike/Nextcloud/Backup/TVC"
   ]
 }
