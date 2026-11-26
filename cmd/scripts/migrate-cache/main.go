@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"syscall"
 
 	"yotto"
 	"yotto/db"
@@ -80,7 +82,8 @@ func main() {
 }
 
 func run(o options) error {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	text, err := os.ReadFile(o.runconf)
 	if err != nil {

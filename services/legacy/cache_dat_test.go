@@ -187,3 +187,13 @@ func TestConvertLegacyPreview(t *testing.T) {
 		t.Error("all frames broken: no error")
 	}
 }
+
+func TestParsePreviewDatOverflow(t *testing.T) {
+	data := make([]byte, 1+12+4)
+	data[0] = 1
+	binary.LittleEndian.PutUint64(data[1:], 0x7FFFFFFFFFFFFFFF)
+	binary.LittleEndian.PutUint32(data[9:], 1)
+	if _, err := ParsePreviewDat(data); err == nil {
+		t.Fatal("no error for an out-of-range frame")
+	}
+}

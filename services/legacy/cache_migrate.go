@@ -62,7 +62,10 @@ const (
 	SkipNoDuration = "Dauer unbekannt"
 	SkipNoSidecar  = "Video hat kein Sidecar-Bild mehr"
 	SkipTaken      = "Datei schon einem anderen Video zugeordnet"
+	SkipChanged    = "Video seit der Erzeugung geändert"
 )
+
+const maxLegacyFrameSide = 4096
 
 const (
 	thumbConvertTimeout = time.Minute
@@ -391,6 +394,17 @@ func (m *cacheMigrator) usable(v *models.Video, e *models.CacheEntry) bool {
 	return e != nil && e.Path != nil && e.Fresh(v.Size, v.MTime)
 }
 
+// changed: yotto already has an entry of the kind for an older version of the file, so the legacy file
+// (which carries no source version) most likely shows the old one as well.
+func (m *cacheMigrator) changed(v *models.Video, kind models.CacheKind, variants ...string) bool {
+	for _, variant := range variants {
+		if e := m.entry(v, kind, variant); e != nil && !e.Fresh(v.Size, v.MTime) {
+			return true
+		}
+	}
+	return false
+}
+
 type outcome int
 
 const (
@@ -464,6 +478,9 @@ func (m *cacheMigrator) preview(ctx context.Context, v *models.Video, f *legacyF
 	if m.usable(v, m.entry(v, models.CacheKindPreview, "")) {
 		return outPresent, "", nil
 	}
+	if m.changed(v, models.CacheKindPreview, "") {
+		return outSkipped, SkipChanged, nil
+	}
 	dur := videoDuration(v, m.probes[v.ID])
 	if dur <= 0 {
 		return outSkipped, SkipNoDuration, nil
@@ -512,6 +529,10 @@ func ConvertLegacyPreview(data []byte, duration float64) (*image.RGBA, models.Pr
 	cells := make([]image.Image, len(blobs))
 	got := 0
 	for i, b := range blobs {
+		// a corrupt header could claim a huge image; legacy frames are at most a few hundred pixels wide
+		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(b)); err != nil || cfg.Width > maxLegacyFrameSide || cfg.Height > maxLegacyFrameSide {
+			continue
+		}
 		img, err := jpeg.Decode(bytes.NewReader(b))
 		if err != nil {
 			continue
@@ -584,6 +605,9 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, f *legacyFil
 	}
 	if m.thumbsCurrent(v) {
 		return outPresent, "", nil
+	}
+	if m.changed(v, models.CacheKindThumb, models.ThumbSmall, models.ThumbMedium) {
+		return outSkipped, SkipChanged, nil
 	}
 	data, err := m.readLegacy(f)
 	if err != nil {
@@ -713,10 +737,12 @@ func (m *cacheMigrator) ffmpegWebP(ctx context.Context, img []byte, width int, q
 }
 
 func (m *cacheMigrator) stream(ctx context.Context, v *models.Video, f *legacyFile) (outcome, string, error) {
-	for i := range m.entries[v.ID] {
-		if e := &m.entries[v.ID][i]; e.Kind == models.CacheKindTranscode && m.usable(v, e) {
-			return outPresent, "", nil
-		}
+	// only the legacy variant counts: an entry of a profile may carry an outdated signature and be dropped by the server
+	if m.usable(v, m.entry(v, models.CacheKindTranscode, models.TranscodeVariantLegacy)) {
+		return outPresent, "", nil
+	}
+	if m.changed(v, models.CacheKindTranscode, models.TranscodeVariantLegacy) {
+		return outSkipped, SkipChanged, nil
 	}
 	if m.streams[f.name] {
 		return outSkipped, SkipTaken, nil
@@ -736,7 +762,10 @@ func (m *cacheMigrator) stream(ctx context.Context, v *models.Video, f *legacyFi
 		return outFailed, "", err
 	}
 	dst := filepath.Join(m.opt.CacheDir, filepath.FromSlash(rel))
-	if err := os.Rename(src, dst); err != nil {
+	// a run interrupted between moving and indexing left the file in place: index it instead of overwriting
+	if checkWebM(dst) == nil {
+		// nothing to move
+	} else if err := os.Rename(src, dst); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return outFailed, "", exerr.Wrap(err, "failed to move transcode").WithType(yotto.ErrFilesystem).Build()
 		}
@@ -795,6 +824,9 @@ func copyFile(src string, dst string) error {
 	}()
 	if _, err := io.Copy(tmp, in); err != nil {
 		return exerr.Wrap(err, "failed to copy transcode").WithType(yotto.ErrFilesystem).Build()
+	}
+	if err := tmp.Sync(); err != nil {
+		return exerr.Wrap(err, "failed to sync transcode").WithType(yotto.ErrFilesystem).Build()
 	}
 	if err := tmp.Close(); err != nil {
 		return exerr.Wrap(err, "failed to write transcode").WithType(yotto.ErrFilesystem).Build()

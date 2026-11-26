@@ -337,3 +337,55 @@ func webpWidth(b []byte) int {
 	}
 	return 0
 }
+
+// Entries for an older version of the video file: the legacy files are skipped instead of indexed as current.
+func TestMigrateCacheSkipsChangedVideos(t *testing.T) {
+	f := newMigrateFixture(t)
+	a := f.videos["a.mkv"]
+	frames := [][]byte{testJPEG(t, 480, 270, color.RGBA{R: 1, G: 2, B: 3})}
+	f.write("prev_"+f.hash("a.mkv")+".dat", writePreviewDat(frames))
+	f.write("stream_"+f.hash("a.mkv")+".webm", append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...))
+	for _, e := range []models.CacheEntry{
+		{VideoID: a.ID, Kind: models.CacheKindPreview, Path: new("preview/x.jpg"), SourceSize: a.Size - 1, SourceMTime: a.MTime, CreatedAt: time.Now()},
+		{VideoID: a.ID, Kind: models.CacheKindTranscode, Variant: models.TranscodeVariantLegacy, Path: new("transcode/x.webm"), SourceSize: a.Size - 1, SourceMTime: a.MTime, CreatedAt: time.Now()},
+	} {
+		if err := f.d.UpsertCacheEntry(f.ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep := f.run(false)
+	for _, k := range []LegacyKind{LegacyPreview, LegacyStream} {
+		if r := rep.Kinds[k]; r.Migrated != 0 || r.Skipped[SkipChanged] != 1 {
+			t.Errorf("%s: %+v", k, r)
+		}
+	}
+}
+
+// A run interrupted after moving a stream but before indexing it: the next run indexes the moved file.
+func TestMigrateCacheIndexesMovedStream(t *testing.T) {
+	f := newMigrateFixture(t)
+	a := f.videos["a.mkv"]
+	stream := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Repeat([]byte("webm"), 10)...)
+	rel := media.CachePath(models.CacheKindTranscode, a.ID, models.TranscodeVariantLegacy, ".webm")
+	dst := filepath.Join(f.cache, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, stream, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := append([]byte{0x1A, 0x45, 0xDF, 0xA3}, []byte("other")...)
+	f.write("stream_"+f.hash("a.mkv")+".webm", other)
+
+	rep := f.run(false)
+	if rep.Kinds[LegacyStream].Migrated != 1 {
+		t.Fatalf("%+v", rep.Kinds[LegacyStream])
+	}
+	if b, _ := os.ReadFile(dst); !bytes.Equal(b, stream) {
+		t.Error("moved stream was overwritten")
+	}
+	entries, err := f.d.ListCacheEntries(f.ctx, a.ID)
+	if err != nil || len(entries) != 1 || entries[0].Size != int64(len(stream)) {
+		t.Errorf("entries %+v %v", entries, err)
+	}
+}

@@ -28,7 +28,7 @@ func ParsePreviewDat(data []byte) ([][]byte, error) {
 	for i := range n {
 		off := int64(binary.LittleEndian.Uint64(data[1+12*i:]))
 		ln := int64(int32(binary.LittleEndian.Uint32(data[1+12*i+8:])))
-		if off < int64(header) || ln <= 0 || off+ln > int64(len(data)) {
+		if off < int64(header) || off > int64(len(data)) || ln <= 0 || ln > int64(len(data))-off {
 			return nil, exerr.New(yotto.ErrValidation, "preview frame out of range").Int("frame", i).Int64("offset", off).Int64("length", ln).Int("size", len(data)).Build()
 		}
 		frames[i] = data[off : off+ln]
