@@ -77,25 +77,12 @@ templ playlistTable(rows []PlaylistRow) {
 								<span class="chip">deaktiviert</span>
 							}
 						</td>
-						<td class="hide-m">
-							if r.Library != nil && r.Library.Enabled {
-								<span class="chip acc">Bibliothek</span>
-							}
-							if r.OrderEnabled {
-								<span class="chip acc">Order</span>
-							}
-							if r.APISyncEnabled {
-								<span class="chip acc">API-Sync</span>
-							}
-							if r.DownloadEnabled {
-								<span class="chip acc">Download</span>
-							}
-							if r.ThumbExpEnabled {
-								<span class="chip acc">Thumb-Export</span>
-							}
-							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled && !r.DownloadEnabled && !r.ThumbExpEnabled {
-								<span class="faint">–</span>
-							}
+						<td class="hide-m pl-mods">
+							@moduleChip("Bibliothek", r.Library != nil && r.Library.Enabled)
+							@moduleChip("Order", r.OrderEnabled)
+							@moduleChip("API-Sync", r.APISyncEnabled)
+							@moduleChip("Download", r.DownloadEnabled)
+							@moduleChip("Thumb-Export", r.ThumbExpEnabled)
 						</td>
 						<td class="r num">
 							{ FormatInt(r.VideoCount) }
@@ -116,6 +103,14 @@ templ playlistTable(rows []PlaylistRow) {
 			</tbody>
 		</table>
 	</div>
+}
+
+templ moduleChip(label string, on bool) {
+	if on {
+		<span class="chip acc">{ label }</span>
+	} else {
+		<span class="chip mod-off" title={ label + " aus" }>{ label }</span>
+	}
 }
 
 templ moveButton(id models.PlaylistID, dir string, disabled bool) {
