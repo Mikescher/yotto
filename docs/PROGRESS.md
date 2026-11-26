@@ -94,3 +94,7 @@ Paketplan:
 - **Abweichung:** eigenes `services/scnapi` statt `goext/scn` (feste URL in goext) → goext-Wunsch: Base-URL/Client konfigurierbar.
 - Offen: Überfällig nur per Test geprüft; SCN-Testklick sendet auch im Dry-Run.
 
+### M4 Review · fc84748
+- 11 behoben: WebDAV-Redirect als Scheinerfolg, PUT-Retry-Race, 207 bei DELETE/MOVE; **YouTube 200 ohne items → hätte in M5 alles als gelöscht markiert**; API-Key bei Cross-Host-Redirect; Retry-After/Quota; Überfällig-Race + sofort überfällig nach Reaktivierung; Migrations-Event; LLM-Testprompt-Tokens.
+- Nicht geändert: kein Stall-Timeout bei WebDAV-Streams, SSH-Key einer Git-Verbindung nicht entfernbar, `max_completion_tokens` nicht überall kompatibel. M4 fertig.
+
