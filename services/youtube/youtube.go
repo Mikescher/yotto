@@ -200,7 +200,9 @@ func (ae apiError) reason() string {
 	return reason
 }
 
-var errNoItems = exerr.New(yotto.ErrExternal, "YouTube API response has no items list").Build()
+func errNoItems() error {
+	return exerr.New(yotto.ErrExternal, "YouTube API response has no items list").Build()
+}
 
 // PlaylistItemsPages calls fn with each page (up to 50 items) of the playlist, in playlist order.
 // An error from fn stops the paging and is returned as is. The pages form the playlist only if the result is nil:
@@ -227,7 +229,7 @@ func (c *Client) PlaylistItemsPages(ctx context.Context, playlistID string, fn f
 			return exerr.Wrap(err, "failed to list playlist items").WithType(yotto.ErrExternal).Str("playlist", playlistID).Int("page", page).Build()
 		}
 		if res.Items == nil {
-			return exerr.Wrap(errNoItems, "failed to list playlist items").Str("playlist", playlistID).Int("page", page).Build()
+			return exerr.Wrap(errNoItems(), "failed to list playlist items").Str("playlist", playlistID).Int("page", page).Build()
 		}
 		items := make([]PlaylistItem, 0, len(res.Items))
 		for _, it := range res.Items {
@@ -296,7 +298,7 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 			return nil, exerr.Wrap(err, "failed to list videos").WithType(yotto.ErrExternal).Int("ids", len(batch)).Build()
 		}
 		if res.Items == nil {
-			return nil, exerr.Wrap(errNoItems, "failed to list videos").Int("ids", len(batch)).Build()
+			return nil, exerr.Wrap(errNoItems(), "failed to list videos").Int("ids", len(batch)).Build()
 		}
 		for _, it := range res.Items {
 			d, _ := ParseDuration(it.ContentDetails.Duration)
