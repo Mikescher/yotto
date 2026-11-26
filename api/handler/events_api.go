@@ -30,7 +30,7 @@ func (h Handler) Events(pctx ginext.PreContext) ginext.HTTPResponse {
 	return &sseResponse{broker: h.app.Live, stopping: h.app.Stopping(), initial: func() (string, any) {
 		return jobs.LiveSummary, h.app.Jobs.Summary()
 	}, stillAllowed: func(c context.Context) bool {
-		acc, _, err := h.app.Auth.Resolve(c, token)
+		acc, err := h.app.Auth.SessionAccount(c, token)
 		return err == nil && acc != nil && acc.IsAdmin()
 	}}
 }

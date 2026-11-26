@@ -56,7 +56,8 @@ export class HoverPreview extends Controller {
 
   /** a touch on the thumbnail of a card with a preview plays it instead of opening the video, unless it already plays */
   private onTap(e: MouseEvent): void {
-    if (this.lastPointer === "mouse" || this.lastPointer === "" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // detail 0: a click from the keyboard (Enter on the title link) always opens
+    if (e.detail === 0 || this.lastPointer === "mouse" || this.lastPointer === "" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const ttl = (e.target as Element).closest<HTMLElement>(".vc a.ttl");
     const card = ttl?.closest<HTMLElement>(".vc");
     const th = card?.querySelector<HTMLElement>(".th");

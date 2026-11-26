@@ -14,6 +14,14 @@ func currentAccount(ctx context.Context) *models.Account {
 	return reqctx.Account(ctx)
 }
 
+// adminDetail keeps error details (paths, API messages) out of pages for viewers and the guest.
+func adminDetail(ctx context.Context, s string) string {
+	if a := currentAccount(ctx); a != nil && a.IsAdmin() {
+		return s
+	}
+	return ""
+}
+
 func csrfToken(ctx context.Context) string {
 	return reqctx.CSRF(ctx)
 }

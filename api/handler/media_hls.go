@@ -4,12 +4,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
 	"yotto"
 	"yotto/api/reqctx"
 	"yotto/db"
+	"yotto/services/auth"
 	"yotto/services/media"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -55,7 +57,13 @@ func (h Handler) MediaHLS(pctx ginext.PreContext) ginext.HTTPResponse {
 	if u.File == hlsPlaylistFile {
 		acc := reqctx.Account(ctx)
 		base := "/media/hls/" + string(vf.ID) + "/"
-		_, query, _ := strings.Cut(h.app.MediaURLs.Sign(base+hlsPlaylistFile, *acc), "?")
+		// a signed request hands its own signature on, so a link cannot renew itself past its expiry
+		var query string
+		if q := g.Request.URL.Query(); auth.HasSignature(q) && h.app.MediaURLs.Verify(g.Request.URL.Path, q, *acc) == nil {
+			query = url.Values{"a": {q.Get("a")}, "e": {q.Get("e")}, "s": {q.Get("s")}}.Encode()
+		} else {
+			_, query, _ = strings.Cut(h.app.MediaURLs.Sign(base+hlsPlaylistFile, *acc), "?")
+		}
 		sid := newHLSSession()
 		body := media.HLSPlaylist(dur, func(i int) string {
 			return base + sid + "-" + strconv.Itoa(i) + ".ts?" + query
@@ -76,6 +84,9 @@ func (h Handler) MediaHLS(pctx ginext.PreContext) ginext.HTTPResponse {
 			WithHeader("Retry-After", "5").WithHeader("Cache-Control", "no-store")
 	case g.Request.Context().Err() != nil:
 		return ginext.Text(http.StatusServiceUnavailable, "request ended")
+	case errors.Is(err, media.ErrHLSTimeout):
+		return ginext.Text(http.StatusGatewayTimeout, "Das Segment wurde nicht rechtzeitig fertig.").
+			WithHeader("Retry-After", "2").WithHeader("Cache-Control", "no-store")
 	case errors.Is(err, media.ErrHLSSegmentMissing) || exerr.IsType(err, yotto.ErrEntityNotFound):
 		return ginext.Text(http.StatusNotFound, "segment not found")
 	case err != nil:

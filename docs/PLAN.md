@@ -199,7 +199,7 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   ffprobe-Dauer, Segmente `<session>-<n>.ts` (MPEG-TS, immer H.264/AAC mit Auflösung/Preset/CRF der Einstellungen). Je Session ein
   ffmpeg mit dem hls-Muxer, der fortlaufende Segmente ab dem angefragten erzeugt (Keyframes alle 2 s, `-ss` + `-output_ts_offset`, damit
   Segment n immer bei n·6 s liegt); ein Sprung außerhalb seines Fensters startet ihn dort neu. Gedrosselt mit `-readrate`, gestoppt nach
-  60 s ohne Anfrage; teilt sich das Live-Limit mit `/media/live` (eine seit 15 s untätige Session gibt ihren Platz ab). Native Seeking
+  60 s ohne Anfrage (eine Segment-Anfrage wartet höchstens 30 s, sonst 504); teilt sich das Live-Limit mit `/media/live` (eine seit 15 s untätige Session gibt ihren Platz ab). Native Seeking
   und echte Dauer im Player.
   Pro Playlist optional **Vorab-Transcode in den Cache** (wie `cron-convert`) als Job `media.transcode` im eigenen Pool, nur für
   Dateien, die Browser nicht direkt abspielen; gecachte Dateien werden seekable ausgeliefert (`/media/transcode/<id>`).

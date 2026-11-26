@@ -350,7 +350,7 @@ templ libraryFooter(d LibraryPageData) {
 	}
 	if d.Playlist != nil && d.Playlist.HasAPISync() {
 		if text, title, bad := d.syncText(); bad {
-			<span class="err-text" title={ title }>{ text }</span>
+			<span class="err-text" title={ adminDetail(ctx, title) }>{ text }</span>
 		} else {
 			<span title={ title }>{ text }</span>
 		}
@@ -359,7 +359,7 @@ templ libraryFooter(d LibraryPageData) {
 		if lib := d.Playlist.Library; d.ScanState == "running" {
 			<span>Scan läuft</span>
 		} else if lib.LastScanError != nil {
-			<span class="err-text" title={ *lib.LastScanError }>Scan fehlgeschlagen</span>
+			<span class="err-text" title={ adminDetail(ctx, *lib.LastScanError) }>Scan fehlgeschlagen</span>
 		} else if lib.LastScanAt != nil {
 			<span title={ "Letzter Scan: " + FormatTime(*lib.LastScanAt) }>Scan { RelTime(*lib.LastScanAt) }</span>
 		} else {

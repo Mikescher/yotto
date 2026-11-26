@@ -139,6 +139,17 @@ func TestRestrictedViewerAcceptance(t *testing.T) {
 		t.Error("viewer sees the admin link")
 	}
 
+	// error details name server paths; only admins see them
+	if err := f.app.DB.SetLibraryScanResult(context.Background(), f.kids, time.Now(), time.Second, new("open /srv/kids-secret: permission denied")); err != nil {
+		t.Fatal(err)
+	}
+	if body := v.get("/p/" + string(f.kids)).Body.String(); strings.Contains(body, "kids-secret") || !strings.Contains(body, "Scan fehlgeschlagen") {
+		t.Error("viewer sees the scan error details")
+	}
+	if !strings.Contains(f.admin.get("/p/"+string(f.kids)).Body.String(), "kids-secret") {
+		t.Error("admin must see the scan error details")
+	}
+
 	rec = v.get("/watch/" + kv)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Weiter in Kids") || !strings.Contains(rec.Body.String(), "Löwenzahn") {
 		t.Fatalf("kids watch page: %d", rec.Code)
@@ -252,63 +263,25 @@ func fillRoute(path string, pl models.PlaylistID, vid models.VideoID) string {
 
 // TestEveryRouteRespectsRestrictions walks all routes of the router as a viewer restricted to Kids and asks for
 // Favorites data: admin routes refuse, everything else answers 404 or leaves Favorites out, and the same request
-// as admin proves the route really reaches the data.
+// as admin proves the route really reaches the data. The guest of "Bibliothek ohne Login" gets the same sweep.
 func TestEveryRouteRespectsRestrictions(t *testing.T) {
 	f := newAccessFixture(t)
 	routes := f.admin.r.Engine().ListRoutes()
 	if len(routes) < 50 {
 		t.Fatalf("only %d routes listed", len(routes))
 	}
-	viewerCSRF := f.viewer.cookies[middleware.CSRFCookieName]
-
-	counts := map[string]int{}
-	for _, rt := range routes {
-		kind := routeKind(rt.Method, rt.Path)
-		if kind == "" {
-			t.Errorf("route %s %s has no access rule in routeKind", rt.Method, rt.Path)
-			continue
-		}
-		counts[kind]++
-		p := fillRoute(rt.Path, f.fav, f.favVid.ID)
-		if kind == "listing" && rt.Path == "/search" {
-			p += "?q=Geheimer"
-		}
-		name := rt.Method + " " + rt.Path
-
-		req := httptest.NewRequest(rt.Method, p, nil)
-		if rt.Method == http.MethodPost {
-			req = httptest.NewRequest(rt.Method, p, strings.NewReader(url.Values{"_csrf": {viewerCSRF.Value}}.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		if kind == "public" && (rt.Path == "/logout" || rt.Path == "/login") {
-			continue
-		}
-		rec := f.viewer.do(req)
-		assertNoLeak(t, name, rec)
-
-		switch kind {
-		case "admin":
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("%s: viewer got %d, want 403", name, rec.Code)
-			}
-		case "playlist", "video":
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("%s: viewer got %d, want 404", name, rec.Code)
-			}
-			if rt.Path == "/media/live/:id" || rt.Path == "/media/transcode/:id" {
-				continue
-			}
-			ctl := f.admin.do(httptest.NewRequest(rt.Method, p, nil))
-			if ctl.Code >= 400 {
-				t.Errorf("%s: admin control got %d; the sweep does not reach real data", name, ctl.Code)
-			}
-		case "listing":
-			if rec.Code >= 400 {
-				t.Errorf("%s: viewer got %d", name, rec.Code)
-			}
-		}
-	}
+	counts := sweepRoutes(t, f, f.viewer, "viewer")
 	t.Logf("routes: %d %v", len(routes), counts)
+
+	if _, err := f.app.Auth.SetAnonymous(context.Background(), auth.AnonymousConfig{Enabled: true, Playlists: []models.PlaylistID{f.kids}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	guest := &client{t: t, r: f.admin.r, cookies: map[string]*http.Cookie{}}
+	guest.get("/login")
+	sweepRoutes(t, f, guest, "guest")
+	if _, err := f.app.Auth.SetAnonymous(context.Background(), auth.AnonymousConfig{Enabled: false}, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	// logged out, nothing but the public routes answers without a login
 	anon := &client{t: t, r: f.admin.r, cookies: map[string]*http.Cookie{}}
@@ -323,6 +296,75 @@ func TestEveryRouteRespectsRestrictions(t *testing.T) {
 			t.Errorf("anonymous %s %s: %d", rt.Method, rt.Path, rec.Code)
 		}
 	}
+}
+
+// sweepRoutes requests every route with Favorites IDs as c (restricted to Kids) and checks status and content.
+func sweepRoutes(t *testing.T, f accessFixture, c *client, who string) map[string]int {
+	t.Helper()
+	csrf := c.cookies[middleware.CSRFCookieName]
+	if csrf == nil {
+		t.Fatalf("%s has no CSRF cookie", who)
+	}
+	guest := who == "guest"
+	counts := map[string]int{}
+	for _, rt := range f.admin.r.Engine().ListRoutes() {
+		kind := routeKind(rt.Method, rt.Path)
+		if kind == "" {
+			t.Errorf("route %s %s has no access rule in routeKind", rt.Method, rt.Path)
+			continue
+		}
+		counts[kind]++
+		if kind == "public" && (rt.Path == "/logout" || rt.Path == "/login") {
+			continue
+		}
+		paths := []string{fillRoute(rt.Path, f.fav, f.favVid.ID)}
+		if rt.Path == "/search" {
+			paths[0] += "?q=Geheimer"
+		}
+		if strings.HasSuffix(rt.Path, "/:file") {
+			paths = append(paths, strings.TrimSuffix(paths[0], "index.m3u8")+"abcdefgh12345678-0.ts")
+		}
+		for _, p := range paths {
+			name := who + " " + rt.Method + " " + p
+			req := httptest.NewRequest(rt.Method, p, nil)
+			if rt.Method == http.MethodPost {
+				req = httptest.NewRequest(rt.Method, p, strings.NewReader(url.Values{"_csrf": {csrf.Value}}.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
+			rec := c.do(req)
+			assertNoLeak(t, name, rec)
+
+			switch kind {
+			case "admin":
+				want := http.StatusForbidden
+				if guest {
+					want = http.StatusSeeOther
+					if strings.HasPrefix(rt.Path, "/api/") {
+						want = http.StatusUnauthorized
+					}
+				}
+				if rec.Code != want {
+					t.Errorf("%s: got %d, want %d", name, rec.Code, want)
+				}
+			case "playlist", "video":
+				if rec.Code != http.StatusNotFound {
+					t.Errorf("%s: got %d, want 404", name, rec.Code)
+				}
+				if guest || rt.Path == "/media/live/:id" || rt.Path == "/media/transcode/:id" || strings.HasSuffix(p, ".ts") {
+					continue
+				}
+				ctl := f.admin.do(httptest.NewRequest(rt.Method, p, nil))
+				if ctl.Code >= 400 {
+					t.Errorf("%s: admin control got %d; the sweep does not reach real data", name, ctl.Code)
+				}
+			case "listing":
+				if rec.Code >= 400 {
+					t.Errorf("%s: got %d", name, rec.Code)
+				}
+			}
+		}
+	}
+	return counts
 }
 
 func TestAnonymousLibrary(t *testing.T) {

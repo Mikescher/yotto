@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"os"
 	"strconv"
+	"time"
 
 	"yotto"
 	"yotto/db"
@@ -263,6 +264,7 @@ func (a *Application) BeginStop() {
 
 func (a *Application) Stop() error {
 	a.beginStopFn()
+	a.Media.WaitHLSStopped(5 * time.Second)
 	a.Jobs.Stop()
 	return a.DB.Close()
 }

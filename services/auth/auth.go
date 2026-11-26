@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"strings"
 	"time"
 
 	"yotto"
@@ -169,6 +170,12 @@ func (s *Service) Login(ctx context.Context, password string, userAgent string, 
 	if err != nil {
 		return "", nil, err
 	}
+	// saved passwords are trimmed; phone keyboards like to append a space
+	if trimmed := strings.TrimSpace(password); acc == nil && trimmed != password && trimmed != "" {
+		if acc, err = s.db.GetAccountByPassword(ctx, trimmed); err != nil {
+			return "", nil, err
+		}
+	}
 	if acc == nil {
 		s.limiter.Fail(ip, now)
 		log.Warn().Str("ip", ip).Msg("Failed login attempt")
@@ -222,21 +229,9 @@ func (s *Service) Resolve(ctx context.Context, token string) (acc *models.Accoun
 
 	now := s.now()
 	hash := HashToken(token)
-
-	sess, err := s.db.GetSession(ctx, hash, now)
-	if err != nil {
+	acc, sess, err := s.sessionAccount(ctx, hash, now)
+	if err != nil || acc == nil {
 		return nil, false, err
-	}
-	if sess == nil {
-		return nil, false, nil
-	}
-
-	acc, err = s.LoadAccount(ctx, sess.AccountID)
-	if err != nil {
-		return nil, false, err
-	}
-	if acc == nil {
-		return nil, false, nil
 	}
 
 	if now.Sub(sess.LastSeenAt) > sessionTouchInterval {
@@ -247,6 +242,28 @@ func (s *Service) Resolve(ctx context.Context, token string) (acc *models.Accoun
 	}
 
 	return acc, refreshed, nil
+}
+
+// SessionAccount is Resolve without extending the session: for re-checks of long-lived requests (SSE), which
+// cannot send the refreshed cookie and would otherwise keep the cookie from ever sliding.
+func (s *Service) SessionAccount(ctx context.Context, token string) (*models.Account, error) {
+	if token == "" {
+		return nil, nil
+	}
+	acc, _, err := s.sessionAccount(ctx, HashToken(token), s.now())
+	return acc, err
+}
+
+func (s *Service) sessionAccount(ctx context.Context, hash string, now time.Time) (*models.Account, *models.Session, error) {
+	sess, err := s.db.GetSession(ctx, hash, now)
+	if err != nil || sess == nil {
+		return nil, nil, err
+	}
+	acc, err := s.LoadAccount(ctx, sess.AccountID)
+	if err != nil || acc == nil {
+		return nil, nil, err
+	}
+	return acc, sess, nil
 }
 
 func HashToken(token string) string {

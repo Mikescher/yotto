@@ -43,6 +43,9 @@ func TestInitialAdminAndLogin(t *testing.T) {
 	if err != nil || got.ID != acc.ID || token == "" {
 		t.Fatalf("login: %v %v", got, err)
 	}
+	if _, got, err := s.Login(ctx, " "+pw+" ", "ua", "1.2.3.4"); err != nil || got.ID != acc.ID {
+		t.Fatalf("login with surrounding spaces: %v %v", got, err)
+	}
 
 	resolved, _, err := s.Resolve(ctx, token)
 	if err != nil || resolved == nil || resolved.ID != acc.ID {
@@ -128,6 +131,14 @@ func TestSessionTouch(t *testing.T) {
 
 	if _, refreshed, _ := s.Resolve(ctx, token); refreshed {
 		t.Fatal("a fresh session must not be rewritten on every request")
+	}
+
+	s.now = func() time.Time { return base.Add(time.Hour) }
+	if r, err := s.SessionAccount(ctx, token); err != nil || r == nil {
+		t.Fatalf("session account: %v %v", r, err)
+	}
+	if _, refreshed, _ := s.Resolve(ctx, token); !refreshed {
+		t.Fatal("SessionAccount must not touch the session, the next request has to send the cookie again")
 	}
 
 	s.now = func() time.Time { return base.Add(SessionLifetime - time.Minute) }

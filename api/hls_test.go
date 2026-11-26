@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"yotto/models"
 )
@@ -78,9 +79,13 @@ func TestHLS(t *testing.T) {
 		}
 		return reply{resp.StatusCode, resp.Header, b}
 	}
+	var signedPlaylist string
 	playlist := func() []string {
 		t.Helper()
-		resp := get(app.MediaURLs.Sign("/media/hls/"+string(v.ID)+"/index.m3u8", *acc))
+		if signedPlaylist == "" {
+			signedPlaylist = app.MediaURLs.Sign("/media/hls/"+string(v.ID)+"/index.m3u8", *acc)
+		}
+		resp := get(signedPlaylist)
 		if resp.code != http.StatusOK || resp.header.Get("Content-Type") != "application/vnd.apple.mpegurl" ||
 			resp.header.Get("Cache-Control") != "no-store" {
 			t.Fatalf("playlist: %d %v", resp.code, resp.header)
@@ -94,6 +99,9 @@ func TestHLS(t *testing.T) {
 		}
 		return segs
 	}
+	signedPlaylist = app.MediaURLs.Sign("/media/hls/"+string(v.ID)+"/index.m3u8", *acc)
+	// a fresh signature from the handler would carry a later expiry
+	time.Sleep(1100 * time.Millisecond)
 	segs := playlist()
 	if len(segs) != 50 {
 		t.Fatalf("%d segments for 300 s", len(segs))
@@ -101,6 +109,16 @@ func TestHLS(t *testing.T) {
 	u, err := url.Parse(segs[0])
 	if err != nil || !strings.HasPrefix(u.Path, "/media/hls/"+string(v.ID)+"/") || u.Query().Get("s") == "" {
 		t.Fatalf("segment URI %q", segs[0])
+	}
+	// the playlist passes its own signature on: a link cannot renew itself, and it opens nothing but this video's HLS
+	pu, _ := url.Parse(signedPlaylist)
+	if u.Query().Get("e") != pu.Query().Get("e") || u.Query().Get("s") != pu.Query().Get("s") {
+		t.Errorf("segment signature %q differs from the playlist's %q", u.RawQuery, pu.RawQuery)
+	}
+	for _, p := range []string{"/media/file/", "/media/download/", "/media/live/", "/media/thumb/"} {
+		if resp := get(p + string(v.ID) + "?" + u.RawQuery); resp.code != http.StatusForbidden {
+			t.Errorf("HLS signature on %s: %d", p, resp.code)
+		}
 	}
 
 	resp := get(segs[0])

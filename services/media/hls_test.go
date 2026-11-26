@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -206,4 +207,64 @@ func TestHLSSessions(t *testing.T) {
 		dirs, _ := filepath.Glob(filepath.Join(f.media.tmpBase(), "hls-*"))
 		return len(dirs) == 0
 	})
+}
+
+// TestHLSStalledEncoder: a request does not wait longer than hlsSegmentWait for an encoder that produces nothing, and a
+// session the janitor dropped while a request held it is looked up again instead of encoding into a deleted directory.
+func TestHLSStalledEncoder(t *testing.T) {
+	f := newFixture(t)
+	stall := filepath.Join(t.TempDir(), "ffmpeg-stall.sh")
+	if err := os.WriteFile(stall, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.media.conf.FFmpeg = stall
+	if err := os.WriteFile(filepath.Join(f.root, "stall.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(f.root, "stall.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := Source{ID: models.NewVideoID(), PlaylistID: f.pl.ID, Root: f.root, RelPath: "stall.mkv", Size: st.Size(), MTime: st.ModTime()}
+	ctx, cancel := context.WithCancel(context.Background())
+	f.media.StartHLS(ctx)
+	defer func() {
+		cancel()
+		f.media.WaitHLSStopped(5 * time.Second)
+	}()
+
+	old := hlsSegmentWait
+	hlsSegmentWait = 300 * time.Millisecond
+	defer func() { hlsSegmentWait = old }()
+	started := time.Now()
+	if _, err := f.media.HLSSegment(context.Background(), "STALLED1", src, 10, 0); !errors.Is(err, ErrHLSTimeout) {
+		t.Fatalf("stalled encoder: %v", err)
+	}
+	if d := time.Since(started); d > 3*time.Second {
+		t.Errorf("waited %v", d)
+	}
+
+	ss, err := f.media.hlsSession("STALLED1", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.media.hlsSweep(time.Now().Add(hlsSessionIdle+time.Minute), false)
+	if !ss.removed || fileExists(ss.dir) {
+		t.Fatalf("session not removed: %v", ss.removed)
+	}
+	if _, err := f.media.HLSSegment(context.Background(), "STALLED1", src, 10, 0); !errors.Is(err, ErrHLSTimeout) {
+		t.Fatalf("after removal: %v", err)
+	}
+	if ids := f.media.hlsSessionIDs(); !slices.Equal(ids, []string{"STALLED1"}) {
+		t.Errorf("sessions %v", ids)
+	}
+
+	cancel()
+	f.media.WaitHLSStopped(5 * time.Second)
+	if f.media.LiveRunning() != 0 {
+		t.Errorf("%d live slots after shutdown", f.media.LiveRunning())
+	}
+	if dirs, _ := filepath.Glob(filepath.Join(f.media.tmpBase(), "hls-*")); len(dirs) != 0 {
+		t.Errorf("session dirs left: %v", dirs)
+	}
 }

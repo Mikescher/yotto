@@ -48,8 +48,16 @@ const (
 	hlsPoll        = 100 * time.Millisecond
 )
 
-// ErrHLSSegmentMissing: ffmpeg ended without writing the segment (the file is shorter than its probed duration).
-var ErrHLSSegmentMissing = errors.New("hls segment missing")
+// hlsSegmentWait bounds how long one segment request waits for the encoder; below hlsProcIdle, so the janitor
+// never stops an encoder somebody is waiting for.
+var hlsSegmentWait = 30 * time.Second
+
+var (
+	// ErrHLSSegmentMissing: ffmpeg ended without writing the segment (the file is shorter than its probed duration).
+	ErrHLSSegmentMissing = errors.New("hls segment missing")
+	// ErrHLSTimeout: the encoder did not produce the segment within hlsSegmentWait.
+	ErrHLSTimeout = errors.New("hls segment timeout")
+)
 
 // HLSSegments are the segment durations of the VOD playlist of a video of dur seconds. A remainder below 0.1 s
 // gets no segment of its own: it may hold no frame at all.
@@ -104,6 +112,8 @@ type hlsManager struct {
 	sessions map[string]*hlsSession
 	// ffmpeg processes end with it (server stopping)
 	base context.Context
+	// closed once the janitor stopped every encoder at shutdown; nil until StartHLS
+	stopped chan struct{}
 }
 
 // hlsSession is one player's HLS stream of one video: a working directory with the segments and at most one
@@ -119,6 +129,8 @@ type hlsSession struct {
 	// unix nanos of the last segment request
 	last atomic.Int64
 	proc *hlsProc
+	// the janitor dropped the session and its directory; a request holding it looks the session up again
+	removed bool
 }
 
 type hlsProc struct {
@@ -150,8 +162,10 @@ func (p *hlsProc) stop() {
 
 // StartHLS starts the janitor that stops idle HLS encoders and removes idle sessions; every encoder ends with ctx.
 func (s *Service) StartHLS(ctx context.Context) {
+	stopped := make(chan struct{})
 	s.hls.mu.Lock()
 	s.hls.base = ctx
+	s.hls.stopped = stopped
 	s.hls.mu.Unlock()
 	go func() {
 		t := time.NewTicker(hlsJanitorTick)
@@ -160,12 +174,28 @@ func (s *Service) StartHLS(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				s.hlsSweep(time.Now(), true)
+				close(stopped)
 				return
 			case now := <-t.C:
 				s.hlsSweep(now, false)
 			}
 		}
 	}()
+}
+
+// WaitHLSStopped blocks until the encoders are gone after the context of StartHLS ended, at most timeout.
+func (s *Service) WaitHLSStopped(timeout time.Duration) {
+	s.hls.mu.Lock()
+	stopped := s.hls.stopped
+	s.hls.mu.Unlock()
+	if stopped == nil {
+		return
+	}
+	select {
+	case <-stopped:
+	case <-time.After(timeout):
+		log.Warn().Msg("HLS encoders did not stop in time")
+	}
 }
 
 func (s *Service) hlsBase() context.Context {
@@ -203,18 +233,23 @@ func (s *Service) hlsList() []*hlsSession {
 // hlsSweep stops encoders nobody requested segments from and removes sessions idle for long; all = shutdown.
 func (s *Service) hlsSweep(now time.Time, all bool) {
 	for _, ss := range s.hlsList() {
-		idle := now.Sub(time.Unix(0, ss.last.Load()))
 		ss.mu.Lock()
+		// read under the lock: a request stores last before it takes the lock
+		idle := now.Sub(time.Unix(0, ss.last.Load()))
 		if p := ss.proc; p != nil && !p.ended() && (all || idle > hlsProcIdle) {
 			p.stop()
 		}
-		ss.mu.Unlock()
-		if all || idle > hlsSessionIdle {
+		remove := all || idle > hlsSessionIdle
+		if remove {
+			ss.removed = true
 			s.hls.mu.Lock()
 			if s.hls.sessions[ss.id] == ss {
 				delete(s.hls.sessions, ss.id)
 			}
 			s.hls.mu.Unlock()
+		}
+		ss.mu.Unlock()
+		if remove {
 			if err := os.RemoveAll(ss.dir); err != nil {
 				log.Warn().Err(err).Str("dir", ss.dir).Msg("Failed to remove HLS session dir")
 			}
@@ -282,7 +317,8 @@ func (s *Service) hlsSession(sid string, src Source) (*hlsSession, error) {
 }
 
 // HLSSegment opens segment n of the HLS stream sid of src (count segments in all), encoding it if needed. It waits
-// for the encoder, but not longer than ctx. ErrLiveLimit: no live slot became free. The caller closes the file.
+// for the encoder, but not longer than ctx and hlsSegmentWait (ErrHLSTimeout). ErrLiveLimit: no live slot became free.
+// The caller closes the file.
 func (s *Service) HLSSegment(ctx context.Context, sid string, src Source, count int, n int) (*os.File, error) {
 	if n < 0 || n >= count {
 		return nil, exerr.New(yotto.ErrEntityNotFound, "hls segment out of range").Int("segment", n).NoLog().Build()
@@ -295,10 +331,19 @@ func (s *Service) HLSSegment(ctx context.Context, sid string, src Source, count 
 	if err != nil {
 		return nil, err
 	}
-	file := filepath.Join(ss.dir, hlsSegName(n))
+	wctx, cancel := context.WithTimeout(ctx, hlsSegmentWait)
+	defer cancel()
 	for {
 		ss.last.Store(s.now().UnixNano())
 		ss.mu.Lock()
+		if ss.removed {
+			ss.mu.Unlock()
+			if ss, err = s.hlsSession(sid, src); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		file := filepath.Join(ss.dir, hlsSegName(n))
 		if ss.size != src.Size || !ss.mtime.Equal(src.MTime) {
 			// the file changed under the session: nothing produced so far is valid
 			ss.resetLocked()
@@ -330,7 +375,10 @@ func (s *Service) HLSSegment(ctx context.Context, sid string, src Source, count 
 		}
 		ss.mu.Unlock()
 
-		if err := waitForSegment(ctx, file, p.done); err != nil {
+		if err := waitForSegment(wctx, file, p.done); err != nil {
+			if ctx.Err() == nil {
+				return nil, exerr.Wrap(ErrHLSTimeout, "encoder too slow").WithType(yotto.ErrProcess).Int("segment", n).NoLog().Build()
+			}
 			return nil, err
 		}
 	}
@@ -410,6 +458,10 @@ func (ss *hlsSession) resetLocked() {
 // eviction of an idle HLS encoder when all are busy). Called with ss.mu held.
 func (s *Service) restartHLS(ctx context.Context, ss *hlsSession, input string, n int) (*hlsProc, error) {
 	ss.resetLocked()
+	base := s.hlsBase()
+	if base.Err() != nil {
+		return nil, exerr.New(yotto.ErrProcess, "server is stopping").NoLog().Build()
+	}
 	ts, err := s.TranscodeSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -424,7 +476,7 @@ func (s *Service) restartHLS(ctx context.Context, ss *hlsSession, input string, 
 		return nil, exerr.Wrap(ErrLiveLimit, "too many live transcodes").WithType(yotto.ErrProcess).Int("limit", ts.LiveLimit).NoLog().Build()
 	}
 
-	pctx, cancel := context.WithCancel(s.hlsBase())
+	pctx, cancel := context.WithCancel(base)
 	p := &hlsProc{start: n, next: n, cancel: cancel, done: make(chan struct{})}
 	ss.proc = p
 	args := ts.HLSProfile().HLSArgs(input, n)
