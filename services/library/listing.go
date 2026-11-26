@@ -32,12 +32,17 @@ func ListView(v models.LibraryView) models.LibraryView {
 	return v
 }
 
-// ListSort is a sort the library can apply; the playlist order falls back to date until order data exists.
+// ListSort is a sort the library can apply; unknown values fall back to date.
 func ListSort(s models.LibrarySort) models.LibrarySort {
-	if s == models.LibrarySortOrderAsc || s == models.LibrarySortOrderDesc || !s.Valid() {
+	if !s.Valid() {
 		return models.LibrarySortDateDesc
 	}
 	return s
+}
+
+// IsOrderSort: the playlist order sorts need OrderRank (ordersync.Rank) and only exist within one playlist.
+func IsOrderSort(s models.LibrarySort) bool {
+	return s == models.LibrarySortOrderAsc || s == models.LibrarySortOrderDesc
 }
 
 // ListPlayMode is the mode the player uses; unknown values fall back to auto.
@@ -69,7 +74,8 @@ func DurationSeconds(d float64) int {
 	return int(math.Round(d))
 }
 
-// SortVideos sorts in place; mode must be normalised with ListSort. Missing values sort last.
+// SortVideos sorts in place; mode must be normalised with ListSort. Missing values sort last. The order sorts
+// expect OrderRank to be filled.
 func SortVideos(vids []models.VideoListItem, mode models.LibrarySort, seed string) {
 	coll := collate.New(language.German, collate.IgnoreCase, collate.Numeric)
 	str := func(p *string) string {
@@ -113,6 +119,10 @@ func SortVideos(vids []models.VideoListItem, mode models.LibrarySort, seed strin
 
 	var cmp func(a, b *models.VideoListItem) int
 	switch mode {
+	case models.LibrarySortOrderAsc:
+		cmp = func(a, b *models.VideoListItem) int { return a.OrderRank - b.OrderRank }
+	case models.LibrarySortOrderDesc:
+		cmp = func(a, b *models.VideoListItem) int { return b.OrderRank - a.OrderRank }
 	case models.LibrarySortDateAsc:
 		cmp = func(a, b *models.VideoListItem) int { return byDate(a, b, false) }
 	case models.LibrarySortTitle:

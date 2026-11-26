@@ -151,6 +151,9 @@ func (h Handler) upNext(ctx *ginext.AppContext, g *gin.Context, v models.Video, 
 	if err != nil {
 		return d, err
 	}
+	if err := h.app.Order.RankVideos(ctx, pl.ID, vids); err != nil {
+		return d, err
+	}
 	library.SortVideos(vids, sort, seed)
 
 	idx := -1

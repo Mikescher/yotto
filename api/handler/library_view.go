@@ -118,6 +118,9 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
+	if err := h.app.Order.RankVideos(ctx, cur.ID, vids); err != nil {
+		return ginext.Error(err)
+	}
 
 	lib := cur.Library
 	def := views.LibraryState{
@@ -175,6 +178,9 @@ func (h Handler) SearchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 
 	def := views.LibraryState{View: models.LibraryViewDetailed, Sort: models.LibrarySortDateDesc, Width: models.LibraryWidthNormal, Mode: models.PlayModeAuto}
 	state := libraryState(g, def)
+	if library.IsOrderSort(state.Sort) {
+		state.Sort = def.Sort
+	}
 	library.SortVideos(vids, state.Sort, state.Seed)
 
 	states, err := h.app.Library.ScanStates(ctx)

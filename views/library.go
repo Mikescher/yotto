@@ -132,6 +132,14 @@ var libraryViews = []models.LibraryView{models.LibraryViewGrid, models.LibraryVi
 
 var librarySorts = []models.LibrarySort{models.LibrarySortDateDesc, models.LibrarySortDateAsc, models.LibrarySortTitle, models.LibrarySortDuration, models.LibrarySortUploader, models.LibrarySortFilename, models.LibrarySortRandom}
 
+// sorts are the menu entries; the playlist order only exists within one playlist.
+func (d LibraryPageData) sorts() []models.LibrarySort {
+	if d.IsSearch() {
+		return librarySorts
+	}
+	return append([]models.LibrarySort{models.LibrarySortOrderDesc, models.LibrarySortOrderAsc}, librarySorts...)
+}
+
 var libraryWidths = []models.LibraryWidth{models.LibraryWidthNarrow, models.LibraryWidthNormal, models.LibraryWidthWide, models.LibraryWidthFull}
 
 type playModeInfo struct {
@@ -226,9 +234,12 @@ func FormatUploadDate(d string) string {
 	return d
 }
 
-func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time) templ.Attributes {
+func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time, withOrder bool) templ.Attributes {
 	a := previewAttrs(v, m)
 	a["data-f"] = v.RelPath
+	if withOrder {
+		a["data-o"] = strconv.Itoa(v.OrderRank)
+	}
 	if v.UploadDate != nil && *v.UploadDate != "" {
 		a["data-d"] = *v.UploadDate
 	}

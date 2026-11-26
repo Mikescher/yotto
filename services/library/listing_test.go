@@ -79,8 +79,20 @@ func TestIsNew(t *testing.T) {
 }
 
 func TestListFallbacks(t *testing.T) {
-	if ListView(models.LibraryViewTimeline) != models.LibraryViewTimeline || ListView("x") != models.LibraryViewGrid || ListSort(models.LibrarySortOrderAsc) != models.LibrarySortDateDesc ||
+	if ListView(models.LibraryViewTimeline) != models.LibraryViewTimeline || ListView("x") != models.LibraryViewGrid || ListSort(models.LibrarySortOrderAsc) != models.LibrarySortOrderAsc || ListSort("x") != models.LibrarySortDateDesc ||
 		ListPlayMode(models.PlayModeTranscode) != models.PlayModeTranscode || ListPlayMode("x") != models.PlayModeAuto || ListWidth("x") != models.LibraryWidthNormal {
 		t.Error("fallbacks")
+	}
+}
+
+func TestSortOrder(t *testing.T) {
+	vids := []models.VideoListItem{{ID: "VID1", OrderRank: 2}, {ID: "VID2", OrderRank: 0}, {ID: "VID3", OrderRank: 1}}
+	SortVideos(vids, models.LibrarySortOrderAsc, "")
+	if got := string(vids[0].ID + vids[1].ID + vids[2].ID); got != "VID2VID3VID1" {
+		t.Fatalf("asc: %s", got)
+	}
+	SortVideos(vids, models.LibrarySortOrderDesc, "")
+	if got := string(vids[0].ID + vids[1].ID + vids[2].ID); got != "VID1VID3VID2" {
+		t.Fatalf("desc: %s", got)
 	}
 }

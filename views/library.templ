@@ -112,7 +112,7 @@ templ libraryTopTools(d LibraryPageData) {
 	}
 	@Dropdown("Sortierung", "", iconSort()) {
 		<h6>Sortierung</h6>
-		for _, s := range librarySorts {
+		for _, s := range d.sorts() {
 			<a class="it" role="menuitemradio" aria-checked={ boolStr(d.State.Sort == s) } href={ templ.URL(d.LinkWith("sort", string(s))) } data-lib-set="sort" data-value={ string(s) }>
 				<span class="ck">
 					@iconCheck()
@@ -272,7 +272,7 @@ templ libraryList(d LibraryPageData) {
 
 templ videoCard(d LibraryPageData, v models.VideoListItem) {
 	{{ pm := models.ParsePreviewMeta(v.PreviewMeta) }}
-	<div class="vc" { videoCardAttrs(v, pm, d.Now)... }>
+	<div class="vc" { videoCardAttrs(v, pm, d.Now, !d.IsSearch())... }>
 		<div class={ "th", templ.KV("nothumb", !hasThumb(v)) }>
 			if hasThumb(v) {
 				<img { thumbAttrs(v)... } loading="lazy" decoding="async" alt=""/>

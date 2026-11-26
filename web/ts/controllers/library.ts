@@ -7,7 +7,9 @@ import { Controller } from "../core/registry";
 import { toastError } from "../core/toast";
 
 const VIEWS = ["grid", "grid-small", "grid-large", "detailed", "compact", "timeline"];
-const SORTS = ["date-desc", "date-asc", "title", "duration", "uploader", "filename", "random"];
+const SORTS = ["order-desc", "order-asc", "date-desc", "date-asc", "title", "duration", "uploader", "filename", "random"];
+/** the playlist order only exists within one playlist, not on the global search page */
+const ORDER_SORTS = ["order-desc", "order-asc"];
 const WIDTHS = ["narrow", "normal", "wide", "full"];
 const MODES = ["auto", "transcode", "file", "download", "vlc", "youtube"];
 const DURATIONS: Record<string, string> = { s: "< 4 min", m: "4–20 min", l: "> 20 min" };
@@ -51,6 +53,8 @@ interface Item {
   date: string;
   /** whole seconds, -1 when unknown */
   dur: number;
+  /** position in the playlist order (data-o, computed by the server) */
+  ord: number;
   isNew: boolean;
   hay: string;
 }
@@ -81,7 +85,7 @@ const newSeed = (): string => Math.random().toString(36).slice(2, 8);
 
 /**
  * Sorts, filters and searches the server-rendered cards in place. Sort keys come from data-* on each card
- * (data-d date, data-du duration, data-f file, data-n new); title, uploader and video ID are read from the card text.
+ * (data-d date, data-du duration, data-f file, data-o playlist order, data-n new); title, uploader and video ID are read from the card text.
  * Effective state: URL query > per-playlist preference (localStorage) > playlist default from the server.
  * Menu changes are stored as preference; filters and search live only in the URL.
  */
@@ -108,7 +112,7 @@ export class Library extends Controller {
     this.state = this.readState(url);
     this.filter = this.readFilter(url);
     // the server already rendered the order of the URL (or default) sort
-    const serverSort = pick(url.get("sort"), SORTS) ?? this.p.defaults.sort;
+    const serverSort = pick(url.get("sort"), this.sorts()) ?? this.p.defaults.sort;
     this.sortedKey = serverSort === "random" ? `random:${url.get("seed") ?? ""}` : serverSort;
 
     this.fillUploaders();
@@ -132,10 +136,15 @@ export class Library extends Controller {
     return `lib.${this.p.key}`;
   }
 
+  private sorts(): string[] {
+    return this.p.global ? SORTS.filter((s) => !ORDER_SORTS.includes(s)) : SORTS;
+  }
+
   private readState(url: URLSearchParams): State {
     const d = this.p.defaults;
     const stored = prefs.get<Partial<State>>(this.prefKey(), {}) ?? {};
-    const sort = pick(url.get("sort"), SORTS) ?? pick(stored.sort, SORTS) ?? d.sort;
+    const sorts = this.sorts();
+    const sort = pick(url.get("sort"), sorts) ?? pick(stored.sort, sorts) ?? d.sort;
     let seed = "";
     if (sort === "random") seed = url.get("seed") || (url.get("sort") ? "" : stored.seed) || newSeed();
     return {
@@ -210,6 +219,7 @@ export class Library extends Controller {
       const vid = el.querySelector(".id")?.textContent ?? "";
       const file = el.dataset.f ?? "";
       const du = el.dataset.du;
+      const o = el.dataset.o;
       return {
         el,
         id: (ttl?.getAttribute("href") ?? "").replace(/^\/watch\//, "").replace(/\?.*$/, ""),
@@ -218,6 +228,7 @@ export class Library extends Controller {
         file,
         date: el.dataset.d ?? "",
         dur: du ? Number(du) : -1,
+        ord: o ? Number(o) : 0,
         isNew: el.hasAttribute("data-n"),
         hay: fold(`${title} ${up} ${file} ${vid}`),
       };
@@ -234,6 +245,10 @@ export class Library extends Controller {
       return (a.date < b.date ? -1 : 1) * (desc ? -1 : 1);
     };
     switch (this.state.sort) {
+      case "order-asc":
+        return (a, b) => a.ord - b.ord;
+      case "order-desc":
+        return (a, b) => b.ord - a.ord;
       case "date-asc":
         return (a, b) => byDate(a, b, false);
       case "title":

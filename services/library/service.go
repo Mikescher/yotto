@@ -33,6 +33,8 @@ type Service struct {
 
 	// AfterChanges runs after a scan job found new, changed or returned videos (queues media generation).
 	AfterChanges func(ctx context.Context, r *jobs.Run, pid models.PlaylistID) error
+	// AfterScan runs after every successful scan job (keeps the playlist order complete).
+	AfterScan func(ctx context.Context, r *jobs.Run, pid models.PlaylistID) error
 
 	dirs *fsprobe.Paths
 }

@@ -16,6 +16,7 @@ import (
 	"yotto/services/library"
 	"yotto/services/live"
 	"yotto/services/media"
+	"yotto/services/ordersync"
 	"yotto/services/overview"
 	"yotto/services/playlists"
 	"yotto/services/settings"
@@ -35,6 +36,7 @@ type Application struct {
 	Playlists *playlists.Service
 	Library   *library.Service
 	Media     *media.Service
+	Order     *ordersync.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -80,9 +82,12 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Library = library.New(database, ev, app.Jobs)
 	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir(), Live: app.Live})
 	app.Library.AfterChanges = app.Media.AfterScan
+	app.Order = ordersync.New(database, ev, app.Jobs, conf.DataDir)
+	app.Library.AfterScan = app.Order.AfterScan
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
 	app.Overview.RegisterModule(app.Media.HealthModule())
+	app.Overview.RegisterModule(app.Order.HealthModule())
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()
 	}
@@ -119,6 +124,7 @@ const (
 	SectionJobs        = "Jobs"
 	SectionParallelism = "Parallelität"
 	SectionTranscode   = "Transcode"
+	SectionOrder       = "Order-Repository"
 )
 
 func (a *Application) registerSettings() {
@@ -142,6 +148,7 @@ func (a *Application) registerSettings() {
 		Unit:    "Tage",
 	})
 	a.Media.RegisterSettings(a.Settings, SectionTranscode)
+	a.Order.RegisterSettings(a.Settings, SectionOrder)
 	for _, p := range a.Jobs.Pools() {
 		a.Settings.Register(settings.Field{
 			Key:     models.SettingJobParallelism(p.Name),
