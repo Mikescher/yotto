@@ -1,8 +1,7 @@
-// Package downloadtest has in-memory fakes of the services a download talks to (WebDAV, SCN) for tests.
+// Package downloadtest has in-memory fakes of the services a download talks to (WebDAV) for tests.
 package downloadtest
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -176,44 +175,6 @@ func (f *DAV) List(dir string) []string {
 	return res
 }
 
-type SCN struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	messages []map[string]any
-	seen     map[string]bool
-}
-
-func NewSCN(t *testing.T) *SCN {
-	f := &SCN{seen: map[string]bool{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		id, _ := body["msg_id"].(string)
-		suppress := f.seen[id]
-		if !suppress {
-			f.seen[id] = true
-			f.messages = append(f.messages, body)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "suppress_send": suppress, "scn_msg_id": "M"})
-	}))
-	t.Cleanup(f.srv.Close)
-	return f
-}
-
-func (f *SCN) Titles(prefix string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var res []string
-	for _, m := range f.messages {
-		if s, _ := m["title"].(string); strings.HasPrefix(s, prefix) {
-			res = append(res, s)
-		}
-	}
-	return res
-}
-
 // URL is the WebDAV base URL of a connection.
 func (f *DAV) URL() string {
 	return f.srv.URL + "/dav/"
@@ -224,9 +185,4 @@ func (f *DAV) FailGet(rel string, code int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failGets[rel] = code
-}
-
-// URL is the server URL of an SCN connection.
-func (f *SCN) URL() string {
-	return f.srv.URL + "/"
 }

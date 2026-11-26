@@ -134,10 +134,9 @@ services/
                              verschwindet mehr als die Hälfte auf einmal, Abbruch bis zur Bestätigung im Formular
   tvc/                       TVC-Snapshot lesen/schreiben (Format von yt-playlist-dl)
   connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
-                             Test je Typ, typisierter Zugriff (WebDAV(), SCNClient(), Git(), YouTube(), LLM()), Explain() für Fehlertexte
+                             Test je Typ, typisierter Zugriff (WebDAV(), SendSCN() über goext/scn, Git(), YouTube(), LLM()), Explain() für Fehlertexte
   httpx/                     gemeinsame HTTP-Bausteine: StatusError, Redaction, Backoff
   webdav/                    PROPFIND/GET/PUT/MKCOL/DELETE/MOVE, Retry, Dry-Run
-  scnapi/                    SCN-Versand (Format/Fehlertypen von goext/scn, Server-URL konfigurierbar)
   llm/                       OpenAI-kompatible Chat Completions mit JSON-Schema-Antwort
   notify/                    Job `notify.send` (Dedupe per MessageID, Retry, Dry-Run), Status-Logik (Fehler/Recovery,
                              Überfällig) über `status_states`

@@ -24,8 +24,10 @@ import (
 type Config struct {
 	// DataDir holds <data>/git (key files and known_hosts shared with the order export).
 	DataDir string
-	// HTTPClient is used for all clients built from connections; nil = each client's default.
+	// HTTPClient is used for the WebDAV, YouTube and LLM clients built from connections; nil = each client's default.
 	HTTPClient *http.Client
+	// SCNSender delivers SCN messages; nil = goext/scn. Tests pass a fake.
+	SCNSender SCNSender
 }
 
 // Usage is one place that references a connection ("verwendet von").
@@ -42,12 +44,18 @@ type Service struct {
 	events *events.Service
 	conf   Config
 
+	scnSender SCNSender
+
 	mu     sync.Mutex
 	usages []UsageFunc
 }
 
 func New(d *db.Database, ev *events.Service, conf Config) *Service {
-	return &Service{db: d, events: ev, conf: conf}
+	s := &Service{db: d, events: ev, conf: conf, scnSender: conf.SCNSender}
+	if s.scnSender == nil {
+		s.scnSender = sendGoextSCN
+	}
+	return s
 }
 
 // RegisterUsage adds a source of references; modules register one each.

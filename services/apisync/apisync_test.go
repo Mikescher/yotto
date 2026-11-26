@@ -21,6 +21,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/connections"
+	"yotto/services/connections/scntest"
 	"yotto/services/events"
 	"yotto/services/httpx"
 	"yotto/services/jobs"
@@ -220,42 +221,6 @@ func (f *davFake) file(rel string) []byte {
 	return f.files[rel]
 }
 
-type scnFake struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	messages []map[string]any
-	seen     map[string]bool
-}
-
-func newSCNFake(t *testing.T) *scnFake {
-	f := &scnFake{seen: map[string]bool{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		id, _ := body["msg_id"].(string)
-		suppress := f.seen[id]
-		if !suppress {
-			f.seen[id] = true
-			f.messages = append(f.messages, body)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "suppress_send": suppress, "scn_msg_id": "M"})
-	}))
-	t.Cleanup(f.srv.Close)
-	return f
-}
-
-func (f *scnFake) titles() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var res []string
-	for _, m := range f.messages {
-		res = append(res, m["title"].(string))
-	}
-	return res
-}
-
 type harness struct {
 	t     *testing.T
 	ctx   context.Context
@@ -265,7 +230,7 @@ type harness struct {
 	order *ordersync.Service
 	yt    *ytFake
 	dav   *davFake
-	scn   *scnFake
+	scn   *scntest.Fake
 	pid   models.PlaylistID
 	now   time.Time
 	cfg   models.PlaylistAPISync
@@ -282,10 +247,10 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, ctx: ctx, db: d, yt: newYTFake(t), dav: newDAVFake(t), scn: newSCNFake(t)}
+	h := &harness{t: t, ctx: ctx, db: d, yt: newYTFake(t), dav: newDAVFake(t), scn: scntest.New("k")}
 	ev := events.New(d, nil)
 	h.jobs = jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
-	conns := connections.New(d, ev, connections.Config{DataDir: t.TempDir()})
+	conns := connections.New(d, ev, connections.Config{DataDir: t.TempDir(), SCNSender: h.scn.Send})
 	nt := notify.New(d, ev, h.jobs, conns, notify.Config{SendRetry: httpx.Backoff{Attempts: 1, Initial: time.Millisecond}})
 	h.order = ordersync.New(d, ev, h.jobs, conns, t.TempDir())
 	h.svc = New(d, ev, h.jobs, conns, nt, h.order)
@@ -300,7 +265,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k", "server_url": h.scn.srv.URL + "/"}, nil)
+	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +438,7 @@ func TestUnchangedPlaylistWritesNoFile(t *testing.T) {
 	if puts := h.dav.putList(); len(puts) != 0 {
 		t.Fatalf("uploads: %v", puts)
 	}
-	if got := h.scn.titles(); len(got) != 0 {
+	if got := h.scn.Titles(""); len(got) != 0 {
 		t.Fatalf("SCN: %v", got)
 	}
 	stored, err := h.db.ListYTItems(h.ctx, h.pid)
@@ -516,7 +481,7 @@ func TestChangeWritesLegacyFile(t *testing.T) {
 	if got := h.dav.file(name); string(got) != string(want) {
 		t.Fatalf("file differs from the legacy output:\n%s", got)
 	}
-	if got := h.scn.titles(); len(got) != 0 {
+	if got := h.scn.Titles(""); len(got) != 0 {
 		t.Fatalf("a title edit and an addition send nothing: %v", got)
 	}
 	if h.eventCount(models.EventTVCWritten) != 1 || h.eventCount(models.EventYTAdded) != 1 || h.eventCount(models.EventYTTitleChanged) != 1 {
@@ -540,7 +505,7 @@ func TestRemovedIDNotifiesOnce(t *testing.T) {
 	_, items := legacyFile(t)
 	h.yt.set(items)
 	h.mustSucceed(h.sync())
-	if got := h.scn.titles(); len(got) != 0 {
+	if got := h.scn.Titles(""); len(got) != 0 {
 		t.Fatalf("baseline must not notify: %v", got)
 	}
 
@@ -550,12 +515,12 @@ func TestRemovedIDNotifiesOnce(t *testing.T) {
 	h.mustSucceed(h.sync())
 
 	want := "Removed video in 'yt_music': '" + gone.Title + "'"
-	if got := h.scn.titles(); len(got) != 1 || got[0] != want {
+	if got := h.scn.Titles(""); len(got) != 1 || got[0] != want {
 		t.Fatalf("SCN %q, want %q", got, want)
 	}
-	msg := h.scn.messages[0]
-	if msg["channel"] != notify.ChannelTVC || msg["content"] != "Playlist: [ "+ytPlaylist+" ] yt_music\nVideo-ID: "+gone.ID+"\nTitle:    "+gone.Title {
-		t.Fatalf("message %v", msg)
+	msg := h.scn.Messages()[0]
+	if msg.Channel != notify.ChannelTVC || msg.Content != "Playlist: [ "+ytPlaylist+" ] yt_music\nVideo-ID: "+gone.ID+"\nTitle:    "+gone.Title {
+		t.Fatalf("message %+v", msg)
 	}
 	it := h.item(gone.ID)
 	if it.RemovedAt == nil {
@@ -588,7 +553,7 @@ func TestDeletionMarkerRules(t *testing.T) {
 	h.yt.set(cur)
 	h.mustSucceed(h.sync())
 	h.mustSucceed(h.sync())
-	if got := h.scn.titles(); len(got) != 1 || !strings.HasSuffix(got[0], "'"+titleOf(items, normal)+"'") {
+	if got := h.scn.Titles(""); len(got) != 1 || !strings.HasSuffix(got[0], "'"+titleOf(items, normal)+"'") {
 		t.Fatalf("SCN %q", got)
 	}
 	if it := h.item(normal); it.UnavailableSince == nil || it.RemovedAt != nil {
@@ -599,14 +564,14 @@ func TestDeletionMarkerRules(t *testing.T) {
 	cur = setTitle(cur, marked, "Deleted video")
 	h.yt.set(cur)
 	h.mustSucceed(h.sync())
-	if got := h.scn.titles(); len(got) != 1 {
+	if got := h.scn.Titles(""); len(got) != 1 {
 		t.Fatalf("title changes must not notify: %q", got)
 	}
 
 	idx := slices.IndexFunc(cur, func(v ytVideo) bool { return v.ID == marked })
 	h.yt.set(slices.Delete(slices.Clone(cur), idx, idx+1))
 	h.mustSucceed(h.sync())
-	if got := h.scn.titles(); len(got) != 2 || got[1] != "Removed video in 'yt_music': 'Deleted video'" {
+	if got := h.scn.Titles(""); len(got) != 2 || got[1] != "Removed video in 'yt_music': 'Deleted video'" {
 		t.Fatalf("SCN %q", got)
 	}
 }
@@ -648,8 +613,8 @@ func TestModuleDryRun(t *testing.T) {
 	h.yt.set(items[1:])
 	j := h.sync()
 	h.mustSucceed(j)
-	if len(h.dav.putList()) != 0 || len(h.scn.titles()) != 0 {
-		t.Fatalf("dry-run wrote %v / sent %v", h.dav.putList(), h.scn.titles())
+	if len(h.dav.putList()) != 0 || len(h.scn.Titles("")) != 0 {
+		t.Fatalf("dry-run wrote %v / sent %v", h.dav.putList(), h.scn.Titles(""))
 	}
 	if h.item(items[0].ID).RemovedAt == nil {
 		t.Fatal("state must be stored in dry-run")
@@ -671,9 +636,9 @@ func TestEmptyPlaylistIsAnError(t *testing.T) {
 	if j := h.sync(); j.State != models.JobStateFailed {
 		t.Fatalf("job %s", j.State)
 	}
-	if len(h.scn.titles()) != 1 || !strings.HasPrefix(h.scn.titles()[0], "Fehler") {
+	if len(h.scn.Titles("")) != 1 || !strings.HasPrefix(h.scn.Titles("")[0], "Fehler") {
 		// ReportStatus: one failure message on YOTTO, no removals
-		t.Fatalf("SCN %q", h.scn.titles())
+		t.Fatalf("SCN %q", h.scn.Titles(""))
 	}
 	if h.item(items[0].ID).RemovedAt != nil {
 		t.Fatal("nothing may be marked removed")
@@ -712,7 +677,7 @@ func TestDuplicatesAndMissingFolder(t *testing.T) {
 	if len(stored) != 3 || stored[0].ExtraPositions == nil || *stored[0].ExtraPositions != "[2]" || stored[2].UnavailableSince == nil {
 		t.Fatalf("stored %+v", stored)
 	}
-	if got := fmt.Sprint(h.scn.titles()); got != "[]" {
+	if got := fmt.Sprint(h.scn.Titles("")); got != "[]" {
 		t.Fatal(got)
 	}
 }
@@ -761,7 +726,7 @@ func TestMassRemovalNeedsConfirmation(t *testing.T) {
 	if j.State != models.JobStateFailed || j.Error == nil || !IsMassRemoval(*j.Error) {
 		t.Fatalf("job %s %v", j.State, j.Error)
 	}
-	for _, s := range h.scn.titles() {
+	for _, s := range h.scn.Titles("") {
 		if strings.HasPrefix(s, "Removed video") {
 			t.Fatalf("mass removal must not notify: %q", s)
 		}
@@ -780,7 +745,7 @@ func TestMassRemovalNeedsConfirmation(t *testing.T) {
 		t.Fatal("confirmed removal must be stored and exported")
 	}
 	n := 0
-	for _, s := range h.scn.titles() {
+	for _, s := range h.scn.Titles("") {
 		if strings.HasPrefix(s, "Removed video") {
 			n++
 		}
@@ -826,12 +791,12 @@ func TestFirstSyncWaitsForTVC(t *testing.T) {
 	h.dav.mu.Unlock()
 	h.mustSucceed(h.sync())
 	n := 0
-	for _, s := range h.scn.titles() {
+	for _, s := range h.scn.Titles("") {
 		if s == "Removed video in 'yt_music': '"+items[0].Title+"'" {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Fatalf("removal since the legacy file not notified: %q", h.scn.titles())
+		t.Fatalf("removal since the legacy file not notified: %q", h.scn.Titles(""))
 	}
 }

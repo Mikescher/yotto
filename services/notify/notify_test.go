@@ -2,12 +2,8 @@ package notify
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +12,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/connections"
+	"yotto/services/connections/scntest"
 	"yotto/services/events"
 	"yotto/services/httpx"
 	"yotto/services/jobs"
@@ -24,56 +21,7 @@ import (
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
 
-// scnFake records messages like SimpleCloudNotifier: a repeated msg_id is accepted but suppressed.
-type scnFake struct {
-	srv *httptest.Server
-
-	mu       sync.Mutex
-	messages []map[string]any
-	seen     map[string]bool
-	fail     int // answer the next n requests with 503
-	requests int
-}
-
-func newSCNFake(t *testing.T) *scnFake {
-	f := &scnFake{seen: map[string]bool{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.requests++
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["key"] != "scn-test-key" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"success":false,"error":1101,"message":"Failed to authenticate user"}`))
-			return
-		}
-		if f.fail > 0 {
-			f.fail--
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		id, _ := body["msg_id"].(string)
-		suppress := id != "" && f.seen[id]
-		if !suppress {
-			f.seen[id] = true
-			f.messages = append(f.messages, body)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "suppress_send": suppress, "scn_msg_id": "MSG1"})
-	}))
-	t.Cleanup(f.srv.Close)
-	return f
-}
-
-func (f *scnFake) titles() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	res := make([]string, len(f.messages))
-	for i, m := range f.messages {
-		res[i], _ = m["title"].(string)
-	}
-	return res
-}
+const testKey = "scn-test-key"
 
 type harness struct {
 	t      *testing.T
@@ -94,7 +42,7 @@ type brokenParams struct {
 	Name string `json:"name"`
 }
 
-func newHarness(t *testing.T, dbPath string) *harness {
+func newHarness(t *testing.T, dbPath string, f *scntest.Fake) *harness {
 	t.Helper()
 	if dbPath == "" {
 		dbPath = filepath.Join(t.TempDir(), "test.db")
@@ -106,7 +54,7 @@ func newHarness(t *testing.T, dbPath string) *harness {
 	h := &harness{t: t, db: d, dbPath: dbPath, logs: t.TempDir()}
 	ev := events.New(d, nil)
 	h.jobs = jobs.New(d, ev, live.New(), jobs.Config{LogDir: h.logs, DryRun: func(context.Context) (bool, error) { return h.dryRun.Load(), nil }})
-	h.conns = connections.New(d, ev, connections.Config{DataDir: t.TempDir()})
+	h.conns = connections.New(d, ev, connections.Config{DataDir: t.TempDir(), SCNSender: f.Send})
 	t.Cleanup(func() { _ = d.Close() })
 	h.svc = New(d, ev, h.jobs, h.conns, Config{SendRetry: httpx.Backoff{Attempts: 3, Initial: time.Millisecond}})
 	h.jobs.RegisterPool(jobs.Pool{Name: "test", Label: "Test"})
@@ -140,10 +88,10 @@ func (h *harness) stop() {
 	_ = h.db.Close()
 }
 
-func (h *harness) useSCN(f *scnFake) {
+func (h *harness) useSCN() {
 	h.t.Helper()
 	ctx := context.Background()
-	c, err := h.conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "scn-test-key", "server_url": f.srv.URL + "/"}, nil)
+	c, err := h.conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": testKey}, nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -177,9 +125,9 @@ func (h *harness) run(name string) {
 	h.idle()
 }
 
-func assertTitles(t *testing.T, f *scnFake, want ...string) {
+func assertTitles(t *testing.T, f *scntest.Fake, want ...string) {
 	t.Helper()
-	got := f.titles()
+	got := f.Titles("")
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("SCN messages %q, want %q", got, want)
 	}
@@ -188,10 +136,10 @@ func assertTitles(t *testing.T, f *scnFake, want ...string) {
 // Acceptance M4: a broken job sends exactly one failure notification, and after the repair exactly one recovery,
 // also across a restart.
 func TestFailureAndRecoveryNotifyOnce(t *testing.T) {
-	f := newSCNFake(t)
+	f := scntest.New(testKey)
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	h := newHarness(t, dbPath)
-	h.useSCN(f)
+	h := newHarness(t, dbPath, f)
+	h.useSCN()
 	h.start()
 
 	h.run("A")
@@ -201,13 +149,13 @@ func TestFailureAndRecoveryNotifyOnce(t *testing.T) {
 	h.run("A")
 	h.run("A")
 	assertTitles(t, f, "Fehler: Testaufgabe A")
-	if !strings.Contains(f.messages[0]["content"].(string), "kaputt") || f.messages[0]["channel"] != ChannelYotto {
-		t.Fatalf("failure message: %v", f.messages[0])
+	if m := f.Messages()[0]; !strings.Contains(m.Content, "kaputt") || m.Channel != ChannelYotto {
+		t.Fatalf("failure message: %+v", m)
 	}
 
 	// the state survives a restart: still failing, no second message
 	h.stop()
-	h = newHarness(t, dbPath)
+	h = newHarness(t, dbPath, f)
 	h.broken.Store(true)
 	h.start()
 	defer h.stop()
@@ -244,21 +192,21 @@ func TestFailureAndRecoveryNotifyOnce(t *testing.T) {
 
 // notify.send retries a temporarily failing server; the deterministic message id keeps it a single message.
 func TestSendRetriesAndDryRun(t *testing.T) {
-	f := newSCNFake(t)
-	h := newHarness(t, "")
-	h.useSCN(f)
+	f := scntest.New(testKey)
+	h := newHarness(t, "", f)
+	h.useSCN()
 	h.start()
 	defer h.jobs.Stop()
 	ctx := context.Background()
 
-	f.fail = 2
+	f.FailNext(2)
 	if _, err := h.svc.Send(ctx, Notification{Channel: ChannelDownload, Title: "Neues Video", Content: "x", Key: "dl:1"}, jobs.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	h.idle()
 	assertTitles(t, f, "Neues Video")
-	if f.requests != 3 || f.messages[0]["channel"] != ChannelDownload || f.messages[0]["msg_id"] != MessageID("dl:1") || f.messages[0]["sender_name"] != "yotto" {
-		t.Fatalf("requests %d, message %v", f.requests, f.messages[0])
+	if m := f.Messages()[0]; f.Requests() != 3 || m.Channel != ChannelDownload || m.MessageID != MessageID("dl:1") || m.SenderName != "yotto" {
+		t.Fatalf("requests %d, message %+v", f.Requests(), m)
 	}
 
 	// sending the same notification again is dropped by the server
@@ -282,12 +230,12 @@ func TestSendRetriesAndDryRun(t *testing.T) {
 
 // A wrong key fails the job without retries and with an understandable error.
 func TestSendWrongKey(t *testing.T) {
-	f := newSCNFake(t)
-	h := newHarness(t, "")
-	h.useSCN(f)
+	f := scntest.New(testKey)
+	h := newHarness(t, "", f)
+	h.useSCN()
 	ctx := context.Background()
 	id, _ := h.svc.ConnectionID(ctx)
-	if _, err := h.conns.Update(ctx, id, "SCN", map[string]string{"key": "wrong", "server_url": f.srv.URL + "/"}, nil); err != nil {
+	if _, err := h.conns.Update(ctx, id, "SCN", map[string]string{"key": "wrong"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	h.start()
@@ -300,14 +248,14 @@ func TestSendWrongKey(t *testing.T) {
 	if err != nil || len(jl) != 1 || jl[0].State != models.JobStateFailed || !strings.Contains(*jl[0].Error, "SCN-Key ungültig") {
 		t.Fatalf("job: %+v %v", jl, err)
 	}
-	if f.requests != 1 {
-		t.Fatalf("requests: %d", f.requests)
+	if f.Requests() != 1 {
+		t.Fatalf("requests: %d", f.Requests())
 	}
 }
 
 // Without an SCN connection the send job is skipped, not failed.
 func TestSendWithoutConnection(t *testing.T) {
-	h := newHarness(t, "")
+	h := newHarness(t, "", scntest.New(testKey))
 	h.start()
 	defer h.jobs.Stop()
 	ctx := context.Background()
@@ -326,9 +274,9 @@ func TestSendWithoutConnection(t *testing.T) {
 
 // A schedule without success for N intervals is overdue once; the next success (also a manual run) recovers it.
 func TestOverdue(t *testing.T) {
-	f := newSCNFake(t)
-	h := newHarness(t, "")
-	h.useSCN(f)
+	f := scntest.New(testKey)
+	h := newHarness(t, "", f)
+	h.useSCN()
 	h.jobs.DeclareSchedule("test.sched", "test.task", brokenParams{Name: "S"}, "@every 1h", nil)
 	h.start()
 	defer h.jobs.Stop()
@@ -354,7 +302,7 @@ func TestOverdue(t *testing.T) {
 		h.idle()
 	}
 	assertTitles(t, f, "Überfällig: Testaufgabe")
-	if c := f.messages[0]["content"].(string); !strings.Contains(c, "Noch kein Erfolg") || !strings.Contains(c, "2 Läufe") {
+	if c := f.Messages()[0].Content; !strings.Contains(c, "Noch kein Erfolg") || !strings.Contains(c, "2 Läufe") {
 		t.Fatalf("content: %q", c)
 	}
 
@@ -397,9 +345,9 @@ func TestOverdueDeadline(t *testing.T) {
 
 // A skipped run (nothing to do) counts as success for the schedule and reports no status.
 func TestSkipCountsForSchedule(t *testing.T) {
-	f := newSCNFake(t)
-	h := newHarness(t, "")
-	h.useSCN(f)
+	f := scntest.New(testKey)
+	h := newHarness(t, "", f)
+	h.useSCN()
 	h.jobs.DeclareSchedule("test.skip", "test.task", brokenParams{Name: "skip"}, "@every 1h", nil)
 	h.start()
 	defer h.jobs.Stop()
@@ -434,9 +382,9 @@ func TestOverdueAfterReenable(t *testing.T) {
 
 // A success stored after the schedule list was read must not produce an overdue notification.
 func TestOverdueUsesFreshSchedule(t *testing.T) {
-	f := newSCNFake(t)
-	h := newHarness(t, "")
-	h.useSCN(f)
+	f := scntest.New(testKey)
+	h := newHarness(t, "", f)
+	h.useSCN()
 	h.jobs.DeclareSchedule("test.fresh", "test.task", brokenParams{Name: "F"}, "@every 1h", nil)
 	h.start()
 	defer h.jobs.Stop()

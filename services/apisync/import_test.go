@@ -79,7 +79,7 @@ func TestImportHistoryReplaysSnapshots(t *testing.T) {
 	if d := h.item("d"); !d.FirstSeen.Equal(day(2)) {
 		t.Fatalf("d %+v", d)
 	}
-	if h.eventCount(models.EventYTImported) != 1 || h.eventCount(models.EventYTRemoved) != 0 || len(h.scn.titles()) != 0 {
+	if h.eventCount(models.EventYTImported) != 1 || h.eventCount(models.EventYTRemoved) != 0 || len(h.scn.Titles("")) != 0 {
 		t.Fatal("an import writes one summary event and notifies nobody")
 	}
 
@@ -138,8 +138,8 @@ func TestImportHistoryBeforeAPISync(t *testing.T) {
 
 	// the next sync goes on from the merged state and reports nothing old
 	h.mustSucceed(h.sync())
-	if len(h.scn.titles()) != 0 {
-		t.Fatalf("SCN %q", h.scn.titles())
+	if len(h.scn.Titles("")) != 0 {
+		t.Fatalf("SCN %q", h.scn.Titles(""))
 	}
 	if again := h.importHistory(snap("1", first.AddDate(0, 0, -3), "a", "A", "x", "X")); again.Changed {
 		t.Fatalf("second run %+v", again)

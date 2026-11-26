@@ -10,15 +10,15 @@ landen zuverlässig beim Nutzer. Damit ist das Hauptproblem "ich merke nicht, we
 ## Aufgaben
 
 - [x] Migration: `connections` (+ `status_states` für die Status-Logik) – `0009_connections.sql`
-- [x] Typen: WebDAV (URL, Benutzer, App-Passwort), SCN (Key, Default-Kanal, Sendername, Server-URL), Git (Remote, Branch,
+- [x] Typen: WebDAV (URL, Benutzer, App-Passwort), SCN (Key, Default-Kanal, Sendername), Git (Remote, Branch,
       SSH-Key, erzeugbar), YouTube Data API (API-Key, Basis-URL), LLM/OpenAI (API-Key, Modell, Basis-URL) – `services/connections`
 - [x] Verwaltung → Verbindungen: anlegen/bearbeiten/löschen (gesperrt, solange verwendet), "Speichern & testen" (PROPFIND /
       Testnachricht / `git ls-remote` / 1 API-Call / Mini-Prompt) mit verständlichen Fehlermeldungen, Anzeige "verwendet von …";
       Secrets werden nie angezeigt (leeres Feld = unverändert) und nie in Events geschrieben
 - [x] `services/webdav`: PROPFIND (Depth 0/1), GET (stream), PUT (stream, mit MKCOL für fehlende Ordner), DELETE, MOVE, Retry mit
       Backoff, Dry-Run (Schreiboperationen nur protokolliert)
-- [x] `services/notify` auf `goext/scn` (Request-Format und Fehlertypen; Versand über `services/scnapi` mit konfigurierbarer
-      Server-URL): Kanäle (`YT-DL`, `YT-TVC`, `YOTTO`), deterministische `MessageID` für Retries, Versand als Job `notify.send`
+- [x] `services/notify` auf `goext/scn` (Versand über `connections.SendSCN`, in Tests ein Fake per `Config.SCNSender`):
+      Kanäle (`YT-DL`, `YT-TVC`, `YOTTO`), deterministische `MessageID` für Retries, Versand als Job `notify.send`
       (Retry ~5 min, überlebt kurze Ausfälle), Dry-Run beachten
 - [x] Status-Logik: SCN bei ok→fehler und fehler→ok je Modul/Task, nicht bei jedem Fehlschlag (`status_states`, überlebt Neustarts;
       Job-Typen mit `ReportStatus`, sonst `notify.Report`)

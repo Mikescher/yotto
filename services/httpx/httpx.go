@@ -163,20 +163,26 @@ type Backoff struct {
 	Max      time.Duration
 	// OnRetry is called before each wait (e.g. to log it); optional.
 	OnRetry func(attempt int, wait time.Duration, err error)
+	// Retryable decides which errors are repeated; nil = httpx.Retryable.
+	Retryable func(err error) bool
 }
 
 // MaxRetryAfter bounds a server's Retry-After; asked to wait longer, Do gives up instead.
 const MaxRetryAfter = 5 * time.Minute
 
-// Do runs fn until it succeeds, returns a non-retryable error (Retryable) or the attempts are used up.
+// Do runs fn until it succeeds, returns a non-retryable error (b.Retryable) or the attempts are used up.
 // A Retry-After of a StatusError extends the wait beyond Max (a retry before it would fail again), up to
 // MaxRetryAfter.
 func (b Backoff) Do(ctx context.Context, fn func(ctx context.Context) error) error {
 	attempts := max(b.Attempts, 1)
+	retryable := b.Retryable
+	if retryable == nil {
+		retryable = Retryable
+	}
 	wait := b.Initial
 	for attempt := 1; ; attempt++ {
 		err := fn(ctx)
-		if err == nil || attempt >= attempts || !Retryable(err) || ctx.Err() != nil {
+		if err == nil || attempt >= attempts || !retryable(err) || ctx.Err() != nil {
 			return err
 		}
 		w := wait

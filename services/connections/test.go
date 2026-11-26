@@ -15,7 +15,6 @@ import (
 	"yotto"
 	"yotto/models"
 	"yotto/services/httpx"
-	"yotto/services/scnapi"
 	"yotto/services/webdav"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -67,7 +66,7 @@ func (s *Service) runTest(ctx context.Context, c models.Connection) (string, err
 		return "Verbunden: " + strconv.Itoa(n) + " Einträge im Basisordner.", nil
 
 	case models.ConnectionTypeSCN:
-		cl, cfg, err := s.SCNClientFor(c)
+		cfg, err := Decode[SCNConfig](c, c.Type)
 		if err != nil {
 			return "", err
 		}
@@ -79,7 +78,7 @@ func (s *Service) runTest(ctx context.Context, c models.Connection) (string, err
 		if sender == "" {
 			sender = DefaultSenderName
 		}
-		if _, err := cl.Send(ctx, scnapi.Message{
+		if _, err := s.SendSCN(ctx, cfg, SCNMessage{
 			Title: "yotto: Testnachricht", Content: "Verbindung „" + c.Name + "“ funktioniert.", Channel: ch, SenderName: sender,
 		}); err != nil {
 			return "", err
@@ -141,18 +140,13 @@ func (s *Service) runTest(ctx context.Context, c models.Connection) (string, err
 	return "", exerr.New(yotto.ErrValidation, "Unbekannter Verbindungstyp.").Build()
 }
 
-// SCNClientFor builds the sender for a loaded SCN connection.
-func (s *Service) SCNClientFor(c models.Connection) (*scnapi.Client, SCNConfig, error) {
-	cfg, err := Decode[SCNConfig](c, models.ConnectionTypeSCN)
-	if err != nil {
-		return nil, cfg, err
-	}
-	cl, err := scnapi.New(cfg.Key, cfg.ServerURL, s.conf.HTTPClient)
-	return cl, cfg, err
-}
-
 // Explain turns an error of a client of type t into a German sentence for the UI.
 func Explain(t models.ConnectionType, err error) string {
+	if t == models.ConnectionTypeSCN {
+		if m := explainSCN(err); m != "" {
+			return m
+		}
+	}
 	if se, ok := httpx.AsStatus(err); ok {
 		return explainStatus(t, se)
 	}
@@ -223,15 +217,6 @@ func explainStatus(t models.ConnectionType, se *httpx.StatusError) string {
 			return "Der Server leitet weiter (" + code + "): URL prüfen (https statt http? Nextcloud: …/remote.php/dav/files/<benutzer>/)."
 		case 507:
 			return "Speicher auf dem WebDAV-Server voll."
-		}
-	case models.ConnectionTypeSCN:
-		switch se.Status {
-		case 401:
-			return "SCN-Key ungültig."
-		case 403:
-			return "SCN-Kontingent erschöpft."
-		case 400:
-			return "SCN lehnt die Nachricht ab" + detail + "."
 		}
 	case models.ConnectionTypeYouTube:
 		switch se.Reason {

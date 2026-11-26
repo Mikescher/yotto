@@ -15,16 +15,26 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+
+	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
+	"git.blackforestbytes.com/BlackForestBytes/goext/scn"
 )
 
 func setup(t *testing.T) (*db.Database, *Service) {
+	return setupSCN(t, func(ctx context.Context, key string, m SCNMessage) (scn.MessageResponse, error) {
+		t.Fatal("unexpected SCN send")
+		return scn.MessageResponse{}, nil
+	})
+}
+
+func setupSCN(t *testing.T, send SCNSender) (*db.Database, *Service) {
 	t.Helper()
 	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return d, New(d, events.New(d, nil), Config{DataDir: t.TempDir()})
+	return d, New(d, events.New(d, nil), Config{DataDir: t.TempDir(), SCNSender: send})
 }
 
 func create(t *testing.T, s *Service, typ models.ConnectionType, name string, values map[string]string) models.Connection {
@@ -172,27 +182,21 @@ func TestWebDAV(t *testing.T) {
 }
 
 func TestSCN(t *testing.T) {
-	var got []map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["key"] != "send-key" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"success":false,"message":"Failed to authenticate user"}`))
-			return
+	var got []SCNMessage
+	_, s := setupSCN(t, func(ctx context.Context, key string, m SCNMessage) (scn.MessageResponse, error) {
+		if key != "send-key" {
+			return scn.MessageResponse{}, exerr.New(scn.ErrAuthFailed, "Failed to authenticate user").Build()
 		}
-		got = append(got, body)
-		_, _ = w.Write([]byte(`{"success":true,"scn_msg_id":"1"}`))
-	}))
-	defer srv.Close()
-	_, s := setup(t)
+		got = append(got, m)
+		return scn.MessageResponse{Success: true, SCNMessageID: "1"}, nil
+	})
 
-	ok := create(t, s, models.ConnectionTypeSCN, "ok", map[string]string{"key": "send-key", "server_url": srv.URL + "/"})
+	ok := create(t, s, models.ConnectionTypeSCN, "ok", map[string]string{"key": "send-key"})
 	expect(t, test(t, s, ok.ID), true, "Testnachricht gesendet (Kanal YOTTO)")
-	if len(got) != 1 || got[0]["channel"] != "YOTTO" || got[0]["sender_name"] != "yotto" {
-		t.Fatalf("sent: %v", got)
+	if len(got) != 1 || got[0].Channel != "YOTTO" || got[0].SenderName != "yotto" {
+		t.Fatalf("sent: %+v", got)
 	}
-	bad := create(t, s, models.ConnectionTypeSCN, "bad", map[string]string{"key": "wrong", "server_url": srv.URL + "/"})
+	bad := create(t, s, models.ConnectionTypeSCN, "bad", map[string]string{"key": "wrong"})
 	expect(t, test(t, s, bad.ID), false, "SCN-Key ungültig")
 }
 

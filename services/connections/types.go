@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"yotto/models"
-	"yotto/services/scnapi"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -56,7 +55,6 @@ type SCNConfig struct {
 	Key        string `json:"key"`
 	Channel    string `json:"channel"`
 	SenderName string `json:"sender_name"`
-	ServerURL  string `json:"server_url"`
 }
 
 type GitConfig struct {
@@ -103,8 +101,6 @@ var Types = []TypeSpec{
 			{Name: "channel", Label: "Default-Kanal", Placeholder: DefaultSCNChannel,
 				Hint: "Für Nachrichten ohne eigenen Kanal; yotto sendet nach YT-DL, YT-TVC und YOTTO."},
 			{Name: "sender_name", Label: "Sendername", Default: DefaultSenderName},
-			{Name: "server_url", Label: "Server-URL", Placeholder: scnapi.DefaultServerURL,
-				Hint: "Leer = " + scnapi.DefaultServerURL, Validate: validateHTTPURL},
 		},
 	},
 	{

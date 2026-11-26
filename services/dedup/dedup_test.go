@@ -15,6 +15,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/connections"
+	"yotto/services/connections/scntest"
 	"yotto/services/download"
 	"yotto/services/download/downloadtest"
 	"yotto/services/download/ytdlpfake"
@@ -93,7 +94,7 @@ type harness struct {
 	dl     *download.Service
 	svc    *Service
 	dav    *downloadtest.DAV
-	scn    *downloadtest.SCN
+	scn    *scntest.Fake
 	llm    *llmFake
 	pl     models.Playlist
 	cfg    models.PlaylistDownload
@@ -124,10 +125,10 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, ctx: ctx, db: d, dav: downloadtest.NewDAV(t), scn: downloadtest.NewSCN(t), llm: newLLMFake(t), calls: filepath.Join(t.TempDir(), "calls.txt")}
+	h := &harness{t: t, ctx: ctx, db: d, dav: downloadtest.NewDAV(t), scn: scntest.New("k"), llm: newLLMFake(t), calls: filepath.Join(t.TempDir(), "calls.txt")}
 	ev := events.New(d, nil)
 	h.jobs = jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
-	conns := connections.New(d, ev, connections.Config{DataDir: t.TempDir()})
+	conns := connections.New(d, ev, connections.Config{DataDir: t.TempDir(), SCNSender: h.scn.Send})
 	nt := notify.New(d, ev, h.jobs, conns, notify.Config{SendRetry: httpx.Backoff{Attempts: 1, Initial: time.Millisecond}})
 	lib := library.New(d, ev, h.jobs)
 	yt := ytdlp.New(d, ev, h.jobs, settings.New(d, ev), ytdlp.Config{DataDir: t.TempDir(), Binary: exe})
@@ -141,7 +142,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k", "server_url": h.scn.URL()}, nil)
+	scnc, err := conns.Create(ctx, models.ConnectionTypeSCN, "SCN", map[string]string{"key": "k"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

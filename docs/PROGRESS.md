@@ -59,7 +59,6 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
 - **DB gewinnt beim Order-Push** (Z. 109) – Handänderungen im Order-Repo gehen bei Konflikt verloren.
 
 **M4**
-- **Eigenes `services/scnapi` statt `goext/scn`** (Z. 115) – Abweichung von AGENTS.md, weil goext die Server-URL fest codiert.
 - **Verbindungs-Secrets im Klartext in der DB** (Z. 116) – UI/Logs zeigen nur "gesetzt"; DB-Backups enthalten sie.
 - **"Testen" wirkt trotz Dry-Run** (Z. 117) – SCN-Test sendet echt.
 - **Überfällig = 2. verpasster Termin + 15 min; Status-SCN nur mit gesetzter Einstellung `notify.connection`** (Z. 119, 120).
@@ -119,7 +118,6 @@ Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur
   migrate-cache ≥ 95 % (Risiken: runconf-Pfade, inzwischen ersetzte Dateien, Umlaute).
 
 **goext-Wünsche** (goext wurde nicht geändert)
-- `goext/scn`: Base-URL und `http.Client` konfigurierbar → `services/scnapi` kann entfallen.
 - ginext/HTTP-Server: Header-Timeout (Slowloris).
 - Dateien bei frühem Client-Abbruch schließen (M2-Review).
 - `cmdext`: Prozess pausieren/fortsetzen (SIGSTOP/SIGCONT), um den HLS-Vorlauf zu begrenzen.
@@ -217,7 +215,7 @@ Paketplan:
 ### M4 – Verbindungen & Benachrichtigungen · 5873443
 - Migration 0009 (connections, status_states), 5 Verbindungstypen mit Testen/"verwendet von"/Secret-Schutz, Clients webdav/youtube/llm, `notify.send`-Job, SCN nur bei Zustandswechsel, Überfällig-Erkennung, Order-Push auf Git-Verbindung (Settings-Übernahme beim Start).
 - Akzeptanz ✓ (Tests gegen Fakes + Browser gegen lokalen WebDAV-Fake): falsches Passwort verständlich; genau 1 Fehler- + 1 Recovery-SCN, auch über Neustart.
-- **Abweichung:** eigenes `services/scnapi` statt `goext/scn` (feste URL in goext) → goext-Wunsch: Base-URL/Client konfigurierbar.
+- **Abweichung:** eigener SCN-Client statt `goext/scn` (feste URL in goext); später durch `goext/scn` ersetzt (siehe unten).
 - Offen: Überfällig nur per Test geprüft; SCN-Testklick sendet auch im Dry-Run.
 
 ### M4 Review · fc84748

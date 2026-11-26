@@ -5,7 +5,6 @@ import (
 
 	"yotto/models"
 	"yotto/services/llm"
-	"yotto/services/scnapi"
 	"yotto/services/webdav"
 	"yotto/services/youtube"
 )
@@ -24,16 +23,6 @@ func (s *Service) webdavClient(cfg WebDAVConfig, o webdav.Options) (*webdav.Clie
 		o.HTTPClient = s.conf.HTTPClient
 	}
 	return webdav.New(webdav.Config{URL: cfg.URL, User: cfg.User, Password: cfg.Password}, o)
-}
-
-// SCNClient builds the sender for connection id.
-func (s *Service) SCNClient(ctx context.Context, id models.ConnectionID) (*scnapi.Client, SCNConfig, error) {
-	cfg, err := s.SCN(ctx, id)
-	if err != nil {
-		return nil, cfg, err
-	}
-	c, err := scnapi.New(cfg.Key, cfg.ServerURL, s.conf.HTTPClient)
-	return c, cfg, err
 }
 
 func (s *Service) YouTube(ctx context.Context, id models.ConnectionID) (*youtube.Client, error) {

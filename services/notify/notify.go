@@ -17,7 +17,6 @@ import (
 	"yotto/services/httpx"
 	"yotto/services/jobs"
 	"yotto/services/overview"
-	"yotto/services/scnapi"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -161,7 +160,7 @@ func (s *Service) runSend(ctx context.Context, r *jobs.Run, p SendParams) error 
 	if err != nil {
 		return err
 	}
-	cl, cfg, err := s.conns.SCNClientFor(conn)
+	cfg, err := connections.Decode[connections.SCNConfig](conn, models.ConnectionTypeSCN)
 	if err != nil {
 		return err
 	}
@@ -184,14 +183,15 @@ func (s *Service) runSend(ctx context.Context, r *jobs.Run, p SendParams) error 
 		return nil
 	}
 
-	msg := scnapi.Message{Title: p.Title, Content: p.Content, Channel: ch, SenderName: sender, Priority: p.Priority, MessageID: p.MessageID}
+	msg := connections.SCNMessage{Title: p.Title, Content: p.Content, Channel: ch, SenderName: sender, Priority: p.Priority, MessageID: p.MessageID}
 	retry := s.conf.SendRetry
+	retry.Retryable = connections.SCNRetryable
 	retry.OnRetry = func(attempt int, wait time.Duration, err error) {
 		r.Warnf("Versuch %d fehlgeschlagen (%s), neuer Versuch in %s", attempt, connections.Explain(models.ConnectionTypeSCN, err), wait.Round(time.Second))
 	}
 	var suppressed bool
 	err = retry.Do(ctx, func(ctx context.Context) error {
-		resp, err := cl.Send(ctx, msg)
+		resp, err := s.conns.SendSCN(ctx, cfg, msg)
 		suppressed = resp.SuppressSend
 		return err
 	})
