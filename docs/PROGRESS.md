@@ -109,3 +109,8 @@ Paketplan:
 - Echt: Favorites 787 Dateien in 2,5 s; "Hexagons are the Bestagons" zeigt 10 Titel mit Datum ✓. Export/SCN-Kriterien nur gegen Fakes; echter YouTube-Lauf nicht prüfbar (M9).
 - Offen: Dateinamen-Zeitzone hängt an `TZ=Europe/Berlin` (Container muss TZ setzen; import-tvc hat `--tz`). M5 fertig.
 
+### M5 Review · e5843a5
+- SCN-Regel gegen Skript geklärt: auch Verschwinden eines bereits markierten Eintrags → SCN (Skript-Logik zitiert in DECISIONS; reference/scripts.md korrigiert).
+- Behoben: **Schutz gegen Massen-Entfernung** (≥ 5 und > 50 % weg → Abbruch, Button "Trotzdem übernehmen"), erster Sync ohne lesbaren TVC-Ordner schlägt fehl, Suche/Beschreibungen respektieren deaktivierte Library, "ausstehend" erst nach erstem Sync, "Neu"-Filter, `TZ=Europe/Berlin` als Dockerfile-Default.
+- M5 fertig.
+
