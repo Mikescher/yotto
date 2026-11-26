@@ -127,3 +127,8 @@ Paketplan:
 - 10 behoben: **Secrets in yt-dlp-Ausgabe** (Proxy/Cookies jetzt überall maskiert), Archive vor Rückschreiben neu gelesen + gemergt (CRLF/BOM), geteilte Archive verboten, lokale Ziele durch Symlinks/data/cache geprüft, **wartende Läufe gingen verloren → jetzt `jobs.Definition.Merge`**, Update löscht keine benutzte yt-dlp-Version, Temp beim Start leeren, Rescan nach Abbruch, Fake-yt-dlp abgesichert, Cookie-Ordner 0700.
 - Nicht geändert: Sidecar eines fehlgeschlagenen Videos mit gleichem Namen wird mit abgelegt; abgekürzte yt-dlp-Optionen. M6 fertig.
 
+### M7a – Auto-Dedup · 67f61ec
+- Migration 0012, Einstellungen im Download-Abschnitt, Einträge aus yt_items (≤ 12 h) oder `--flat-playlist`, Vorfilter (Dauer/Trigramme/Uploader), LLM nur für Kandidaten, Duplikat → Archive + Event + SCN, Seite "Auto-Dedup" mit "trotzdem herunterladen".
+- Akzeptanz (Dedup) ✓ per Tests gegen Fakes; echter LLM-Call nicht prüfbar. Vorfilter echt: 152 synthetische Re-Uploads 100 % gefunden, 5 % mit Zusatzkandidat (andere Staffel), 0 LLM-Anfragen bei 2.019 Fremdvideos.
+- **Fail-open** bei LLM-Fehler (lieber doppelt laden). Offen: yt_items-Quelle übersieht Einträge seit dem letzten Sync. 9 DECISIONS-Einträge.
+
