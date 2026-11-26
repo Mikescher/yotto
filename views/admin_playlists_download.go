@@ -60,6 +60,11 @@ func downloadStatus(f PlaylistForm) (dot string, text string, detail string) {
 	}
 }
 
+// canRunDownload: the stored module is on, yt-dlp is there and no run is queued or running.
+func canRunDownload(f PlaylistForm) bool {
+	return f.DownloadState != nil && f.DownloadState.Enabled && f.YtdlpInstalled && !f.DownloadRunning
+}
+
 // taskState is the stored run state of a task row (zero for new rows).
 func (f PlaylistForm) taskState(t models.DownloadTask) (models.DownloadTask, bool) {
 	st, ok := f.StoredTasks[t.ID]

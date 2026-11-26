@@ -50,6 +50,7 @@ const (
 	EventPresetCreated        EventType = "preset.created"         // Preset angelegt
 	EventPresetUpdated        EventType = "preset.updated"         // Preset geändert
 	EventPresetDeleted        EventType = "preset.deleted"         // Preset gelöscht
+	EventVideoDownloaded      EventType = "download.video"         // Heruntergeladen
 )
 
 type JobState string //@enum:type

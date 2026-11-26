@@ -1,6 +1,6 @@
 # M6 – Downloads (yt-dlp)
 
-**Status:** in Arbeit · **Abhängigkeiten:** M4 (WebDAV, SCN), M2 (Jobs)
+**Status:** fertig · **Abhängigkeiten:** M4 (WebDAV, SCN), M2 (Jobs)
 
 ## Ziel
 
@@ -22,16 +22,14 @@ nutzen, Ergebnisse lokal ablegen oder per WebDAV in die Nextcloud hochladen, Nut
 - [x] Task = Preset + Output-Template + Ziel (lokal: Pfad im Container; WebDAV: Verbindung + Pfad) + Archive-Pfad;
       Quelle ist die YouTube-Playlist der Playlist
 - [x] Argument-Bau als reine Funktion (`ytdlp.BuildArgs`, Golden-Tests gegen die Aufrufe aus yt-backup)
-- [ ] Ablauf: Archive holen (lokal lesen / WebDAV GET) → yt-dlp in `/app/tmp/<job>` (`--newline`, Fortschritt parsen) →
+- [x] Ablauf: Archive holen (lokal lesen / WebDAV GET) → yt-dlp in `/app/tmp/<job>` (`--newline`, Fortschritt parsen) →
       Teil-Dateien verwerfen → fertige Dateien ablegen (lokal verschieben / WebDAV PUT, nie überschreiben) →
       Archive zurückschreiben → SCN + Event je neuem Video → Job-Verzeichnis **immer** leeren (auch bei Fehler/Abbruch)
-- [ ] Archive nur um Videos ergänzen, deren Dateien erfolgreich abgelegt wurden
-- [ ] Reihenfolge der Tasks: ältester letzter Erfolg zuerst; Zeitplan je Playlist (Default alle 3 Tage nachts)
-      (Zeitplan im Formular und als `download:<playlist>` steht; Reihenfolge im Lauf fehlt)
-- [ ] Fehlerklassifikation aus der yt-dlp-Ausgabe (Bot-Check/Cookies, Netzwerk, Video nicht verfügbar) → verständliche Meldung
-- [ ] Nach erfolgreichem Download: Rescan der betroffenen Library auslösen
-- [ ] "Jetzt ausführen" pro Task/Playlist, Dry-Run (`--simulate`, kein Upload, keine SCN)
-      (Button als Platzhalter, Dry-Run-Schalter gespeichert, `--simulate` im Argument-Bau)
+- [x] Archive nur um Videos ergänzen, deren Dateien erfolgreich abgelegt wurden
+- [x] Reihenfolge der Tasks: ältester letzter Erfolg zuerst; Zeitplan je Playlist (Default alle 3 Tage nachts)
+- [x] Fehlerklassifikation aus der yt-dlp-Ausgabe (Bot-Check/Cookies, Netzwerk, Video nicht verfügbar) → verständliche Meldung
+- [x] Nach erfolgreichem Download: Rescan der betroffenen Library auslösen
+- [x] "Jetzt ausführen" pro Task/Playlist, Dry-Run (`--simulate`, kein Upload, keine SCN)
 
 ### Import
 - [x] `cmd/scripts/import-ytbackup <skript> --db …`: Tasks aus den `arr_*`-Blöcken in yt-backup anlegen (Regex reicht)

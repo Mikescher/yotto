@@ -108,6 +108,7 @@ cmd/scripts/                 Einmal-Werkzeuge, eigene Binaries:
   import-order/                Order-Dateien → order_entries
   import-tvc/                  historische TVC-JSONs → yt_items / yt_item_titles
   import-ytbackup/             yt-backup-Skript → Download-Tasks
+  fake-ytdlp/                  Dev-Werkzeug: yt-dlp-Attrappe mit Szenario-Datei (nie gegen YouTube)
 config.go, configNamespaces.go, init.go, dgi.go, errorTypes.go
 api/
   router.go                  Gruppen: / (HTML), /api (JSON), /media (Streams, Bilder), /static
@@ -161,7 +162,7 @@ _data/                       dgi.sh, test-output.sh, yotto.sh
   Live-Updates an die UI über **Server-Sent Events** (`/api/events`).
 - Scheduler: Cron-Ausdrücke pro Modul (robfig/cron, 5 Felder oder `@daily`/`@every 6h`); ein verpasster Lauf wird nach dem
   Start einmal nachgeholt. Ein Zeitplan reiht genau einen Job ein; Fan-out-Jobs (z. B. `library.scan_all`) reihen ihre
-  Einzeljobs selbst ein. Download-Tasks laufen wie bisher nach "ältester letzter Erfolg zuerst".
+  Einzeljobs selbst ein. Die Download-Tasks einer Playlist laufen in ihrem Job wie bisher nach "ältester letzter Erfolg zuerst".
 - Job-API (`services/jobs`): `RegisterPool` + `jobs.Register(svc, Definition[P]{Type, Label, Pool, Describe, Run})` liefert
   ein typisiertes `*Type[P]` mit `Enqueue(ctx, params, Options)`; `Describe` leitet Key/Titel/Playlist ab, `Run` bekommt
   `*jobs.Run` (Logf/Warnf/Errorf, Progress, SetResult, DryRun, `Command`/`Exec` für Prozesse über cmdext).
@@ -232,7 +233,8 @@ Problem: Ein Video wird aus der Playlist entfernt und später (meist als Re-Uplo
 kuratierte Fassung (`Anime/` mit eigenen `.info.toml`-IDs) existiert schon. Dieselbe YouTube-ID verhindert bereits das
 yt-dlp-Archive; Dedup betrifft also nur **andere IDs mit gleichem Inhalt**.
 
-1. Vor dem Download die neuen Einträge per yt-dlp `--flat-playlist -J` (bzw. aus `yt_items`) ermitteln.
+1. Vor dem Download die neuen Einträge per yt-dlp `--flat-playlist -J` (bzw. aus `yt_items`) ermitteln. Einhängestelle:
+   `download.Service.SetBeforeDownload` (je Task, nach dem Holen des Archives, vor yt-dlp; `TaskRun.Archive.Add`).
 2. **Vorfilter ohne LLM**: Kandidaten aus der gewählten Vergleichsmenge mit Dauer ±3 s und normalisierter Titel-Ähnlichkeit
    bzw. gleichem Uploader. Kein Kandidat → normal herunterladen (der Normalfall kostet nichts).
 3. **LLM-Bewertung** (OpenAI-Verbindung) nur für Kandidaten: Titel, Uploader, Dauer, Beschreibung-Anfang, Upload-Datum beider

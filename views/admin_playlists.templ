@@ -189,6 +189,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			<form id="pl-apisync" method="post" action={ templ.URL(f.path("apisync/sync")) }>
 				@CSRFField()
 			</form>
+			<form id="pl-download" method="post" action={ templ.URL(f.path("download/run")) }>
+				@CSRFField()
+			</form>
 			<form id="pl-apisync-accept" method="post" action={ templ.URL(f.path("apisync/sync")) } data-ctrl="confirm" data-confirm="Der letzte Sync hat über die Hälfte der Playlist als entfernt gesehen. Wirklich übernehmen und für jedes Video eine Benachrichtigung senden?">
 				@CSRFField()
 				<input type="hidden" name="accept" value="1"/>
@@ -506,6 +509,17 @@ templ downloadModule(f PlaylistForm) {
 				<div><label><input id="f-dl-notify" class="sw" type="checkbox" name="dl_notify" value="1" checked?={ f.Download.Config.Notify }/> SCN je neuem Video (Kanal YT-DL)</label></div>
 				<label for="f-dl-dry">Dry-Run</label>
 				<div><label><input id="f-dl-dry" class="sw" type="checkbox" name="dl_dry_run" value="1" checked?={ f.Download.Config.DryRun }/> Nur simulieren (<span class="mono">--simulate</span>), nichts ablegen oder senden</label></div>
+				if !f.IsNew() {
+					<span class="lbl">Lauf</span>
+					<div class="sw-row">
+						<button class="btn" type="submit" form="pl-download" disabled?={ !canRunDownload(f) } title="Alle aktiven Tasks sofort laden, ältester letzter Erfolg zuerst">Jetzt ausführen</button>
+						if f.DownloadState != nil && f.DownloadState.DryRun {
+							<span class="muted">als Dry-Run</span>
+						} else if f.DownloadState == nil || !f.DownloadState.Enabled {
+							<span class="muted">Modul einschalten und speichern</span>
+						}
+					</div>
+				}
 				<span class="lbl lbl-top">Tasks</span>
 				<div class="dl-tasks" data-ctrl="task-list">
 					<div class="dl-list">
@@ -549,7 +563,7 @@ templ downloadTask(f PlaylistForm, t models.DownloadTask) {
 			</select>
 			<span class="dl-act">
 				if t.ID != "" {
-					<button type="button" class="btn" disabled title="Startet diesen Task sofort; folgt mit dem Download-Job">Jetzt ausführen</button>
+					<button type="submit" class="btn" form="pl-download" name="task" value={ string(t.ID) } disabled?={ !canRunDownload(f) } title="Nur diesen Task sofort laden (auch wenn pausiert)">Jetzt ausführen</button>
 				}
 				<button type="button" class="btn danger" data-action="remove" title="Task beim Speichern löschen">Entfernen</button>
 			</span>

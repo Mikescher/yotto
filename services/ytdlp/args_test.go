@@ -195,3 +195,15 @@ func TestNormalizeSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildArgsMovedFile(t *testing.T) {
+	got, err := BuildArgs(BuildInput{ArchiveFile: "/a", OutputDir: "/o", OutputTemplate: "%(id)s.%(ext)s", PlaylistID: "PL1", MovedFile: "/j/moved.txt", Simulate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := got[len(got)-5:]
+	want := []string{"--print-to-file", "after_move:%(id)s %(filepath)s", "/j/moved.txt", "--simulate", "https://www.youtube.com/playlist?list=PL1"}
+	if !slices.Equal(tail, want) {
+		t.Fatalf("got %q", tail)
+	}
+}

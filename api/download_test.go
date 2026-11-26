@@ -158,6 +158,17 @@ func TestAdminPlaylistDownloadModule(t *testing.T) {
 		t.Fatalf("broken form: %d", rec.Code)
 	}
 
+	// "Jetzt ausführen" of one task queues the playlist's job and opens it
+	run := url.Values{"_csrf": {csrf}, "task": {string(tasks[1].ID)}}
+	rec = c.post("/admin/playlists/"+string(id)+"/download/run", run, nil)
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/jobs/JOB") {
+		t.Fatalf("run task: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	run.Set("task", "DTKmissing")
+	if rec := c.post("/admin/playlists/"+string(id)+"/download/run", run, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("run unknown task: %d", rec.Code)
+	}
+
 	ov := c.get("/admin").Body.String()
 	if !strings.Contains(ov, "Download") {
 		t.Error("overview lacks the download column")

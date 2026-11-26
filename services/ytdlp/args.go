@@ -157,7 +157,13 @@ type BuildInput struct {
 	OutputTemplate string
 	PlaylistID     string
 	Simulate       bool
+	// MovedFile receives one line "<video id> <final media path>" per finished video (yt-dlp --print-to-file
+	// after_move); "" = no report.
+	MovedFile string
 }
+
+// MovedTemplate is the after_move line MovedFile receives.
+const MovedTemplate = "%(id)s %(filepath)s"
 
 // PlaylistURL is the source URL of a YouTube playlist.
 func PlaylistURL(id string) string {
@@ -168,7 +174,7 @@ func PlaylistURL(id string) string {
 var FixedArgs = []string{"--no-write-playlist-metafiles", "--no-overwrites", "--restrict-filenames", "--ignore-errors"}
 
 // BuildArgs returns the yt-dlp arguments (without the program). Order: --ignore-config, preset, global arguments,
-// the fixed flags, --newline, archive, output, rate limit, proxy, sleep, cookies, --simulate, URL; options yotto
+// the fixed flags, --newline, archive, output, rate limit, proxy, sleep, cookies, moved-file report, --simulate, URL; options yotto
 // manages come after the user's ones, so they always win.
 func BuildArgs(in BuildInput) ([]string, error) {
 	preset, err := ValidateUserArgs(in.PresetArgs)
@@ -203,6 +209,9 @@ func BuildArgs(in BuildInput) ([]string, error) {
 		opt("--max-sleep-interval", in.Settings.MaxSleepInterval)
 	}
 	opt("--cookies", in.CookiesFile)
+	if in.MovedFile != "" {
+		args = append(args, "--print-to-file", "after_move:"+MovedTemplate, in.MovedFile)
+	}
 	if in.Simulate {
 		args = append(args, "--simulate")
 	}

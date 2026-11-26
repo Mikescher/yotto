@@ -1,5 +1,5 @@
 // Package download is the download module of a playlist: its configuration, the download tasks and their
-// validation, the health column, and the yt-dlp command line of a task.
+// validation, the health column, the yt-dlp command line of a task and the download job.
 package download
 
 import (
@@ -7,13 +7,17 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"yotto"
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/connections"
 	"yotto/services/events"
+	"yotto/services/httpx"
 	"yotto/services/jobs"
+	"yotto/services/library"
+	"yotto/services/notify"
 	"yotto/services/ytdlp"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -28,20 +32,38 @@ const (
 
 type PlaylistParams struct {
 	PlaylistID models.PlaylistID `json:"playlist"`
+	// TaskID runs only this task, also when it is paused ("Jetzt ausführen" of one task).
+	TaskID *models.DownloadTaskID `json:"task,omitempty"`
+}
+
+type Config struct {
+	// TmpDir holds one directory per running download job (<TmpDir>/download/<job id>).
+	TmpDir string
+	// WebDAVRetry zero value = the WebDAV client's default.
+	WebDAVRetry httpx.Backoff
 }
 
 type Service struct {
-	db     *db.Database
-	events *events.Service
-	jobs   *jobs.Service
-	conns  *connections.Service
-	ytdlp  *ytdlp.Service
+	db      *db.Database
+	events  *events.Service
+	jobs    *jobs.Service
+	conns   *connections.Service
+	ytdlp   *ytdlp.Service
+	notify  *notify.Service
+	library *library.Service
+	conf    Config
+	now     func() time.Time
+
+	beforeDownload BeforeDownloadFunc
 
 	playlistJob *jobs.Type[PlaylistParams]
 }
 
-func New(d *db.Database, ev *events.Service, j *jobs.Service, conns *connections.Service, yt *ytdlp.Service) *Service {
-	s := &Service{db: d, events: ev, jobs: j, conns: conns, ytdlp: yt}
+func New(d *db.Database, ev *events.Service, j *jobs.Service, conns *connections.Service, yt *ytdlp.Service, nt *notify.Service, lib *library.Service, conf Config) *Service {
+	if abs, err := filepath.Abs(conf.TmpDir); err == nil {
+		conf.TmpDir = abs
+	}
+	s := &Service{db: d, events: ev, jobs: j, conns: conns, ytdlp: yt, notify: nt, library: lib, conf: conf, now: time.Now}
 	s.registerJobs(j)
 	conns.RegisterUsage(s.usages)
 	return s
@@ -61,39 +83,36 @@ func (s *Service) registerJobs(j *jobs.Service) {
 			if pl == nil {
 				return jobs.Meta{}, exerr.New(yotto.ErrEntityNotFound, "playlist not found").Str("playlist", string(p.PlaylistID)).Build()
 			}
-			return jobs.Meta{Key: TypePlaylist + ":" + string(p.PlaylistID), Title: pl.FullName(), PlaylistID: &p.PlaylistID}, nil
+			title := pl.FullName()
+			if p.TaskID != nil {
+				t, err := s.db.GetDownloadTask(ctx, *p.TaskID)
+				if err != nil {
+					return jobs.Meta{}, err
+				}
+				if t == nil || t.PlaylistID != p.PlaylistID {
+					return jobs.Meta{}, exerr.New(yotto.ErrEntityNotFound, "download task not found").Str("task", string(*p.TaskID)).Build()
+				}
+				title += " · " + t.Name
+			}
+			// one key for playlist and single-task runs: two runs of a task must never touch its archive at once
+			return jobs.Meta{Key: TypePlaylist + ":" + string(p.PlaylistID), Title: title, PlaylistID: &p.PlaylistID}, nil
 		},
 		Run:          s.runPlaylist,
 		ReportStatus: true,
 	})
 }
 
+// EnqueueRun queues a download of the playlist's enabled tasks, or of one task. While a run of the playlist is
+// queued, that run is returned instead.
+func (s *Service) EnqueueRun(ctx context.Context, pid models.PlaylistID, task *models.DownloadTaskID, o jobs.Options) (models.Job, error) {
+	j, _, err := s.playlistJob.Enqueue(ctx, PlaylistParams{PlaylistID: pid, TaskID: task}, o)
+	return j, err
+}
+
 // ScheduleFor is the schedule of a playlist's downloads.
 func ScheduleFor(pid models.PlaylistID, cron string, enabled bool) models.Schedule {
 	raw, _ := json.Marshal(PlaylistParams{PlaylistID: pid})
 	return models.Schedule{Key: models.DownloadScheduleKey(pid), JobType: TypePlaylist, Params: string(raw), PlaylistID: &pid, Cron: cron, Enabled: enabled}
-}
-
-// runPlaylist lists the command lines of the playlist's tasks without running yt-dlp; the download itself
-// (archive, temp dir, upload, notifications) is not implemented yet.
-func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams) error {
-	tasks, err := s.db.ListDownloadTasks(ctx, &p.PlaylistID)
-	if err != nil {
-		return err
-	}
-	for _, t := range tasks {
-		if !t.Enabled {
-			continue
-		}
-		dir := filepath.Join("tmp", string(r.ID()), string(t.ID))
-		prog, args, err := s.Command(ctx, t, CommandOptions{ArchiveFile: filepath.Join(dir, "archive.txt"), OutputDir: dir, Simulate: true})
-		if err != nil {
-			r.Warnf("Task %s: %s", t.Name, jobs.ErrorText(err))
-			continue
-		}
-		r.Logf("Task %s: %s", t.Name, Display(prog, args))
-	}
-	return jobs.Skip("Der Download-Lauf selbst ist noch nicht umgesetzt; yt-dlp wurde nicht gestartet.")
 }
 
 func validationErr(msg string) error {
@@ -106,6 +125,8 @@ type CommandOptions struct {
 	ArchiveFile string
 	OutputDir   string
 	Simulate    bool
+	// MovedFile receives the after_move report (see ytdlp.BuildInput).
+	MovedFile string
 }
 
 // Command returns program and arguments of one run of task t: the resolved yt-dlp binary, the task's preset,
@@ -139,6 +160,7 @@ func (s *Service) Command(ctx context.Context, t models.DownloadTask, o CommandO
 		OutputTemplate: t.OutputTemplate,
 		PlaylistID:     *pl.YoutubePlaylistID,
 		Simulate:       o.Simulate,
+		MovedFile:      o.MovedFile,
 	})
 	if err != nil {
 		return "", nil, err

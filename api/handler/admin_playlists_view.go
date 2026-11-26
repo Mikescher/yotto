@@ -552,6 +552,34 @@ func (h Handler) AdminPlaylistAPISync(pctx ginext.PreContext) ginext.HTTPRespons
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "apisync"))
 }
 
+type downloadRunForm struct {
+	Task string `form:"task"`
+}
+
+// AdminPlaylistDownloadRun queues a download of the playlist (task = one task only) and opens the job.
+func (h Handler) AdminPlaylistDownloadRun(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	var f downloadRunForm
+	ctx, _, errResp := pctx.URI(&u).Form(&f).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	var task *models.DownloadTaskID
+	if f.Task != "" {
+		task = new(models.DownloadTaskID(f.Task))
+	}
+	j, err := h.app.Download.EnqueueRun(ctx, u.ID, task, jobs.Options{AccountID: actorID(ctx)})
+	if err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, "/admin/jobs/"+string(j.ID)+"#detail")
+}
+
 // AdminPlaylistOrderPush queues the export of the playlist order into the order repository.
 func (h Handler) AdminPlaylistOrderPush(pctx ginext.PreContext) ginext.HTTPResponse {
 	var u playlistURI
