@@ -141,3 +141,8 @@ Paketplan:
 - Behoben: **Re-Uploads seit dem letzten API-Sync wurden nicht geprüft** (jetzt flat-playlist je Job, yt_items nur Ergänzung/Fallback), LLM-Antwort-Validierung (fehlerhaft → fail-open), Prompt-Injection-Härtung, LLM-Wiederverwendung an Kandidaten gebunden, Override entfernt ID immer, Thumb-Export: alle Sidecar-Formate zählen, Pfade im Ziel, Part-Reste lokal.
 - Nicht geändert: CJK-Trigramme pro Zeichen, BOM bei entfernter erster Archive-Zeile, Label "1 Duplikate". M7 fertig.
 
+### M8a – Zugänge & Betrieb · 1a11df2
+- Verwaltung → Zugang (Klartext-Passwort, eindeutig, Rollen, Playlist-Auswahl, Selbstschutz), Migration 0014 `account_playlists`, Gast-Bibliothek (Standard aus), signierte Links ans aktuelle Passwort gebunden, Job-Log-Rotation (Waisen + 1 GB Gesamtgrenze).
+- Routen-Test über alle 81 Routen (schlägt bei neuer Route ohne Regel fehl); gefundene Lücke (Dedup-Event im Verlauf fremder Playlist) behoben. Kinder-Kriterium ✓ (Test + Browser).
+- Offen: Viewer auf /admin bekommt schlichten 403-Text. TestCancel-Testrace erneut behoben (10/10 grün). 10 DECISIONS-Einträge.
+
