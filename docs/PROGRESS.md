@@ -1,5 +1,131 @@
 # Fortschritt (autonomer Lauf M0–M8)
 
+## Morgen-Zusammenfassung (2026-11-26)
+
+M0–M8 sind fertig, jeweils mit Review-Agent danach. 104 Commits auf master (nichts gepusht, keine Tags, goext unverändert),
+14 Migrationen, 6 Werkzeuge unter `cmd/scripts/` (davon `fake-ytdlp` nur für Tests). `make build`, `make test`, `make lint`
+sind am Ende grün. Echte Daten wurden nur gelesen; in /home/mike/Nextcloud ist seit Laufbeginn keine Datei neu entstanden.
+
+Lokal zum Ansehen: `make run`, DB `_run-data/app/yotto.db` (24 Playlists aus der runconf, gescannt, Favorites mit
+TVC-Historie), Admin-Passwort `PifZuzoftGibikso`. Die lokale Dev-Config erzwingt Dry-Run.
+
+### Stand je Meilenstein
+
+| | Stand | Nicht prüfbar / offen |
+|---|---|---|
+| M0 Fundament | fertig | Push/CI-Deploy (Secret + Zielhost fehlen) |
+| M1 Bibliothek | fertig | Safari/iOS |
+| M2 Jobs & Medien | fertig | Hash-Stichprobe und ≥ 95 %-Migration gegen echten Alt-Cache (lokal keiner vorhanden) |
+| M3 Reihenfolge | fertig | Live-Vergleich Favorites (Ersatzprüfung: 945 Videos, 0 Abweichungen) |
+| M4 Verbindungen | fertig | echte Dienste; "Überfällig" nur per Test |
+| M5 API-Sync | fertig | echter YouTube-Sync, TVC-Upload, Lösch-SCN (nur gegen Fakes) |
+| M6 Downloads | fertig | echter YouTube-Download (nur mit Fake-yt-dlp) |
+| M7 Dedup & Thumb-Export | fertig | echter LLM-Aufruf, echtes Nextcloud-WebDAV |
+| M8 Zugänge, Mobil, Betrieb | fertig | echtes iPhone (HLS in Chrome-iPhone-Emulation + Android-Emulator geprüft) |
+
+Wichtigste Funde der Reviews: git im Order-Push hätte bei kaputter Arbeitskopie im yotto-Repo selbst gearbeitet (behoben,
+Repo geprüft: unverändert) · YouTube-Antwort ohne `items` hätte alles als gelöscht markiert · Proxy-Secrets in
+yt-dlp-Ausgaben · verlorene Download-Läufe in der Queue · Dedup prüfte Re-Uploads seit dem letzten Sync nicht ·
+HLS-Links erneuerten ihre Signatur selbst. Alles behoben.
+
+### Entscheidungen, die du dir ansehen solltest
+
+209 Einträge in [DECISIONS.md](DECISIONS.md); Auswahl (Z. = Zeile dort). Achtung: Die Agents haben PLAN.md an ihre
+Entscheidungen angepasst – Abweichungen vom ursprünglichen Plan siehst du nur im Diff gegen `6eb6239`.
+
+**M0**
+- **Dry-Run nur in Dev erzwungen** (Z. 5) – in `production` entscheidet allein der DB-Schalter `dry_run`. Ist er aus, wirkt alles sofort nach außen.
+- **Login-Rate-Limit** (Z. 8, 23) – 10 Fehlversuche/IP und 100 global in 15 min, danach 429 auch bei richtigem Passwort; Passwortsuche nicht timing-safe. Global lässt sich jeder 15 min aussperren.
+- **goext über BuildKit-Secret** (Z. 9) – lokal `.secrets/deps-key`, CI `GOEXT_DEPS_KEY`.
+- **Port 127.0.0.1:9322, `/cache` = Volume des alten Viewers** (Z. 14) – yotto schreibt nur in `thumb/`, `preview/`, `transcode/`.
+
+**M1**
+- **runconf-Übersetzung** (Z. 27) – `transcoded` → Automatisch + Vorab-Transcode; Sortierungen category/views/rating → Datum ↓; `*_disabled`, thumbnailmode, theme ignoriert.
+- **Leerer Scan bricht ab** (Z. 30) – schützt vor fehlendem Mount, nicht vor halb verfügbarem Ordner.
+- **Symlinks nach außen ignoriert** (Z. 54).
+- **"Neu" = 30 Tage** (Z. 42) – fest codiert.
+- **Signierte Medien-URLs 24 h** (Z. 45) – erzeugt erst beim Klick über `/go/…`; kopierter Link funktioniert 24 h ohne Login.
+- **VLC-Links aus `X-Forwarded-*`** (Z. 46) – keine Einstellung "öffentliche URL"; Reverse-Proxy muss die Header setzen.
+
+**M2**
+- **Preview-Sprites** (Z. 79) – 320×180 statt 480 px, Keyframe-Frames (bis ~5 s daneben), dafür schnell.
+- **Transcode-Cache-Limit 100 GB** (Z. 88) – voll → Vorab-Transcode endet als "Cache voll".
+- **Wöchentlicher Index-Abgleich löscht unbekannte Dateien** (Z. 92) in `thumb/`, `preview/`, `transcode/` (älter als 1 h) – auf dem geteilten Volume relevant.
+- **Legacy-Hash** (Z. 94) – runconf-`path` + `rel_path` ohne Unicode-Normalisierung; Pfade müssen exakt stimmen.
+- **migrate-cache verschiebt `stream_*.webm`** (Z. 95) – der alte Viewer verliert seine Transcodes; Rückweg eingeschränkt.
+
+**M3**
+- **SSH-Host-Key per accept-new** (Z. 108).
+- **DB gewinnt beim Order-Push** (Z. 109) – Handänderungen im Order-Repo gehen bei Konflikt verloren.
+
+**M4**
+- **Eigenes `services/scnapi` statt `goext/scn`** (Z. 115) – Abweichung von AGENTS.md, weil goext die Server-URL fest codiert.
+- **Verbindungs-Secrets im Klartext in der DB** (Z. 116) – UI/Logs zeigen nur "gesetzt"; DB-Backups enthalten sie.
+- **"Testen" wirkt trotz Dry-Run** (Z. 117) – SCN-Test sendet echt.
+- **Überfällig = 2. verpasster Termin + 15 min; Status-SCN nur mit gesetzter Einstellung `notify.connection`** (Z. 119, 120).
+
+**M5**
+- **Order-Datei bleibt Quelle der Reihenfolge** (Z. 126) – der Sync überträgt nur YouTube-Änderungen als minimale Verschiebung (Favorites weicht heute in 62/920 von YouTube ab). Abweichung von PLAN §6.10 in der Urfassung.
+- **Schalter "Neue Videos oben"** (Z. 127) – Standard aus, für Favorites beim Umstieg einschalten.
+- **SCN-Regel mit Zweitmeldung** (Z. 129, 139) – exakt wie das Skript: verschwindet ein bereits als gelöscht markierter Eintrag später ganz, kommt eine zweite SCN.
+- **Schutz vor Massen-Entfernung** (Z. 130, 140) – ≥ 5 und > 50 % weg oder leere Liste → Abbruch, Freigabe per "Trotzdem übernehmen".
+- **Dry-Run speichert den API-Stand** (Z. 131) – im Dry-Run gesehene Löschungen werden später nicht mehr gemeldet. Beim Umstieg beachten.
+- **API-only-Playlists im Dropdown** (Z. 136, 137).
+- **Zeitzone über `TZ=Europe/Berlin`** (Z. 132, 141) – TVC-Dateinamen, Cron, Order-Stempel; ohne TZ sortieren TVC-Dateien falsch.
+
+**M6**
+- **import-ytbackup-Zuordnung** (Z. 151) – Audio-Tasks werden zweiter Task derselben Playlist; Module bleiben ohne `-enable` aus.
+- **Existierende Zieldatei → nicht überschreiben, Video trotzdem ins Archive** (Z. 155) – eine kaputte Altdatei verhindert Neuladen dauerhaft.
+
+**M7**
+- **Dedup fail-open** (Z. 170, 185) – LLM-Fehler → normal laden, nicht erneut prüfen.
+- **Dedup-Defaults** (Z. 171) – Vergleichsmenge "Download-Ziel", Schwelle 80 %.
+- **Thumbnail-Export rendert Frame neu** (Z. 179) – Originalauflösung bis 1280 px statt Cache-Thumbnail.
+- **Export in Bibliotheksordner erlaubt, "automatisch" startet sofort** (Z. 180, 182) – einzige Stelle, an der yotto in Bibliotheken schreibt.
+
+**M8**
+- **Passwörter ≥ 6 Zeichen, Login trimmt Leerzeichen am Rand** (Z. 192, 211).
+- **Bibliothek ohne Login** (Z. 194) – Gast-Account, Standard aus.
+- **HLS für iOS, Chrome, Android** (Z. 199, 202) – ein fortlaufender ffmpeg je Zuschauer, immer H.264; Firefox behält Live-Stream mit eigener Leiste. Große Erweiterung, auf echtem iPhone ungeprüft.
+- **Signierte HLS-URL im HTML der Watch-Seite** (Z. 201, 208) – 24 h für alle Segmente.
+- **HLS-Vorlauf bleibt bis Session-Ende auf Platte** (Z. 210) – ~0,5 GB je Zuschauer (2 h, 720p) unter `<data>/tmp`.
+
+### Vor M9 zu tun
+
+**Secrets & Deploy**
+- CI-Secret `GOEXT_DEPS_KEY` anlegen (lokal für `make docker`: `.secrets/deps-key`, gitignored, existiert noch nicht).
+- `/var/docker/__run/yotto.sh` auf dem Server (Vorlage `_data/yotto.sh`): Port `127.0.0.1:9322`, `/app` → `/var/docker/yotto`, `/cache` → `/media/youtube-dl-viewer-cache`, Bibliotheken ro unter `/data`, `TZ=Europe/Berlin`.
+- Reverse-Proxy setzt `X-Forwarded-Proto` und `X-Forwarded-Host`.
+- Produktion startet ohne erzwungenen Dry-Run: globalen Dry-Run bis zum Umschalten bewusst an, dann aus (Lücke Z. 131 beachten).
+
+**In der UI konfigurieren**
+- Verbindungen: SCN (+ Einstellung `notify.connection`), Git (Order-Repo, SSH-Key erzeugen und als Deploy-Key hinterlegen), YouTube-API, WebDAV/Nextcloud, LLM. Secrets aus `_references` nur über die UI eintragen.
+- yt-dlp-Seite: Cookie-Datei hochladen, Proxy eintragen. Transcode-Cache-Limit an die Platte anpassen. Accounts anlegen (z. B. "Kinder").
+
+**Schalter**
+- "Neue Videos oben" für Favorites an, übrige Playlists prüfen.
+- Module nach `import-ytbackup -enable` bzw. von Hand einschalten.
+- Dedup erst im Modul-Dry-Run einfahren, Schwelle/Vergleichsmenge festlegen. Thumbnail-Export Modus und Ziel festlegen.
+- Lokal ist der Schedule `media.generate_all` aus (würde ~1.900 Videos verarbeiten) – nur relevant, falls die lokale DB weiterverwendet wird.
+
+**Importe** (M9-Checkliste ist angepasst)
+- `import-runconf -map` → `import-order` → `import-tvc --tz Europe/Berlin` → `import-ytbackup` → `migrate-cache --path-map`, jeweils zuerst `--dry-run`.
+- Vor dem echten migrate-cache klären, ob der alte Viewer seine Streams verlieren darf (Z. 95).
+- Erster API-Sync mit TVC-Export braucht eine lesbare letzte TVC-Datei.
+
+**Nicht prüfbare Kriterien, im Dry-Run bzw. auf der Test-Instanz nachholen**
+- iPhone/iOS-Safari (HLS), echter YouTube-Download, echter API-Sync + TVC-Upload + Lösch-SCN, echter LLM-Aufruf,
+  Nextcloud-WebDAV, Order-Push gegen das echte Remote, "Überfällig" live, CI-Deploy,
+  migrate-cache ≥ 95 % (Risiken: runconf-Pfade, inzwischen ersetzte Dateien, Umlaute).
+
+**goext-Wünsche** (goext wurde nicht geändert)
+- `goext/scn`: Base-URL und `http.Client` konfigurierbar → `services/scnapi` kann entfallen.
+- ginext/HTTP-Server: Header-Timeout (Slowloris).
+- Dateien bei frühem Client-Abbruch schließen (M2-Review).
+- `cmdext`: Prozess pausieren/fortsetzen (SIGSTOP/SIGCONT), um den HLS-Vorlauf zu begrenzen.
+
+---
+
 Orchestrator-Protokoll. Nach jedem Sub-Agent ein Eintrag. Bei Neustart hier weitermachen.
 
 Paketplan:
