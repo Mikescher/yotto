@@ -279,3 +279,7 @@ Paketplan:
 - 8 behoben: HLS-Signatur erneuerte sich selbst (geteilte Links liefen nie ab), Segment-Timeout 30 s/504, Cleanup-Race, Shutdown wartet auf Encoder, SSE-Ping verhinderte Cookie-Erneuerung, Routen-Test um Gast + HLS ergänzt (82 Routen), Fehlerdetails nur für Admins, Enter nach Touch/Passwort mit Leerzeichen.
 - Nicht geändert: vorauslaufende HLS-Segmente bleiben bis Session-Ende (≤ ~0,5 GB/Zuschauer bei 2 h 720p); beliebig viele HLS-Sessions je Client (Encoder-Limit greift). M8 fertig.
 
+
+### M4 · eigener SCN-Client → goext/scn · 9d3cc5a
+- SCN-Versand direkt über `goext/scn` (`connections.SendSCN`), Feld „Server-URL“ entfernt, Migration 0015 löscht `server_url` aus bestehenden Verbindungen.
+- Tests faken den Versand über `connections.Config.SCNSender` (`connections/scntest`); `notify.send` wiederholt Server-/Netzfehler, nicht falschen Key/Kontingent/400.
