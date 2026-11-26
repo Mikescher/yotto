@@ -283,3 +283,7 @@ Paketplan:
 ### M4 · eigener SCN-Client → goext/scn · 9d3cc5a
 - SCN-Versand direkt über `goext/scn` (`connections.SendSCN`), Feld „Server-URL“ entfernt, Migration 0015 löscht `server_url` aus bestehenden Verbindungen.
 - Tests faken den Versand über `connections.Config.SCNSender` (`connections/scntest`); `notify.send` wiederholt Server-/Netzfehler, nicht falschen Key/Kontingent/400.
+
+### Tests · Netz-Schutz & flaky TestAdminLog · f568079
+- Ursache: Events derselben Millisekunde wurden nach zufälliger ID sortiert (~30 Inserts/ms); jetzt `created_at DESC, rowid DESC` (Einfügereihenfolge, nutzt die vorhandenen Indizes). Hintergrundjobs laufen in API-Tests nicht (`StartBackground` wird nie aufgerufen).
+- Schutz: `internal/nonet` (`nonet.Main` in jedem TestMain, Meta-Test erzwingt das) lässt nur Loopback durch: DefaultTransport, Resolver, `GIT_ALLOW_PROTOCOL=file` und Proxy-Variablen für Subprozesse; strace über `make test`: nur 127.0.0.1.
