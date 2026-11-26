@@ -85,3 +85,21 @@ func TestMediaSigner(t *testing.T) {
 		t.Error("expired signature accepted")
 	}
 }
+
+func TestMediaSignerHLSScope(t *testing.T) {
+	s := NewMediaSigner([]byte("0123456789abcdef0123456789abcdef"))
+	q := signed(t, s, "/media/hls/VIDx/index.m3u8")
+	for _, p := range []string{"/media/hls/VIDx/index.m3u8", "/media/hls/VIDx/abcdefgh12-0.ts", "/media/hls/VIDx/abcdefgh12-417.ts"} {
+		if err := s.Verify(p, q, signAcc); err != nil {
+			t.Errorf("%s: rejected: %v", p, err)
+		}
+	}
+	for _, p := range []string{"/media/hls/VIDy/index.m3u8", "/media/hls/VIDy/abcdefgh12-0.ts", "/media/file/VIDx", "/media/hls/VIDx", "/media/live/VIDx"} {
+		if err := s.Verify(p, q, signAcc); err == nil {
+			t.Errorf("%s: accepted with the signature of another scope", p)
+		}
+	}
+	if err := s.Verify("/media/hls/VIDx/index.m3u8", signed(t, s, "/media/file/VIDx"), signAcc); err == nil {
+		t.Error("file signature accepted for the HLS playlist")
+	}
+}

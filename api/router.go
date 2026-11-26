@@ -194,6 +194,7 @@ func (r *Router) initMedia(media *ginext.GinRoutesWrapper) {
 	media.GET("/transcode/:id").Handle(r.handler.MediaTranscode)
 	media.HEAD("/transcode/:id").Handle(r.handler.MediaTranscode)
 	media.GET("/live/:id").Handle(r.handler.MediaLive)
+	media.GET("/hls/:id/:file").Handle(r.handler.MediaHLS)
 }
 
 // ListenAndServe binds the listener synchronously; later serve errors arrive through the channel.

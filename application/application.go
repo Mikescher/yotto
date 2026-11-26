@@ -98,6 +98,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Library = library.New(database, ev, app.Jobs)
 	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir(), Live: app.Live})
 	app.Library.AfterChanges = app.Media.AfterScan
+	app.Media.StartHLS(stopping)
 	app.Order = ordersync.New(database, ev, app.Jobs, app.Conns, conf.DataDir)
 	app.Conns.RegisterUsage(app.Order.Usages)
 	app.Library.AfterScan = app.Order.AfterScan

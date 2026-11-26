@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"yotto"
@@ -30,9 +31,20 @@ func NewMediaSigner(secret []byte) *MediaSigner {
 	return &MediaSigner{secret: secret, now: time.Now}
 }
 
+// signedScope is what a signature of path covers: an HLS playlist and all segments of its video share
+// "/media/hls/<id>/", so the playlist can hand its query on to the segment URIs; any other path stands for itself.
+func signedScope(path string) string {
+	if rest, ok := strings.CutPrefix(path, "/media/hls/"); ok {
+		if id, _, ok := strings.Cut(rest, "/"); ok && id != "" {
+			return "/media/hls/" + id + "/"
+		}
+	}
+	return path
+}
+
 func (s *MediaSigner) mac(path string, acc models.Account, exp int64) string {
 	m := hmac.New(sha256.New, s.secret)
-	m.Write([]byte("media\x00" + path + "\x00" + string(acc.ID) + "\x00" + strconv.FormatInt(exp, 10) + "\x00" + acc.Password))
+	m.Write([]byte("media\x00" + signedScope(path) + "\x00" + string(acc.ID) + "\x00" + strconv.FormatInt(exp, 10) + "\x00" + acc.Password))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 

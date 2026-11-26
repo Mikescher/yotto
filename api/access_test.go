@@ -175,7 +175,7 @@ func TestRestrictedViewerAcceptance(t *testing.T) {
 	for _, p := range []string{
 		"/p/" + string(f.fav), "/watch/" + fv, "/watch/" + fv + "?fragment=upnext", "/go/" + fv + "/file", "/go/" + fv + "/youtube",
 		"/media/file/" + fv, "/media/download/" + fv, "/media/thumb/" + fv, "/media/thumb/" + fv + "/s", "/media/preview/" + fv,
-		"/media/transcode/" + fv, "/media/live/" + fv, "/api/playlists/" + string(f.fav) + "/descriptions",
+		"/media/transcode/" + fv, "/media/live/" + fv, "/media/hls/" + fv + "/index.m3u8", "/media/hls/" + fv + "/abcdefgh12345678-0.ts", "/api/playlists/" + string(f.fav) + "/descriptions",
 	} {
 		rec := v.get(p)
 		if rec.Code != http.StatusNotFound {
@@ -239,7 +239,7 @@ func routeKind(method, path string) string {
 }
 
 func fillRoute(path string, pl models.PlaylistID, vid models.VideoID) string {
-	r := strings.NewReplacer(":mode", "file", ":variant", "s", ":decision", "DDCnone", "*sub", "app.css")
+	r := strings.NewReplacer(":mode", "file", ":variant", "s", ":decision", "DDCnone", ":file", "index.m3u8", "*sub", "app.css")
 	path = r.Replace(path)
 	switch routeKind("", path) {
 	case "playlist":

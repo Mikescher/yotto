@@ -48,6 +48,7 @@ type Service struct {
 	// serialises cleanup and admission of the transcode cache; taken after a video lock, never before
 	transcodeMu sync.Mutex
 	live        liveLimiter
+	hls         hlsManager
 
 	playlistJob  *jobs.Type[PlaylistParams]
 	videoJob     *jobs.Type[VideoParams]
