@@ -104,3 +104,8 @@ Paketplan:
 - Reihenfolge: Order-Datei bleibt Stand, nur YouTube-Änderungen werden übertragen (Favorites weicht in 62/920 von YT ab). Schalter "Neue Videos oben" muss beim Umstieg für Favorites an.
 - Prüfen im Review: löst das Verschwinden eines bereits als gelöscht markierten Eintrags wirklich eine SCN aus (Skript-Regel)? 9 DECISIONS-Einträge.
 
+### M5b – TVC-Import & UI · 44679e3
+- `import-tvc` (gleiche Diff-Logik, keine SCN, ein Sammel-Event, idempotent), Badges gelöscht/ausstehend/neu + Filter, Footer, Watch-Tab "Verlauf", API-only-Playlists.
+- Echt: Favorites 787 Dateien in 2,5 s; "Hexagons are the Bestagons" zeigt 10 Titel mit Datum ✓. Export/SCN-Kriterien nur gegen Fakes; echter YouTube-Lauf nicht prüfbar (M9).
+- Offen: Dateinamen-Zeitzone hängt an `TZ=Europe/Berlin` (Container muss TZ setzen; import-tvc hat `--tz`). M5 fertig.
+
