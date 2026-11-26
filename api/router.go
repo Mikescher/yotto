@@ -118,9 +118,15 @@ func (r *Router) init() {
 		admin.POST("/admin/cache/generate").Handle(h.AdminCacheGenerate)
 		admin.POST("/admin/cache/reconcile").Handle(h.AdminCacheReconcile)
 		admin.POST("/admin/cache/orphans").Handle(h.AdminCacheOrphans)
+		admin.GET("/admin/connections").Handle(h.AdminConnectionsPage)
+		admin.POST("/admin/connections").Handle(h.AdminConnectionCreate)
+		admin.GET("/admin/connections/new").Handle(h.AdminConnectionNewPage)
+		admin.GET("/admin/connections/:id").Handle(h.AdminConnectionPage)
+		admin.POST("/admin/connections/:id").Handle(h.AdminConnectionUpdate)
+		admin.POST("/admin/connections/:id/delete").Handle(h.AdminConnectionDelete)
+		admin.POST("/admin/connections/:id/key").Handle(h.AdminConnectionKey)
 		admin.GET("/admin/settings").Handle(h.AdminSettingsPage)
 		admin.POST("/admin/settings").Handle(h.AdminSettingsSave)
-		admin.POST("/admin/settings/order-key").Handle(h.AdminSettingsOrderKey)
 		for _, it := range views.AdminNav {
 			if it.Milestone != "" {
 				admin.GET(it.Href).Handle(h.AdminPlaceholderPage(it))

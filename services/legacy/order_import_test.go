@@ -53,7 +53,7 @@ func TestImportOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	maps := []PathMapping{{From: "/data/Youtube", To: "/videos"}}
-	svc := ordersync.New(d, ev, nil, t.TempDir())
+	svc := ordersync.New(d, ev, nil, nil, t.TempDir())
 
 	res, unassigned, err := ImportOrders(ctx, d, svc, rc, dir, maps)
 	if err != nil {

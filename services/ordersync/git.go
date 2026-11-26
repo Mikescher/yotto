@@ -9,18 +9,14 @@ import (
 	"strings"
 
 	"yotto"
+	"yotto/services/connections"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
 
-// RepoConfig is the central order repository. Until the Git connection of M4 exists it lives in the settings.
-type RepoConfig struct {
-	Remote string
-	Branch string
-	// SSHKey is the OpenSSH private key; empty = git's own credentials (local paths, agent).
-	SSHKey string
-}
+// RepoConfig is the central order repository, read from the referenced Git connection.
+type RepoConfig = connections.GitConfig
 
 // commander runs processes and logs; *jobs.Run implements it.
 type commander interface {
@@ -42,38 +38,14 @@ type gitRepo struct {
 
 func newGitRepo(cmd commander, root string, cfg RepoConfig) (*gitRepo, error) {
 	g := &gitRepo{cmd: cmd, root: root, dir: filepath.Join(root, "order"), cfg: cfg}
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return nil, exerr.Wrap(err, "failed to create git directory").WithType(yotto.ErrFilesystem).Str("dir", root).Build()
+	env, err := connections.GitEnv(root, "order_ed25519", cfg)
+	if err != nil {
+		return nil, err
 	}
-	// the user's and the system's git config (signing, hooks, aliases) must not change what yotto commits
-	g.env = []string{
-		"GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_TERMINAL_PROMPT=0",
-		// with a broken .git, git would otherwise walk up and act on an enclosing repository (dev data dirs live in one)
-		"GIT_CEILING_DIRECTORIES=" + root,
+	g.env = append(env,
 		"GIT_AUTHOR_NAME=yotto", "GIT_AUTHOR_EMAIL=yotto@localhost",
-		"GIT_COMMITTER_NAME=yotto", "GIT_COMMITTER_EMAIL=yotto@localhost",
-	}
-	if cfg.SSHKey != "" {
-		keyFile := filepath.Join(root, "order_ed25519")
-		key := strings.TrimSpace(cfg.SSHKey) + "\n"
-		if err := os.WriteFile(keyFile, []byte(key), 0o600); err != nil {
-			return nil, exerr.Wrap(err, "failed to write ssh key").WithType(yotto.ErrFilesystem).Build()
-		}
-		// WriteFile keeps the mode of an existing file; ssh refuses keys readable by others
-		if err := os.Chmod(keyFile, 0o600); err != nil {
-			return nil, exerr.Wrap(err, "failed to chmod ssh key").WithType(yotto.ErrFilesystem).Build()
-		}
-		// accept-new pins the host key on first contact in yotto's own known_hosts (no interactive prompt possible)
-		g.env = append(g.env, "GIT_SSH_COMMAND=ssh -i "+shellQuote(keyFile)+" -o IdentitiesOnly=yes -o BatchMode=yes"+
-			" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="+shellQuote(filepath.Join(root, "known_hosts")))
-	}
+		"GIT_COMMITTER_NAME=yotto", "GIT_COMMITTER_EMAIL=yotto@localhost")
 	return g, nil
-}
-
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // run executes git in dir; a non-zero exit code is an error carrying git's stderr.

@@ -11,11 +11,13 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/auth"
+	"yotto/services/connections"
 	"yotto/services/events"
 	"yotto/services/jobs"
 	"yotto/services/library"
 	"yotto/services/live"
 	"yotto/services/media"
+	"yotto/services/notify"
 	"yotto/services/ordersync"
 	"yotto/services/overview"
 	"yotto/services/playlists"
@@ -37,6 +39,8 @@ type Application struct {
 	Library   *library.Service
 	Media     *media.Service
 	Order     *ordersync.Service
+	Conns     *connections.Service
+	Notify    *notify.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -79,15 +83,19 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		LogDir: conf.JobLogDir(),
 		DryRun: app.DryRun,
 	})
+	app.Conns = connections.New(database, ev, connections.Config{DataDir: conf.DataDir})
+	app.Notify = notify.New(database, ev, app.Jobs, app.Conns, notify.Config{})
 	app.Library = library.New(database, ev, app.Jobs)
 	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir(), Live: app.Live})
 	app.Library.AfterChanges = app.Media.AfterScan
-	app.Order = ordersync.New(database, ev, app.Jobs, conf.DataDir)
+	app.Order = ordersync.New(database, ev, app.Jobs, app.Conns, conf.DataDir)
+	app.Conns.RegisterUsage(app.Order.Usages)
 	app.Library.AfterScan = app.Order.AfterScan
 	app.Overview = overview.New(database, app.Jobs, conf)
 	app.Overview.RegisterModule(app.Library.HealthModule())
 	app.Overview.RegisterModule(app.Media.HealthModule())
 	app.Overview.RegisterModule(app.Order.HealthModule())
+	app.Overview.RegisterProblemSource(app.Notify.Problems)
 	if conf.IsLocalNamespace() {
 		app.Jobs.RegisterDevJobs()
 	}
@@ -103,6 +111,9 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 }
 
 func (a *Application) initSettings(ctx context.Context) error {
+	if err := a.Order.MigrateRepoSettings(ctx); err != nil {
+		return err
+	}
 	secret, err := a.DB.InitSetting(ctx, models.SettingHMACSecret, randomSecret())
 	if err != nil {
 		return err
@@ -125,6 +136,7 @@ const (
 	SectionParallelism = "Parallelität"
 	SectionTranscode   = "Transcode"
 	SectionOrder       = "Order-Repository"
+	SectionNotify      = "Benachrichtigungen"
 )
 
 func (a *Application) registerSettings() {
@@ -148,6 +160,7 @@ func (a *Application) registerSettings() {
 		Unit:    "Tage",
 	})
 	a.Media.RegisterSettings(a.Settings, SectionTranscode)
+	a.Notify.RegisterSettings(a.Settings, SectionNotify)
 	a.Order.RegisterSettings(a.Settings, SectionOrder)
 	for _, p := range a.Jobs.Pools() {
 		a.Settings.Register(settings.Field{
@@ -189,6 +202,7 @@ func (a *Application) StartBackground(ctx context.Context) error {
 		return err
 	}
 	a.Overview.WarmUp(a.stopping)
+	a.Notify.Start(a.stopping)
 	a.Media.RefreshCacheFigures()
 	return a.Library.EnqueueStartupScan(ctx)
 }

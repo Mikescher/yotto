@@ -65,6 +65,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	modules []Module
+	sources []ProblemSource
 	tools   *toolCache
 
 	disks     *fsprobe.Cached[[]Disk]
@@ -136,6 +137,22 @@ func (s *Service) Health(ctx context.Context) (Matrix, []Problem, error) {
 		}
 	}
 
+	sp, err := s.applyStatus(ctx, mods, cols)
+	if err != nil {
+		return Matrix{}, nil, err
+	}
+	problems = append(problems, sp...)
+	s.mu.Lock()
+	sources := append([]ProblemSource(nil), s.sources...)
+	s.mu.Unlock()
+	for _, src := range sources {
+		p, err := src(ctx)
+		if err != nil {
+			return Matrix{}, nil, err
+		}
+		problems = append(problems, p...)
+	}
+
 	mx := Matrix{Modules: mods}
 	for _, p := range pls {
 		row := MatrixRow{Playlist: p, Cells: make([]Cell, len(mods))}
@@ -151,9 +168,9 @@ func (s *Service) Health(ctx context.Context) (Matrix, []Problem, error) {
 	return mx, problems, nil
 }
 
-// OwnedJobTypes are the job types whose failures modules report themselves.
+// OwnedJobTypes are the job types whose failures modules or the status tracker report.
 func (s *Service) OwnedJobTypes() []string {
-	var res []string
+	res := s.statusTypes()
 	for _, m := range s.Modules() {
 		res = append(res, m.JobTypes...)
 	}

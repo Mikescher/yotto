@@ -9,6 +9,7 @@ import (
 
 	"yotto"
 	"yotto/models"
+	"yotto/services/connections"
 	"yotto/services/events"
 	"yotto/services/jobs"
 
@@ -48,7 +49,8 @@ func (s *Service) registerJobs(j *jobs.Service) {
 			}
 			return jobs.Meta{Key: TypePush + ":" + string(p.PlaylistID), Title: pl.FullName(), PlaylistID: &p.PlaylistID}, nil
 		},
-		Run: s.runPushJob,
+		Run:          s.runPushJob,
+		ReportStatus: true,
 	})
 	j.DeclareSchedule(schedulePush, TypePush, PushParams{}, defaultPushCron, nil)
 }
@@ -59,23 +61,13 @@ func (s *Service) EnqueuePush(ctx context.Context, pid models.PlaylistID, o jobs
 	return j, err
 }
 
-// RepoConfig reads the repository settings. M4 replaces this with the referenced Git connection.
+// RepoConfig reads the referenced Git connection; Remote is "" if none is set.
 func (s *Service) RepoConfig(ctx context.Context) (RepoConfig, error) {
-	var cfg RepoConfig
-	for _, f := range []struct {
-		key models.SettingKey
-		dst *string
-	}{{models.SettingOrderRemote, &cfg.Remote}, {models.SettingOrderBranch, &cfg.Branch}, {models.SettingOrderSSHKey, &cfg.SSHKey}} {
-		v, _, err := s.db.GetSetting(ctx, f.key)
-		if err != nil {
-			return cfg, err
-		}
-		*f.dst = strings.TrimSpace(v)
+	id, err := s.ConnectionID(ctx)
+	if err != nil || id == "" {
+		return RepoConfig{Branch: connections.DefaultBranch}, err
 	}
-	if cfg.Branch == "" {
-		cfg.Branch = DefaultBranch
-	}
-	return cfg, nil
+	return s.conns.Git(ctx, id)
 }
 
 type pushTarget struct {
@@ -179,10 +171,10 @@ func (s *Service) push(ctx context.Context, cmd commander, cfg RepoConfig, targe
 	if cfg.Remote == "" {
 		return nil, exerr.New(yotto.ErrConfig, "order repository not configured (Einstellungen → Order-Repository)").Build()
 	}
-	if err := ValidateRemote(cfg.Remote); err != nil {
+	if err := connections.ValidateRemote(cfg.Remote); err != nil {
 		return nil, err
 	}
-	if err := ValidateBranch(cfg.Branch); err != nil {
+	if err := connections.ValidateBranch(cfg.Branch); err != nil {
 		return nil, err
 	}
 

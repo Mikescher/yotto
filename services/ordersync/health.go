@@ -46,7 +46,7 @@ func (s *Service) healthCells(ctx context.Context) (map[models.PlaylistID]overvi
 		case !o.Enabled:
 			c.State, c.Text = overview.CellOff, "aus"
 		case cfg.Remote == "":
-			c.State, c.Text, c.Title = overview.CellWarn, "kein Repo", "Order-Repository in den Einstellungen fehlt"
+			c.State, c.Text, c.Title = overview.CellWarn, "kein Repo", "Keine Git-Verbindung für das Order-Repository gewählt"
 		case running:
 			c.State, c.Text = overview.CellRunning, "Commit läuft"
 		case o.LastError != nil:
@@ -91,7 +91,7 @@ func (s *Service) healthProblems(ctx context.Context) ([]overview.Problem, error
 	if missingRepo {
 		res = append(res, overview.Problem{
 			State: overview.CellWarn, Kind: "Order", Title: "Order-Repository nicht konfiguriert",
-			Detail: "Playlists mit Order-Export warten auf Remote und SSH-Key", Href: "/admin/settings#order-repo",
+			Detail: "Playlists mit Order-Export warten auf eine Git-Verbindung (Einstellungen → Order-Repository)", Href: "/admin/settings#order-repo",
 		})
 	}
 	return res, nil

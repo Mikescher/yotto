@@ -10,6 +10,7 @@ import (
 
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/connections"
 	"yotto/services/events"
 )
 
@@ -20,7 +21,8 @@ func setup(t *testing.T) (*db.Database, *Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return d, New(d, events.New(d, nil), nil, t.TempDir())
+	ev := events.New(d, nil)
+	return d, New(d, ev, nil, connections.New(d, ev, connections.Config{DataDir: t.TempDir()}), t.TempDir())
 }
 
 func createPlaylist(t *testing.T, d *db.Database, name string) models.PlaylistID {
@@ -183,18 +185,18 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	for _, ok := range []string{"git@example.com:user/repo.git", "ssh://git@example.com:22/x.git", "https://example.com/x.git", "/srv/git/order.git"} {
-		if ValidateRemote(ok) != nil {
+		if connections.ValidateRemote(ok) != nil {
 			t.Errorf("remote %q must be valid", ok)
 		}
 	}
 	for _, bad := range []string{"-uhttps://x", "repo", "a b", "--upload-pack=x", "https://user:secret@example.com/x.git",
 		"https://ghp_token@example.com/x.git", "ssh://git:pw@example.com/x.git"} {
-		if ValidateRemote(bad) == nil {
+		if connections.ValidateRemote(bad) == nil {
 			t.Errorf("remote %q must be invalid", bad)
 		}
 	}
 	for _, bad := range []string{"-f", "a..b", "x.lock", "/a", "a b"} {
-		if ValidateBranch(bad) == nil {
+		if connections.ValidateBranch(bad) == nil {
 			t.Errorf("branch %q must be invalid", bad)
 		}
 	}
@@ -219,26 +221,43 @@ func TestLineDiff(t *testing.T) {
 	}
 }
 
-func TestGenerateKey(t *testing.T) {
+// The repository comes from the referenced Git connection; the M3 settings move into one on start.
+func TestRepoConfigAndMigration(t *testing.T) {
 	ctx := context.Background()
-	_, svc := setup(t)
-	if k, err := svc.PublicKey(ctx); err != nil || k != nil {
-		t.Fatalf("no key yet: %+v %v", k, err)
+	d, svc := setup(t)
+	if cfg, err := svc.RepoConfig(ctx); err != nil || cfg.Remote != "" || cfg.Branch != connections.DefaultBranch {
+		t.Fatalf("no connection yet: %+v %v", cfg, err)
 	}
-	k1, err := svc.GenerateKey(ctx, nil)
+	key, err := connections.NewSSHKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(k1.PublicKey, "ssh-ed25519 ") || !strings.HasPrefix(k1.Fingerprint, "SHA256:") {
-		t.Fatalf("%+v", k1)
+	for k, v := range map[models.SettingKey]string{"order.git_remote": "git@example.com:u/order.git", "order.git_branch": "main", "order.git_ssh_key": key} {
+		if err := d.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
 	}
-	k2, err := svc.GenerateKey(ctx, nil)
-	if err != nil || k2.PublicKey == k1.PublicKey {
-		t.Fatalf("new key expected: %+v %v", k2, err)
+	for range 2 {
+		if err := svc.MigrateRepoSettings(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := d.ListConnections(ctx)
+	if err != nil || len(list) != 1 || list[0].Type != models.ConnectionTypeGit || list[0].Name != "Order-Repo" {
+		t.Fatalf("connections: %+v %v", list, err)
 	}
 	cfg, err := svc.RepoConfig(ctx)
-	if err != nil || !strings.Contains(cfg.SSHKey, "OPENSSH PRIVATE KEY") || cfg.Branch != DefaultBranch {
-		t.Fatalf("repo config: %v", err)
+	if err != nil || cfg.Remote != "git@example.com:u/order.git" || cfg.Branch != "main" || cfg.SSHKey != strings.TrimSpace(key) {
+		t.Fatalf("repo config: %+v %v", cfg.Remote, err)
+	}
+	for _, k := range legacyRepoSettings {
+		if _, ok, _ := d.GetSetting(ctx, k); ok {
+			t.Fatalf("setting %s not removed", k)
+		}
+	}
+	us, err := svc.Usages(ctx)
+	if err != nil || len(us) != 1 || us[0].ConnectionID != list[0].ID {
+		t.Fatalf("usages: %+v %v", us, err)
 	}
 
 	// the key file for ssh is private
@@ -252,6 +271,24 @@ func TestGenerateKey(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(g.env, "\n"), "StrictHostKeyChecking=accept-new") {
 		t.Fatal("GIT_SSH_COMMAND missing")
+	}
+}
+
+// Settings without remote and key are dropped without creating a connection.
+func TestMigrateEmptyRepoSettings(t *testing.T) {
+	ctx := context.Background()
+	d, svc := setup(t)
+	if err := d.SetSetting(ctx, "order.git_branch", "master"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MigrateRepoSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := d.ListConnections(ctx); len(list) != 0 {
+		t.Fatalf("unexpected connection: %+v", list)
+	}
+	if _, ok, _ := d.GetSetting(ctx, "order.git_branch"); ok {
+		t.Fatal("old setting kept")
 	}
 }
 

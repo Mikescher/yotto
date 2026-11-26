@@ -7,7 +7,6 @@ import (
 
 	"yotto/models"
 	"yotto/services/jobs"
-	"yotto/services/ordersync"
 	"yotto/services/settings"
 )
 
@@ -34,6 +33,8 @@ type ScheduleRow struct {
 	// form values (differ from the stored ones after a failed validation)
 	CronInput    string
 	EnabledInput bool
+	// Overdue is the failing overdue state of the schedule, nil if none
+	Overdue *models.StatusState
 }
 
 func (s ScheduleRow) cronName() string    { return "c." + s.Key }
@@ -49,10 +50,9 @@ type AdminSettingsData struct {
 	ForceDryRun bool
 	Namespace   string
 
-	// OrderSection is the section the SSH key box follows
+	// OrderSection gets the anchor #order-repo, NotifySection #notify
 	OrderSection  string
-	OrderKey      *ordersync.KeyInfo
-	OrderKeyError string
+	NotifySection string
 }
 
 func isDryRun(f SettingField) bool {
@@ -79,8 +79,11 @@ func maxAttr(n int) string {
 }
 
 func sectionAttrs(sec SettingsSection, d AdminSettingsData) templ.Attributes {
-	if sec.Name == d.OrderSection {
+	switch sec.Name {
+	case d.OrderSection:
 		return templ.Attributes{"id": "order-repo"}
+	case d.NotifySection:
+		return templ.Attributes{"id": "notify"}
 	}
 	return templ.Attributes{}
 }

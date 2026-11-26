@@ -1,0 +1,229 @@
+package views
+
+import (
+	"strconv"
+	"time"
+
+	"yotto/services/connections"
+)
+
+templ AdminConnectionsPage(d AdminConnectionsData) {
+	@AdminLayout("Verbindungen", "connections") {
+		<div class="lhead">
+			<h1>Verbindungen</h1>
+			<div class="stats">
+				<span>{ strconv.Itoa(len(d.Rows)) } Verbindungen</span>
+			</div>
+			<div class="act">
+				<a class="btn pri" href={ templ.URL(newConnectionHref("webdav")) }>
+					@iconPlus()
+					<span>Verbindung</span>
+				</a>
+			</div>
+		</div>
+		if d.Flash != "" && d.Selected == nil {
+			<div class="note" role="status">{ d.Flash }</div>
+		}
+		if len(d.Rows) == 0 {
+			<div class="box">
+				<div class="empty">
+					<b>Noch keine Verbindungen</b>
+					<p>WebDAV, SCN, Git, YouTube Data API und LLM werden hier einmal eingerichtet und in Playlists und Einstellungen ausgewählt.</p>
+				</div>
+			</div>
+		} else {
+			@connectionTable(d.Rows)
+		}
+		if d.Selected != nil {
+			@connectionDetail(*d.Selected, d.Flash)
+		}
+	}
+}
+
+templ connectionTable(rows []ConnectionRow) {
+	<div class="tbl-wrap pl-list">
+		<table class="tbl click conn-tbl">
+			<thead>
+				<tr>
+					<th>Name</th>
+					<th>Typ</th>
+					<th class="hide-m">Verwendet von</th>
+					<th>Test</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr class={ templ.KV("sel", r.Selected) } data-ctrl="row-link" data-href={ r.href() }>
+						<td><a href={ templ.URL(r.href()) }><b>{ r.Name }</b></a></td>
+						<td><span class="chip">{ r.Type.Description() }</span></td>
+						<td class="hide-m">
+							if len(r.Usages) == 0 {
+								<span class="faint">–</span>
+							} else {
+								for i, u := range r.Usages {
+									if i > 0 {
+										<span class="faint">, </span>
+									}
+									<span>{ u.Label }</span>
+								}
+							}
+						</td>
+						<td>
+							@connTestCell(r.LastTestOK, r.LastTestAt, r.LastTestResult)
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ connTestCell(ok *bool, at *time.Time, result *string) {
+	{{ dot, text := testState(ok, at) }}
+	<span class="scan-st" title={ derefStr(result) }>
+		<span class={ "dot", dot }></span>
+		<span class="muted num">{ text }</span>
+	</span>
+}
+
+templ connectionDetail(f ConnectionForm, flash string) {
+	<div class="box pl-detail" id="detail">
+		<header>
+			<span>{ f.Title() }</span>
+			if !f.IsNew() {
+				<span class="chip hide-m">{ f.Spec.Label() }</span>
+			}
+			<div class="act">
+				if !f.IsNew() {
+					<button class="btn danger" type="submit" form="conn-delete" disabled?={ len(f.Usages) > 0 } title={ deleteTitle(f) }>Löschen</button>
+				}
+				<button class="btn" type="submit" form="conn-form" name="then" value="test" title="Speichern und mit einem echten Aufruf prüfen">Speichern &amp; testen</button>
+				<button class="btn pri" type="submit" form="conn-form">Speichern</button>
+			</div>
+		</header>
+		<div class="bd">
+			if f.Error != "" {
+				<div class="note bad" role="alert">{ f.Error }</div>
+			} else if flash != "" {
+				<div class="note" role="status">{ flash }</div>
+			}
+			if f.LastTestOK != nil {
+				<div class={ "note", templ.KV("bad", !*f.LastTestOK), templ.KV("good", *f.LastTestOK) } role="status" id="conn-test">
+					<b>
+						if *f.LastTestOK {
+							Test ok:
+						} else {
+							Test fehlgeschlagen:
+						}
+					</b>
+					{ f.LastTestResult }
+					if f.LastTestAt != nil {
+						<span class="faint">· { FormatTime(*f.LastTestAt) }</span>
+					}
+				</div>
+			}
+			if f.IsNew() {
+				<div class="conn-types" role="group" aria-label="Typ">
+					for _, t := range connections.Types {
+						<a class={ "chip", templ.KV("acc", t.Type == f.Spec.Type) } href={ templ.URL(newConnectionHref(t.Type)) } aria-current?={ t.Type == f.Spec.Type } title={ t.Desc }>{ t.Label() }</a>
+					}
+				</div>
+			}
+		</div>
+		if !f.IsNew() {
+			<form id="conn-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Verbindung „" + f.Name + "“ löschen?" }>
+				@CSRFField()
+			</form>
+			if f.isGit() {
+				<form
+					id="conn-key"
+					method="post"
+					action={ templ.URL(f.path("key")) }
+					if f.Key != nil {
+						data-ctrl="confirm"
+						data-confirm="Neuen SSH-Key erzeugen? Der bisherige Public Key funktioniert danach nicht mehr und muss im Repo ersetzt werden."
+					}
+				>
+					@CSRFField()
+				</form>
+			}
+		}
+		<form id="conn-form" method="post" action={ templ.URL(f.action()) } autocomplete="off">
+			@CSRFField()
+			if f.IsNew() {
+				<input type="hidden" name="type" value={ string(f.Spec.Type) }/>
+			}
+			<div class="bd">
+				<div class="form">
+					<label for="cf-name">Name</label>
+					<input id="cf-name" name="name" type="text" value={ f.Name } required autocomplete="off" placeholder={ "z. B. " + f.Spec.Label() }/>
+					<div class="hint">{ f.Spec.Desc }</div>
+					for _, fl := range f.Spec.Fields {
+						@connField(f, fl)
+					}
+					if f.isGit() && !f.IsNew() {
+						@gitKeyRows(f)
+					}
+					if !f.IsNew() {
+						<span class="lbl">Verwendet von</span>
+						<div>
+							if len(f.Usages) == 0 {
+								<span class="faint">nicht verwendet</span>
+							} else {
+								for i, u := range f.Usages {
+									if i > 0 {
+										<span class="faint">, </span>
+									}
+									if u.Href != "" {
+										<a href={ templ.URL(u.Href) }>{ u.Label }</a>
+									} else {
+										<span>{ u.Label }</span>
+									}
+								}
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</form>
+	</div>
+}
+
+templ connField(f ConnectionForm, fl connections.Field) {
+	<label for={ connFieldID(fl) }>
+		{ fl.Label }
+		if fl.Required {
+			<span class="faint">*</span>
+		}
+	</label>
+	if fl.Secret && fl.Multiline {
+		<textarea id={ connFieldID(fl) } name={ connFieldName(fl) } rows="3" class="mono" spellcheck="false" placeholder={ secretPlaceholder(f, fl) }></textarea>
+	} else if fl.Secret {
+		<input id={ connFieldID(fl) } name={ connFieldName(fl) } type="password" class="mono" autocomplete="new-password" spellcheck="false" placeholder={ secretPlaceholder(f, fl) }/>
+	} else {
+		<input id={ connFieldID(fl) } name={ connFieldName(fl) } type="text" class="mono" value={ f.Values[fl.Name] } autocomplete="off" spellcheck="false" placeholder={ fl.Placeholder }/>
+	}
+	if fl.Hint != "" {
+		<div class="hint">{ fl.Hint }</div>
+	}
+}
+
+templ gitKeyRows(f ConnectionForm) {
+	<label for="conn-pubkey">Public Key</label>
+	if f.Key != nil {
+		<textarea id="conn-pubkey" class="mono pubkey" rows="3" readonly spellcheck="false">{ f.Key.PublicKey }</textarea>
+		<div class="hint"><span class="mono">{ f.Key.Fingerprint }</span> · als Deploy-Key mit Schreibrecht im Repo eintragen</div>
+		<div class="actions">
+			<button class="btn" type="submit" form="conn-key">Neuen Schlüssel erzeugen</button>
+		</div>
+	} else {
+		<div class="actions" id="conn-pubkey">
+			<button class="btn" type="submit" form="conn-key">Schlüssel erzeugen</button>
+		</div>
+		if f.KeyError != "" {
+			<div class="hint err-text">Gespeicherter Schlüssel unlesbar: { f.KeyError }</div>
+		} else {
+			<div class="hint">ed25519; der private Schlüssel bleibt in yotto, angezeigt wird nur der Public Key.</div>
+		}
+	}
+}

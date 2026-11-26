@@ -86,6 +86,17 @@ type Definition[P any] struct {
 	OwnFailureEvents bool
 	// ManualStart offers the type in the "start job" menu of the jobs page (with zero params).
 	ManualStart bool
+	// ReportStatus passes ok/failed results to the finish hook, which notifies on a change per job key.
+	ReportStatus bool
+}
+
+// Finished is passed to the finish hook after a job ended as ok or failed (not after cancellation).
+type Finished struct {
+	Job          models.Job
+	Label        string
+	ReportStatus bool
+	// Schedules whose last success this run set (ok only).
+	Schedules []string
 }
 
 type typeEntry struct {
@@ -94,6 +105,7 @@ type typeEntry struct {
 	pool             string
 	ownFailureEvents bool
 	manualStart      bool
+	reportStatus     bool
 	decode           func(raw string) (any, error)
 	describe         func(ctx context.Context, p any) (Meta, error)
 	run              func(ctx context.Context, r *Run, p any) error
@@ -144,6 +156,8 @@ type Service struct {
 	sumWake  chan struct{}
 	summary  atomic.Pointer[Summary]
 	logLimit int64
+
+	onFinish func(ctx context.Context, f Finished)
 }
 
 func New(d *db.Database, ev *events.Service, lb *live.Broker, conf Config) *Service {
@@ -180,6 +194,13 @@ func (s *Service) RegisterPool(p Pool) {
 	s.pools[p.Name] = &pool{Pool: p, limit: p.DefaultParallelism}
 }
 
+// SetFinishHook installs fn, called synchronously at the end of every ok or failed job. Set it before Start.
+func (s *Service) SetFinishHook(fn func(ctx context.Context, f Finished)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onFinish = fn
+}
+
 // Type is the typed handle of a registered job type.
 type Type[P any] struct {
 	svc  *Service
@@ -194,6 +215,7 @@ func Register[P any](s *Service, d Definition[P]) *Type[P] {
 		pool:             d.Pool,
 		ownFailureEvents: d.OwnFailureEvents,
 		manualStart:      d.ManualStart,
+		reportStatus:     d.ReportStatus,
 		decode: func(raw string) (any, error) {
 			var p P
 			if raw != "" {
@@ -644,10 +666,23 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 	// the job context may be cancelled; the final state must still be written
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	j.State, j.FinishedAt, j.Error, j.Result, j.Progress, j.ProgressText = state, &now, errText, result, progress, progressText
+
+	// before the job leaves "running" in the DB, so whatever the hook queues is visible without a gap
+	var scheds []string
+	if state == models.JobStateOK {
+		scheds = s.markScheduleSuccess(fctx, j, now)
+	}
+	s.mu.Lock()
+	hook := s.onFinish
+	s.mu.Unlock()
+	if hook != nil && (state == models.JobStateOK || state == models.JobStateFailed) {
+		hook(fctx, Finished{Job: j, Label: te.label, ReportStatus: te.reportStatus, Schedules: scheds})
+	}
+
 	if err := s.db.FinishJob(fctx, j.ID, state, progress, progressText, result, errText, now); err != nil {
 		log.Error().Err(err).Str("job", string(j.ID)).Msg("Failed to finish job")
 	}
-	j.State, j.FinishedAt, j.Error, j.Result, j.Progress, j.ProgressText = state, &now, errText, result, progress, progressText
 	s.publishJob(j)
 	s.touchSummary()
 
@@ -660,11 +695,23 @@ func (s *Service) execute(ctx context.Context, rj *runningJob, te *typeEntry) {
 	if state == models.JobStateFailed && !te.ownFailureEvents {
 		s.writeFailureEvent(fctx, j, te)
 	}
-	if state == models.JobStateOK && j.ScheduleKey != nil {
-		if err := s.db.MarkScheduleSuccess(fctx, *j.ScheduleKey, now); err != nil {
+}
+
+// markScheduleSuccess records the success for the schedule that queued j and for every schedule with the same
+// type and params, so a manual run counts as well (overdue detection).
+func (s *Service) markScheduleSuccess(ctx context.Context, j models.Job, now time.Time) []string {
+	keys, err := s.db.MarkScheduleSuccessFor(ctx, j.Type, j.Params, now.UnixMilli())
+	if err != nil {
+		log.Error().Err(err).Str("job", string(j.ID)).Msg("Failed to mark schedule success")
+	}
+	if j.ScheduleKey != nil && !contains(keys, *j.ScheduleKey) {
+		if err := s.db.MarkScheduleSuccess(ctx, *j.ScheduleKey, now); err != nil {
 			log.Error().Err(err).Str("schedule", *j.ScheduleKey).Msg("Failed to mark schedule success")
+		} else {
+			keys = append(keys, *j.ScheduleKey)
 		}
 	}
+	return keys
 }
 
 func safeRun(fn func() error) (err error) {
@@ -774,10 +821,11 @@ func (s *Service) StartManual(ctx context.Context, typ string, acc *models.Accou
 }
 
 type TypeInfo struct {
-	Name        string
-	Label       string
-	Pool        string
-	ManualStart bool
+	Name         string
+	Label        string
+	Pool         string
+	ManualStart  bool
+	ReportStatus bool
 }
 
 // Types lists the registered job types sorted by label.
@@ -786,7 +834,7 @@ func (s *Service) Types() []TypeInfo {
 	defer s.mu.Unlock()
 	res := make([]TypeInfo, 0, len(s.types))
 	for _, t := range s.types {
-		res = append(res, TypeInfo{Name: t.name, Label: t.label, Pool: t.pool, ManualStart: t.manualStart})
+		res = append(res, TypeInfo{Name: t.name, Label: t.label, Pool: t.pool, ManualStart: t.manualStart, ReportStatus: t.reportStatus})
 	}
 	sort.Slice(res, func(i, j int) bool { return res[i].Label < res[j].Label })
 	return res

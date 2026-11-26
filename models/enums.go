@@ -33,6 +33,12 @@ const (
 	EventOrderAppended        EventType = "order.appended"         // Reihenfolge ergänzt
 	EventOrderCommitted       EventType = "order.committed"        // Order committed
 	EventOrderKeyGenerated    EventType = "order.key_generated"    // SSH-Key erzeugt
+	EventConnectionCreated    EventType = "connection.created"     // Verbindung angelegt
+	EventConnectionUpdated    EventType = "connection.updated"     // Verbindung geändert
+	EventConnectionDeleted    EventType = "connection.deleted"     // Verbindung gelöscht
+	EventConnectionKey        EventType = "connection.key"         // SSH-Key erzeugt
+	EventStatusFailed         EventType = "status.failed"          // Status: Fehler
+	EventStatusRecovered      EventType = "status.recovered"       // Wieder in Ordnung
 )
 
 type JobState string //@enum:type
@@ -113,4 +119,22 @@ const (
 	OrderLineEntry   OrderLineKind = "entry"   // Eintrag
 	OrderLineComment OrderLineKind = "comment" // Kommentar
 	OrderLineError   OrderLineKind = "error"   // unlesbar
+)
+
+type ConnectionType string //@enum:type
+
+const (
+	ConnectionTypeWebDAV  ConnectionType = "webdav"  // WebDAV
+	ConnectionTypeSCN     ConnectionType = "scn"     // SCN
+	ConnectionTypeGit     ConnectionType = "git"     // Git
+	ConnectionTypeYouTube ConnectionType = "youtube" // YouTube Data API
+	ConnectionTypeLLM     ConnectionType = "llm"     // LLM (OpenAI)
+)
+
+type StatusKind string //@enum:type
+
+const (
+	StatusKindJob     StatusKind = "job"     // Job
+	StatusKindOverdue StatusKind = "overdue" // Überfällig
+	StatusKindCustom  StatusKind = "custom"  // Modul
 )

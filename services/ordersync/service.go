@@ -13,6 +13,7 @@ import (
 	"yotto"
 	"yotto/db"
 	"yotto/models"
+	"yotto/services/connections"
 	"yotto/services/events"
 	"yotto/services/jobs"
 
@@ -23,6 +24,7 @@ type Service struct {
 	db     *db.Database
 	events *events.Service
 	jobs   *jobs.Service
+	conns  *connections.Service
 
 	// <data>/git: working copy "order", key file and known_hosts
 	gitDir string
@@ -35,8 +37,8 @@ type Service struct {
 	pushJob *jobs.Type[PushParams]
 }
 
-func New(d *db.Database, ev *events.Service, j *jobs.Service, dataDir string) *Service {
-	s := &Service{db: d, events: ev, jobs: j, gitDir: filepath.Join(dataDir, "git")}
+func New(d *db.Database, ev *events.Service, j *jobs.Service, conns *connections.Service, dataDir string) *Service {
+	s := &Service{db: d, events: ev, jobs: j, conns: conns, gitDir: filepath.Join(dataDir, "git")}
 	if j != nil {
 		s.registerJobs(j)
 	}

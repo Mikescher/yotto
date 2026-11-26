@@ -142,3 +142,9 @@ a.hc:hover .ct { color: var(--fg); }
   .cov .bar2 { display: none; }
 }
 .form textarea.pubkey { word-break: break-all; resize: vertical; }
+
+.conn-types { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-types .chip { height: 22px; padding: 0 9px; font-size: 12px; text-decoration: none; }
+.note.good { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.note.good .faint, .note.bad .faint { color: inherit; opacity: .75; }
+.conn-tbl td:first-child a { color: inherit; }

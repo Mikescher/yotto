@@ -66,17 +66,10 @@ func TestOrderPages(t *testing.T) {
 	}
 
 	settings := c.get("/admin/settings").Body.String()
-	for _, want := range []string{`id="order-repo"`, `name="s.order.git_remote"`, `name="s.order.git_branch"`, `Schlüssel erzeugen`} {
+	for _, want := range []string{`id="order-repo"`, `name="s.order.connection"`, `<option value="" selected>(keine)</option>`} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("settings page lacks %q", want)
 		}
-	}
-	if rec := c.post("/admin/settings/order-key", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("generate key: %d", rec.Code)
-	}
-	settings = c.get("/admin/settings?msg=key").Body.String()
-	if !strings.Contains(settings, "ssh-ed25519 ") || strings.Contains(settings, "PRIVATE KEY") {
-		t.Error("settings page must show the public key and only that")
 	}
 
 	if rec := c.post("/admin/playlists/"+string(pid)+"/order/push", url.Values{"_csrf": {csrf}}, nil); rec.Code != http.StatusSeeOther {

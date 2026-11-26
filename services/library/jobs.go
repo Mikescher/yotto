@@ -51,7 +51,8 @@ func (s *Service) registerJobs(j *jobs.Service) {
 			}
 			return jobs.Meta{Key: scanKey(p.PlaylistID), Title: pl.FullName(), PlaylistID: &p.PlaylistID}, nil
 		},
-		Run: s.runScanJob,
+		Run:          s.runScanJob,
+		ReportStatus: true,
 	})
 
 	s.scanAllJob = jobs.Register(j, jobs.Definition[ScanAllParams]{

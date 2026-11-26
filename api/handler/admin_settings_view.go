@@ -9,6 +9,7 @@ import (
 	"yotto/application"
 	"yotto/models"
 	"yotto/services/jobs"
+	"yotto/services/notify"
 	"yotto/services/settings"
 	"yotto/views"
 
@@ -45,14 +46,14 @@ func (h Handler) settingsData(ctx context.Context, input map[models.SettingKey]s
 	if err != nil {
 		return views.AdminSettingsData{}, err
 	}
-	d := views.AdminSettingsData{ForceDryRun: h.app.Conf.ForceDryRun, Namespace: h.app.Conf.Namespace, OrderSection: application.SectionOrder}
-	key, err := h.app.Order.PublicKey(ctx)
+	d := views.AdminSettingsData{ForceDryRun: h.app.Conf.ForceDryRun, Namespace: h.app.Conf.Namespace,
+		OrderSection: application.SectionOrder, NotifySection: application.SectionNotify}
+	fields, err := h.app.Settings.ResolvedFields(ctx)
 	if err != nil {
-		d.OrderKeyError = exerr.FromError(err).Message
+		return views.AdminSettingsData{}, err
 	}
-	d.OrderKey = key
 	idx := map[string]int{}
-	for _, f := range h.app.Settings.Fields() {
+	for _, f := range fields {
 		v := vals[f.Key]
 		if iv, ok := input[f.Key]; ok {
 			v = iv
@@ -70,8 +71,17 @@ func (h Handler) settingsData(ctx context.Context, input map[models.SettingKey]s
 	if err != nil {
 		return views.AdminSettingsData{}, err
 	}
+	failing, err := h.app.Notify.FailingStates(ctx)
+	if err != nil {
+		return views.AdminSettingsData{}, err
+	}
 	for _, s := range scheds {
 		row := views.ScheduleRow{ScheduleInfo: s, CronInput: s.Cron, EnabledInput: s.Enabled}
+		for _, st := range failing {
+			if st.Kind == models.StatusKindOverdue && st.Key == notify.OverdueKey(s.Key) {
+				row.Overdue = &st
+			}
+		}
 		if in, ok := schedInput[s.Key]; ok {
 			row.CronInput, row.EnabledInput = in.cron, in.enabled
 		}
@@ -132,8 +142,12 @@ func (h Handler) AdminSettingsSave(pctx ginext.PreContext) ginext.HTTPResponse {
 		return views.Render(ctx, views.AdminSettingsPage(d))
 	}
 
+	fields, err := h.app.Settings.ResolvedFields(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	// validate everything before anything is stored
-	for _, f := range h.app.Settings.Fields() {
+	for _, f := range fields {
 		if v, ok := input[f.Key]; ok {
 			if _, err := f.Normalize(v); err != nil {
 				return fail(err)
@@ -173,20 +187,6 @@ func (h Handler) AdminSettingsSave(pctx ginext.PreContext) ginext.HTTPResponse {
 		msg = "unchanged"
 	}
 	return ginext.Redirect(http.StatusSeeOther, "/admin/settings?msg="+msg)
-}
-
-// AdminSettingsOrderKey generates a new SSH key pair for the order repository.
-func (h Handler) AdminSettingsOrderKey(pctx ginext.PreContext) ginext.HTTPResponse {
-	ctx, _, errResp := pctx.IgnoreWrongContentType().Start()
-	if errResp != nil {
-		return *errResp
-	}
-	defer ctx.Cancel()
-
-	if _, err := h.app.Order.GenerateKey(ctx, actorID(ctx)); err != nil {
-		return ginext.Error(err)
-	}
-	return ginext.Redirect(http.StatusSeeOther, "/admin/settings?msg=key#order-repo")
 }
 
 func scheduleText(cron string, enabled bool) string {

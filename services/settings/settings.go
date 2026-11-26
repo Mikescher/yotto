@@ -43,6 +43,8 @@ type Field struct {
 	Unit     string
 	// KindSelect choices
 	Options []Option
+	// LoadOptions computes the choices when the page is built or saved (e.g. connections of a type).
+	LoadOptions func(ctx context.Context) ([]Option, error)
 	// Validate checks a normalised value (KindText) before it is stored; its error text is shown on the page.
 	Validate func(value string) error
 	// Apply runs after the value was stored, e.g. to reconfigure a running service.
@@ -71,6 +73,22 @@ func (s *Service) Fields() []Field {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]Field(nil), s.fields...)
+}
+
+// ResolvedFields returns the fields with the choices of LoadOptions filled in.
+func (s *Service) ResolvedFields(ctx context.Context) ([]Field, error) {
+	fields := s.Fields()
+	for i, f := range fields {
+		if f.LoadOptions == nil {
+			continue
+		}
+		opts, err := f.LoadOptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		fields[i].Options = opts
+	}
+	return fields, nil
 }
 
 // Init stores the default of every field that has no value yet.
@@ -153,8 +171,12 @@ func (s *Service) Save(ctx context.Context, values map[models.SettingKey]string,
 		f   Field
 		val string
 	}
+	fields, err := s.ResolvedFields(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var todo []pending
-	for _, f := range s.Fields() {
+	for _, f := range fields {
 		raw, ok := values[f.Key]
 		if !ok {
 			continue
@@ -176,7 +198,7 @@ func (s *Service) Save(ctx context.Context, values map[models.SettingKey]string,
 		if err := s.db.SetSetting(wctx, p.f.Key, p.val); err != nil {
 			return changes, err
 		}
-		c := Change{Key: string(p.f.Key), Label: p.f.Label, Old: current[p.f.Key], New: p.val}
+		c := Change{Key: string(p.f.Key), Label: p.f.Label, Old: p.f.display(current[p.f.Key]), New: p.f.display(p.val)}
 		if err := s.WriteChangeEvent(wctx, c, actor); err != nil {
 			return changes, err
 		}
@@ -201,6 +223,18 @@ func (s *Service) WriteChangeEvent(ctx context.Context, c Change, actor *models.
 		AccountID: actor,
 		Details:   map[string]any{"key": c.Key, "old": c.Old, "new": c.New},
 	})
+}
+
+// display maps a select value to its label for the change log.
+func (f Field) display(v string) string {
+	if f.Kind == KindSelect && v != "" {
+		for _, o := range f.Options {
+			if o.Value == v {
+				return o.Label
+			}
+		}
+	}
+	return v
 }
 
 func display(v string) string {

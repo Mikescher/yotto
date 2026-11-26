@@ -94,7 +94,7 @@ func run(dbPath string, dir string, runconfPath string, maps []legacy.PathMappin
 	}
 	defer func() { _ = d.Close() }()
 
-	svc := ordersync.New(d, events.New(d, nil), nil, "")
+	svc := ordersync.New(d, events.New(d, nil), nil, nil, "")
 	res, unassigned, err := legacy.ImportOrders(ctx, d, svc, rc, dir, maps)
 	if err != nil {
 		return false, err

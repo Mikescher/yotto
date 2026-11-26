@@ -20,10 +20,13 @@ const (
 	// GB of finished transcodes kept below /cache/transcode
 	SettingTranscodeCacheLimit SettingKey = "transcode.cache_limit_gb"
 
-	SettingOrderRemote SettingKey = "order.git_remote"
-	SettingOrderBranch SettingKey = "order.git_branch"
-	// OpenSSH private key (PEM) for the order repository; never shown in the UI
-	SettingOrderSSHKey SettingKey = "order.git_ssh_key"
+	// ConnectionID of the Git connection holding the order files ("" = no export)
+	SettingOrderConnection SettingKey = "order.connection"
+
+	// ConnectionID of the SCN connection for notifications ("" = none)
+	SettingNotifyConnection SettingKey = "notify.connection"
+	// a schedule is overdue after this many intervals without success
+	SettingNotifyOverdueIntervals SettingKey = "notify.overdue_intervals"
 )
 
 // SettingJobParallelism is the number of concurrent jobs in a worker pool.

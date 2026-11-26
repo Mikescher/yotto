@@ -59,7 +59,8 @@ func (s *Service) registerJobs(j *jobs.Service) {
 			}
 			return jobs.Meta{Key: playlistKey(p.PlaylistID), Title: pl.FullName(), PlaylistID: &p.PlaylistID}, nil
 		},
-		Run: s.runPlaylist,
+		Run:          s.runPlaylist,
+		ReportStatus: true,
 	})
 
 	s.videoJob = jobs.Register(j, jobs.Definition[VideoParams]{
