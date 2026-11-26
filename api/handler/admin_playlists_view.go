@@ -227,6 +227,7 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 				return ginext.Error(err)
 			}
 			_, sel.APISyncing = syncing[apisync.TypeSync+":"+string(sel.ID)]
+			sel.APISyncMassRemoval = sel.APISyncState != nil && sel.APISyncState.LastError != nil && apisync.IsMassRemoval(*sel.APISyncState.LastError)
 		}
 		if sel.YouTubeConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeYouTube); err != nil {
 			return ginext.Error(err)
@@ -432,16 +433,22 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "saved"))
 }
 
-// AdminPlaylistAPISync queues a sync of the playlist with the YouTube API.
+type apisyncForm struct {
+	Accept bool `form:"accept"`
+}
+
+// AdminPlaylistAPISync queues a sync of the playlist with the YouTube API; accept=1 takes over a mass removal the
+// last sync refused.
 func (h Handler) AdminPlaylistAPISync(pctx ginext.PreContext) ginext.HTTPResponse {
 	var u playlistURI
-	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	var f apisyncForm
+	ctx, _, errResp := pctx.URI(&u).Form(&f).IgnoreWrongContentType().Start()
 	if errResp != nil {
 		return *errResp
 	}
 	defer ctx.Cancel()
 
-	if _, err := h.app.APISync.EnqueueSync(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+	if _, err := h.app.APISync.EnqueueSync(ctx, u.ID, f.Accept, jobs.Options{AccountID: actorID(ctx)}); err != nil {
 		if exerr.IsType(err, yotto.ErrEntityNotFound) {
 			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
 		}

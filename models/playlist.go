@@ -79,6 +79,12 @@ func (p PlaylistOverview) HasAPISync() bool {
 	return p.APISync != nil && p.APISync.Enabled
 }
 
+// HasSyncedAPI: the API sync is on and its stored state comes from a successful sync, not only from an imported or
+// seeded TVC file.
+func (p PlaylistOverview) HasSyncedAPI() bool {
+	return p.HasAPISync() && p.APISync.LastSuccessAt != nil
+}
+
 // APIOnly: the playlist is browsed as its YouTube list, without local files.
 func (p PlaylistOverview) APIOnly() bool {
 	return !p.HasLibrary() && p.HasAPISync()

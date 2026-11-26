@@ -83,7 +83,7 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 
 Video-Zuordnung zwischen Datei und API-Eintrag läuft über die YouTube-ID aus `info.json`. Dadurch zeigt die UI
 **"auf YT gelöscht"** (Datei da, API sagt entfernt/"Deleted video") und **"ausstehend"** (API kennt es, Datei fehlt;
-Platzhalter-Karte mit YouTube-Link, nur bei aktivem API-Sync). Eine Playlist mit API-Sync, aber ohne Bibliothek ist trotzdem
+Platzhalter-Karte mit YouTube-Link, nur bei aktivem API-Sync nach einem erfolgreichen Lauf). Eine Playlist mit API-Sync, aber ohne Bibliothek ist trotzdem
 ansehbar: alle Einträge, die die YouTube-Playlist je hatte, als Platzhalter (gelöschte mit ihrem letzten echten Titel).
 
 ### Änderungslog
@@ -126,7 +126,8 @@ services/
   ytdlp/                     Installation/Update, Ausführung, Fortschritt, Teil-Dateien aufräumen
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos)
-  apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich
+  apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich;
+                             verschwindet mehr als die Hälfte auf einmal, Abbruch bis zur Bestätigung im Formular
   tvc/                       TVC-Snapshot lesen/schreiben (Format von yt-playlist-dl)
   connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
                              Test je Typ, typisierter Zugriff (WebDAV(), SCNClient(), Git(), YouTube(), LLM()), Explain() für Fehlertexte

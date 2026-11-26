@@ -41,7 +41,7 @@ func (s *Service) runSync(ctx context.Context, r *jobs.Run, p SyncParams) error 
 		return jobs.Skip("API-Sync ist für diese Playlist aus")
 	}
 	start := s.now()
-	changed, err := s.sync(ctx, r, *pl, *cfg, start)
+	changed, err := s.sync(ctx, r, *pl, *cfg, start, p.AcceptRemovals)
 	var text *string
 	if err != nil && !jobs.IsSkip(err) {
 		text = new(jobs.ErrorText(err))
@@ -56,7 +56,7 @@ func explain(t models.ConnectionType, err error) error {
 	return exerr.Wrap(err, connections.Explain(t, err)).Build()
 }
 
-func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, start time.Time) (bool, error) {
+func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, start time.Time, acceptRemovals bool) (bool, error) {
 	dry := r.DryRun(ctx) || cfg.DryRun
 	if dry {
 		r.Logf("Dry-Run: der Stand wird gespeichert, aber keine TVC-Datei geschrieben und keine Benachrichtigung gesendet")
@@ -105,6 +105,11 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		// the legacy script failed on an empty list as well; a glitch must not mark every video as removed
 		return false, exerr.New(yotto.ErrExternal, "YouTube liefert die Playlist leer; der Stand wird nicht übernommen.").Build()
 	}
+	if len(old) == 0 && tvcErr != nil {
+		// the latest TVC file is the baseline of the first sync; without it removals since the legacy script's last run
+		// would be lost
+		return false, tvcErr
+	}
 	if len(old) == 0 && folder != nil && folder.videos != nil {
 		if old, err = s.seedFromTVC(ctx, r, pl.ID, folder); err != nil {
 			return false, err
@@ -120,6 +125,12 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		snap.Entries[i] = e
 	}
 	d := computeDiff(pl.ID, old, snap)
+	if n, mass := massRemoval(d); mass {
+		if !acceptRemovals {
+			return false, exerr.New(yotto.ErrExternal, fmt.Sprintf("%s: %d von %d Videos auf einmal entfernt oder nicht verfügbar; der Stand wird nicht übernommen und nichts gemeldet. Ist das richtig, im Playlist-Formular „Trotzdem übernehmen“.", MassRemovalMessage, n, len(d.Prev))).Build()
+		}
+		r.Warnf("%d von %d Videos auf einmal entfernt oder nicht verfügbar: manuell bestätigt", n, len(d.Prev))
+	}
 	s.fillDetails(ctx, r, yt, &d, start)
 	s.logDiff(r, d)
 
@@ -171,6 +182,24 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 	}
 	r.SetResult(result)
 	return d.Changed() || d.Initial, nil
+}
+
+// MassRemovalMessage starts the error of a sync that stopped because most of the playlist vanished at once.
+const MassRemovalMessage = "Massenhafte Löschung"
+
+// massRemovalMin is the number of removals below which a sync is never taken for a glitch.
+const massRemovalMin = 5
+
+// massRemoval reports the number of real removals and whether they exceed half of the stored playlist: more likely a
+// broken API response than a real change, so neither stored nor notified without confirmation.
+func massRemoval(d Diff) (int, bool) {
+	n := len(d.Removed)
+	return n, !d.Initial && n >= massRemovalMin && 2*n > len(d.Prev)
+}
+
+// IsMassRemoval reports whether a stored sync error is the mass-removal stop.
+func IsMassRemoval(errText string) bool {
+	return strings.HasPrefix(errText, MassRemovalMessage)
 }
 
 // displayOrder is the playlist order of ids listed by API position.

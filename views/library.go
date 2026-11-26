@@ -96,7 +96,7 @@ func (d LibraryPageData) statusFilters() []statusFilter {
 	if d.HasYT {
 		res = append(res, statusFilter{"gone", "Gelöscht"})
 	}
-	if d.Playlist != nil && !d.APIOnly() && d.Playlist.HasAPISync() {
+	if d.Playlist != nil && !d.APIOnly() && d.Playlist.HasSyncedAPI() {
 		res = append(res, statusFilter{"pending", "Ausstehend"})
 	}
 	return res
@@ -336,7 +336,7 @@ func videoCardAttrs(v models.VideoListItem, m *models.PreviewMeta, now time.Time
 	if v.Duration != nil {
 		a["data-du"] = strconv.Itoa(library.DurationSeconds(*v.Duration))
 	}
-	if library.IsNew(v, now) {
+	if f := videoFlag(v, now); f != nil && f.Label == "neu" {
 		a["data-n"] = "1"
 	}
 	if v.GoneOnYT() {

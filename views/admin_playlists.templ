@@ -186,6 +186,10 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			<form id="pl-apisync" method="post" action={ templ.URL(f.path("apisync/sync")) }>
 				@CSRFField()
 			</form>
+			<form id="pl-apisync-accept" method="post" action={ templ.URL(f.path("apisync/sync")) } data-ctrl="confirm" data-confirm="Der letzte Sync hat über die Hälfte der Playlist als entfernt gesehen. Wirklich übernehmen und für jedes Video eine Benachrichtigung senden?">
+				@CSRFField()
+				<input type="hidden" name="accept" value="1"/>
+			</form>
 			<form id="pl-delete" method="post" action={ templ.URL(f.path("delete")) } data-ctrl="confirm" data-confirm={ "Playlist „" + f.Title() + "“ löschen? Die Dateien bleiben unangetastet, yotto vergisst nur die Playlist und ihre Videos." }>
 				@CSRFField()
 			</form>
@@ -427,6 +431,13 @@ templ apisyncModule(f PlaylistForm) {
 						}
 						<button class="btn" type="submit" form="pl-apisync" disabled?={ !f.APISync.Enabled || f.APISyncing } title="Playlist jetzt abgleichen (kostet Quota)">Jetzt synchronisieren</button>
 					</div>
+					if f.APISyncMassRemoval {
+						<span class="lbl">Gestoppt</span>
+						<div class="sw-row">
+							<span class="warn-text">{ *f.APISyncState.LastError }</span>
+							<button class="btn" type="submit" form="pl-apisync-accept" disabled?={ !f.APISync.Enabled || f.APISyncing }>Trotzdem übernehmen</button>
+						</div>
+					}
 				}
 			</div>
 		</div>

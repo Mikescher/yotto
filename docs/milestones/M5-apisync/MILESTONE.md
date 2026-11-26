@@ -18,6 +18,7 @@ in die Nextcloud geschrieben. Die UI zeigt gelöschte und ausstehende Videos, di
 - [x] SCN nur für "wirklich entfernt" (exakt die Regel aus dem Skript, keine Wiederholung bei bereits markierten)
 - [x] Events: neues Video in Playlist, als gelöscht markiert, Titel geändert, TVC aktualisiert
 - [x] Zeitplan je Playlist (Default täglich 23:30), Dry-Run beachten
+- [x] Schutz vor Massen-„Löschung“: mehr als die Hälfte auf einmal weg → Abbruch ohne Speichern/SCN, „Trotzdem übernehmen“ im Formular
 
 ### Reihenfolge aus YouTube
 - [x] "Playlist-Reihenfolge" nutzt die API-Position; Videos ohne API-Eintrag (z. B. kuratierte `.info.toml`-Videos)

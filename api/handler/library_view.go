@@ -136,7 +136,7 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		if err != nil {
 			return ginext.Error(err)
 		}
-		lv = apisync.AnnotateLibrary(vids, items, cur.HasAPISync())
+		lv = apisync.AnnotateLibrary(vids, items, cur.HasSyncedAPI())
 		lib := cur.Library
 		def = views.LibraryState{
 			View:  library.ListView(lib.DefaultView),
@@ -191,6 +191,9 @@ func (h Handler) SearchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	ids := make([]models.PlaylistID, 0, len(pls))
 	names := make(map[models.PlaylistID]string, len(pls))
 	for _, p := range pls {
+		if !p.HasLibrary() {
+			continue
+		}
 		ids = append(ids, p.ID)
 		names[p.ID] = p.FullName()
 	}

@@ -115,3 +115,50 @@ func TestAPIOnlyPlaylist(t *testing.T) {
 		}
 	}
 }
+
+// A library switched off stays out of search and descriptions even while the playlist is browsable as its YouTube list.
+func TestAPIOnlyHidesFormerLibrary(t *testing.T) {
+	c, pw, app := setupApp(t)
+	login(t, c, pw)
+	ctx := context.Background()
+	pid, _ := libraryFixture(t, app)
+	if body := c.get("/search?q=Alles").Body.String(); !strings.Contains(body, "Über Alles") {
+		t.Fatal("fixture video not found by search")
+	}
+	enableAPISync(t, app, pid)
+	lib, err := app.DB.GetPlaylistLibrary(ctx, pid)
+	if err != nil || lib == nil {
+		t.Fatal(err)
+	}
+	lib.Enabled = false
+	if err := app.DB.SavePlaylistLibrary(ctx, *lib); err != nil {
+		t.Fatal(err)
+	}
+	if body := c.get("/search?q=Alles").Body.String(); strings.Contains(body, "Über Alles") {
+		t.Error("search shows a video of a switched-off library")
+	}
+	if code := c.get("/api/playlists/" + string(pid) + "/descriptions").Code; code != 404 {
+		t.Errorf("descriptions of a switched-off library: %d", code)
+	}
+}
+
+// Entries without a file are only "pending" once a sync has confirmed the imported state.
+func TestPendingNeedsSuccessfulSync(t *testing.T) {
+	c, pw, app := setupApp(t)
+	login(t, c, pw)
+	ctx := context.Background()
+	pid, _ := libraryFixture(t, app)
+	a := models.NewPlaylistAPISync(pid)
+	a.Enabled = true
+	if err := app.DB.SavePlaylistAPISyncConfig(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	importTVC(t, app, pid, tvcSnap(time.Date(2016, 3, 1, 12, 0, 0, 0, time.Local), tvc.Video{ID: "pend1", Title: "Noch nicht geladen"}))
+	if body := c.get("/p/" + string(pid)).Body.String(); strings.Contains(body, `data-yt="pend1"`) || strings.Contains(body, `data-value="pending"`) {
+		t.Error("pending placeholder before the first sync")
+	}
+	enableAPISync(t, app, pid)
+	if body := c.get("/p/" + string(pid)).Body.String(); !strings.Contains(body, `data-yt="pend1"`) {
+		t.Error("pending placeholder missing after a sync")
+	}
+}

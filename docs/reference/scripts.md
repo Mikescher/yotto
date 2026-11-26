@@ -52,7 +52,9 @@ Die Originale liegen in `_references/` (gitignored, enthalten Zugangsdaten – n
   ```
   (3 Leerzeichen vor `"videos"`, 6 vor Einträgen, 3 Leerzeichen nach `"id": "…",`, nur `\` und `"` escaped, kein `\n` am Ende der letzten Zeile außer dem von print).
 - "Wirklich entfernt" (→ SCN `@YT-TVC`): ID verschwindet ODER Titel wechselt **zu** "Deleted video"/"Private video".
-  Reine Titeländerungen und bereits markierte Videos lösen keine Nachricht aus.
+  Reine Titeländerungen, Wechsel zwischen den Markern und Videos, die markiert *bleiben*, lösen keine Nachricht aus.
+  Verschwindet die ID eines schon markierten Eintrags später, ist das wieder „ID weg“ → SCN mit Titel „Deleted video“.
+  Verglichen wird gegen die letzte Datei im Ordner, je Eintrag der alten Datei (doppelt gelistete ID → zwei SCN).
 - Playlists: yt_favorites, yt_shorts, yt_kids, yt_anime, yt_vbt, yt_music, yt_talks, yt_demo.
 - Historie: z. B. `yt_favorites.json/` enthält 786 Dateien seit 2015 → Titelhistorie für Import nutzbar.
 

@@ -24,7 +24,7 @@ func (h Handler) PlaylistDescriptions(pctx ginext.PreContext) ginext.HTTPRespons
 	}
 	visible := false
 	for _, p := range pls {
-		visible = visible || string(p.ID) == u.ID
+		visible = visible || (string(p.ID) == u.ID && p.HasLibrary())
 	}
 	if !visible {
 		return ginext.JSON(http.StatusNotFound, map[string]any{"errorcode": "PLAYLIST_NOT_FOUND"})

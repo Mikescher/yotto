@@ -55,10 +55,12 @@ type PlaylistForm struct {
 	// APISyncState is the stored module including its sync state (nil = never configured)
 	APISyncState *models.PlaylistAPISync
 	APISyncing   bool
-	YTCounts     *db.YTCounts
-	YouTubeConns []models.Connection
-	WebDAVConns  []models.Connection
-	Quota        []db.APIQuota
+	// APISyncMassRemoval: the last sync refused a mass removal and waits for confirmation
+	APISyncMassRemoval bool
+	YTCounts           *db.YTCounts
+	YouTubeConns       []models.Connection
+	WebDAVConns        []models.Connection
+	Quota              []db.APIQuota
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }

@@ -36,6 +36,8 @@ COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=builder /build/_build/yotto /usr/local/bin/yotto
 
 ENV CONF_NS=production
+# cron times, TVC file names and the order file stamps are local time, like the legacy scripts
+ENV TZ=Europe/Berlin
 
 WORKDIR /app
 
