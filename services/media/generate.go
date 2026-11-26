@@ -32,9 +32,11 @@ func (st *videoState) needProbe(w Want) bool {
 	return w.Force || p == nil || !p.Fresh(st.src.Size, st.src.MTime) || (w.Retry && p.Error != nil)
 }
 
-// needThumb and needPreview are false without a file hash: cache files are stored under it.
+// needThumb and needPreview are false without a file hash: cache files are stored under it. Thumbnails also wait
+// for the scan to record the source signature.
 func (st *videoState) needThumb(w Want) bool {
-	return w.Thumb && st.src.Hash != "" && (w.Force || ThumbStale(st.src, st.entries) || (w.Retry && ThumbFailed(st.entries)))
+	return w.Thumb && st.src.Hash != "" && st.src.ThumbSig != "" &&
+		(w.Force || ThumbStale(st.src, st.entries) || (w.Retry && ThumbFailed(st.src, st.entries)))
 }
 
 func (st *videoState) needPreview(w Want) bool {

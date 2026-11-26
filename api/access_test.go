@@ -77,7 +77,7 @@ func newAccessFixture(t *testing.T) accessFixture {
 	for v, prefix := range map[*models.Video]string{&f.kidsVid: "KIDS", &f.favVid: "FAV"} {
 		*v = withHash(t, app.DB, *v)
 		putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-			Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s", ".webp")),
+			Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: "s-" + *v.ThumbSig, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s-"+*v.ThumbSig, ".webp")),
 			CreatedAt: created,
 		}, prefix+"THUMB-s")
 		meta := `{"frames":1,"cols":1,"rows":1,"w":320,"h":180,"step":1,"times":[0]}`

@@ -40,16 +40,11 @@ func ThumbSource(src Source) string {
 	return ""
 }
 
-// ThumbStale reports whether the s/m entries are missing, or were made from a frame while the video has a sidecar
-// image now. A thumbnail from any sidecar serves every video with the same file, so copies and renamed files with
-// differently named (or no) sidecars do not regenerate each other's thumbnails.
+// ThumbStale reports whether the s/m entries of the video's current thumbnail source are missing. The source is
+// part of the variant: a replaced, added or removed sidecar names other entries, the old ones become orphans.
 func ThumbStale(src Source, entries []models.CacheEntry) bool {
 	for _, want := range thumbVariants {
-		e := findEntry(entries, models.CacheKindThumb, want.name)
-		if e == nil {
-			return true
-		}
-		if ThumbSource(src) != "" && thumbMetaSource(e.Meta) == "" {
+		if findEntry(entries, models.CacheKindThumb, src.ThumbVariant(want.name)) == nil {
 			return true
 		}
 	}
@@ -57,8 +52,8 @@ func ThumbStale(src Source, entries []models.CacheEntry) bool {
 }
 
 // ThumbFailed reports a stored failure (when ThumbStale is false); skipped unless retrying.
-func ThumbFailed(entries []models.CacheEntry) bool {
-	e := findEntry(entries, models.CacheKindThumb, models.ThumbSmall)
+func ThumbFailed(src Source, entries []models.CacheEntry) bool {
+	e := findEntry(entries, models.CacheKindThumb, src.ThumbVariant(models.ThumbSmall))
 	return e != nil && e.Path == nil
 }
 
@@ -116,19 +111,18 @@ func (s *Service) thumb(ctx context.Context, lg Log, src Source, duration float6
 		return nil, err
 	}
 	// a failed forced re-render keeps valid thumbnails
-	if !ThumbStale(src, entries) && !ThumbFailed(entries) && findEntry(entries, models.CacheKindThumb, models.ThumbMedium).Path != nil {
+	if !ThumbStale(src, entries) && !ThumbFailed(src, entries) && findEntry(entries, models.CacheKindThumb, src.ThumbVariant(models.ThumbMedium)).Path != nil {
 		return nil, lastErr
 	}
 
 	now := s.now()
-	// the source is kept, so a sidecar that appears later is tried again
 	failMeta, err := json.Marshal(models.ThumbMeta{Source: ThumbSource(src)})
 	if err != nil {
 		return nil, exerr.Wrap(err, "failed to encode thumb meta").Build()
 	}
 	for _, v := range thumbVariants {
 		if err := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v.name,
+			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: src.ThumbVariant(v.name),
 			Meta: new(string(failMeta)), Error: new(ErrorText(lastErr)), CreatedAt: now,
 		}); err != nil {
 			return nil, err
@@ -175,7 +169,7 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 			"[a]scale=w='min(iw,"+strconv.Itoa(ThumbWidthS)+")':h=-2[s];"+
 			"[b]scale=w='min(iw,"+strconv.Itoa(ThumbWidthM)+")':h=-2[m]")
 	for i, v := range thumbVariants {
-		rels[i] = CachePath(models.CacheKindThumb, src.Hash, v.name, ".webp")
+		rels[i] = CachePath(models.CacheKindThumb, src.Hash, src.ThumbVariant(v.name), ".webp")
 		dir, err := s.shardDir(rels[i])
 		if err != nil {
 			return nil, err
@@ -205,7 +199,7 @@ func (s *Service) renderThumb(ctx context.Context, lg Log, src Source, meta mode
 		tmps[i] = ""
 		total += fi.Size()
 		if err := s.db.UpsertCacheEntry(ctx, models.CacheEntry{
-			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v.name, Path: new(rels[i]), Size: fi.Size(),
+			Hash: src.Hash, Kind: models.CacheKindThumb, Variant: src.ThumbVariant(v.name), Path: new(rels[i]), Size: fi.Size(),
 			Meta: new(string(rawMeta)), CreatedAt: now,
 		}); err != nil {
 			return nil, err

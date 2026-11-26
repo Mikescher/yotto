@@ -26,11 +26,13 @@ func (d *Database) CountVideosPerPlaylist(ctx context.Context) ([]PlaylistVideoC
 }
 
 // CacheKindStats aggregates the cache index of one playlist (or of the whole cache) and kind.
-//   - Files/Size: entries with a file belonging to the playlist's file hashes (a file shared by two playlists counts
-//     in both; the total counts it once).
-//   - OK: present videos with a file (thumb: variant s; transcode: usable by the given profile or legacy).
+//   - Files/Size: entries with a file belonging to the playlist's file hashes, thumbnails only in the variants of
+//     its videos' sources (a file shared by two playlists counts in both; the total counts it once).
+//   - OK: present videos with a file (thumb: variant s of the current source; transcode: usable by the given
+//     profile or legacy).
 //   - Errors: present videos whose last attempt failed.
-//   - Orphans/OrphanSize (total only): files whose hash no present video has, and transcodes no profile uses any more.
+//   - Orphans/OrphanSize (total only): files no present video has (see cacheOwnerSQL), and transcodes no profile
+//     uses any more.
 type CacheKindStats struct {
 	PlaylistID models.PlaylistID `db:"playlist_id"`
 	Kind       models.CacheKind  `db:"kind"`
@@ -45,19 +47,27 @@ type CacheKindStats struct {
 // cacheUsableSQL: a file the player would use (transcodes: current profile and settings, or legacy).
 const cacheUsableSQL = `(c.kind <> 'transcode' OR c.variant = 'legacy' OR (c.variant = :tv AND json_extract(c.meta, '$.sig') = :sig))`
 
+// cacheOwnerSQL: video v has entry c, i.e. its file hash and, for thumbnails, the variant of its current source.
+const cacheOwnerSQL = `v.file_hash = c.hash AND (c.kind <> 'thumb' OR c.variant IN ('s-' || v.thumb_sig, 'm-' || v.thumb_sig))`
+
 // cacheOrphanSQL: what "Verwaiste löschen" removes (see media.orphanFile).
-const cacheOrphanSQL = `(NOT EXISTS (SELECT 1 FROM videos v WHERE v.file_hash = c.hash AND v.missing_since IS NULL) OR NOT ` + cacheUsableSQL + `)`
+const cacheOrphanSQL = `(NOT EXISTS (SELECT 1 FROM videos v WHERE ` + cacheOwnerSQL + ` AND v.missing_since IS NULL) OR NOT ` + cacheUsableSQL + `)`
 
 // CacheStats aggregates cache_entries per playlist and kind, for the cache page; tv/sig are variant and signature
 // of the current transcode profile. Orphans are not assigned to playlists (see CacheTotals).
 func (d *Database) CacheStats(ctx context.Context, tv string, sig string) ([]CacheKindStats, error) {
 	files, err := sq.QueryAll[CacheKindStats](ctx, d.sq, `
-		SELECT pv.playlist_id, c.kind, COUNT(c.path) AS files,
-		       COALESCE(SUM(CASE WHEN c.path IS NOT NULL THEN c.size END), 0) AS size,
+		SELECT playlist_id, kind, COUNT(path) AS files,
+		       COALESCE(SUM(CASE WHEN path IS NOT NULL THEN size END), 0) AS size,
 		       0 AS ok, 0 AS errors, 0 AS orphans, 0 AS orphan_size
-		FROM (SELECT DISTINCT playlist_id, file_hash FROM videos WHERE file_hash IS NOT NULL) pv
-		JOIN cache_entries c ON c.hash = pv.file_hash
-		GROUP BY pv.playlist_id, c.kind`, sq.PP{}, sq.SModeExtended, sq.Safe)
+		FROM (SELECT pv.playlist_id, c.kind, c.path, c.size
+		      FROM (SELECT DISTINCT playlist_id, file_hash FROM videos WHERE file_hash IS NOT NULL) pv
+		      JOIN cache_entries c ON c.hash = pv.file_hash AND c.kind <> 'thumb'
+		      UNION ALL
+		      SELECT pv.playlist_id, c.kind, c.path, c.size
+		      FROM (SELECT DISTINCT playlist_id, file_hash, thumb_sig FROM videos WHERE file_hash IS NOT NULL AND thumb_sig IS NOT NULL) pv
+		      JOIN cache_entries c ON c.hash = pv.file_hash AND c.kind = 'thumb' AND c.variant IN ('s-' || pv.thumb_sig, 'm-' || pv.thumb_sig))
+		GROUP BY playlist_id, kind`, sq.PP{}, sq.SModeExtended, sq.Safe)
 	if err != nil {
 		return nil, dbErr(err, "failed to aggregate the cache index")
 	}
@@ -66,7 +76,7 @@ func (d *Database) CacheStats(ctx context.Context, tv string, sig string) ([]Cac
 		       COALESCE(SUM(c.path IS NOT NULL AND `+cacheUsableSQL+`), 0) AS ok,
 		       COALESCE(SUM(c.path IS NULL AND `+cacheUsableSQL+`), 0) AS errors,
 		       0 AS orphans, 0 AS orphan_size
-		FROM videos v JOIN cache_entries c ON c.hash = v.file_hash AND (c.kind <> 'thumb' OR c.variant = 's')
+		FROM videos v JOIN cache_entries c ON c.hash = v.file_hash AND (c.kind <> 'thumb' OR c.variant = 's-' || v.thumb_sig)
 		WHERE v.missing_since IS NULL AND v.file_hash IS NOT NULL
 		GROUP BY v.playlist_id, c.kind`, sq.PP{"tv": tv, "sig": sig}, sq.SModeExtended, sq.Safe)
 	if err != nil {
@@ -107,7 +117,7 @@ func (d *Database) CacheTotals(ctx context.Context, tv string, sig string) ([]Ca
 	return r, nil
 }
 
-// CacheFileRow is an indexed entry with the number of videos that have its hash.
+// CacheFileRow is an indexed entry with the number of videos that have it (see cacheOwnerSQL).
 type CacheFileRow struct {
 	Hash      string           `db:"hash"`
 	Kind      models.CacheKind `db:"kind"`
@@ -116,15 +126,15 @@ type CacheFileRow struct {
 	Size      int64            `db:"size"`
 	Meta      *string          `db:"meta"`
 	CreatedAt int64            `db:"created_at"`
-	// Videos counts all rows with the hash (also missing ones), Present those on disk.
+	// Videos counts all rows that have the entry (also missing ones), Present those on disk.
 	Videos  int64 `db:"videos"`
 	Present int64 `db:"present"`
 }
 
 const cacheFileSelect = `
 	SELECT c.hash, c.kind, c.variant, c.path, c.size, c.meta, c.created_at,
-	       (SELECT COUNT(*) FROM videos v WHERE v.file_hash = c.hash) AS videos,
-	       (SELECT COUNT(*) FROM videos v WHERE v.file_hash = c.hash AND v.missing_since IS NULL) AS present
+	       (SELECT COUNT(*) FROM videos v WHERE ` + cacheOwnerSQL + `) AS videos,
+	       (SELECT COUNT(*) FROM videos v WHERE ` + cacheOwnerSQL + ` AND v.missing_since IS NULL) AS present
 	FROM cache_entries c`
 
 // ListCacheFiles returns every entry (also failures) with its video counts; times stay unix millis for comparison.

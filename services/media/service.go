@@ -131,6 +131,8 @@ type Source struct {
 	MTime      time.Time
 	// ThumbPath is the sidecar image relative to Root.
 	ThumbPath *string
+	// ThumbSig is the source signature of the thumbnail (models.ThumbSig), "" until a scan recorded it.
+	ThumbSig string
 	// InfoDuration comes from info.json/info.toml; the probe duration wins.
 	InfoDuration *float64
 	// Hash is the SHA-256 of the file (videos.file_hash), "" until computed; cache files need it.
@@ -140,8 +142,20 @@ type Source struct {
 func sourceOf(v models.Video, root string) Source {
 	return Source{
 		ID: v.ID, PlaylistID: v.PlaylistID, Title: v.Title, Root: root, RelPath: v.RelPath, Size: v.Size, MTime: v.MTime,
-		ThumbPath: v.ThumbPath, InfoDuration: v.Duration, Hash: v.CacheHash(),
+		ThumbPath: v.ThumbPath, ThumbSig: deref(v.ThumbSig), InfoDuration: v.Duration, Hash: v.CacheHash(),
 	}
+}
+
+// ThumbVariant is the cache variant of thumbnail size s/m from the video's current source.
+func (src Source) ThumbVariant(size string) string {
+	return models.ThumbVariant(size, src.ThumbSig)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // abs resolves a path below the library root; the scanner only records local paths, this guards the invariant.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -402,10 +403,42 @@ func TestAutoMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the media job after the rescan renders thumbnails from the sidecars, the export then finds nothing to do
-	if len(exports) == 0 || exports[0].ParentID == nil {
+	if len(exports) != 2 || exports[0].ParentID == nil {
 		t.Fatalf("export jobs %v", exports)
 	}
+	if n := f.countEvents(models.EventThumbExported); n != 2 {
+		t.Fatalf("%d thumb_exported events", n)
+	}
+	a := f.video("a.mp4")
+	if a.ThumbSig == nil || !strings.HasPrefix(*a.ThumbSig, "png-") {
+		t.Fatalf("thumb sig of a.mp4 = %v", a.ThumbSig)
+	}
+	m, err := f.db.GetCacheEntry(f.ctx, a.CacheHash(), models.CacheKindThumb, models.ThumbVariant(models.ThumbMedium, *a.ThumbSig))
+	if err != nil || m == nil || m.Path == nil || m.Meta == nil || !strings.Contains(*m.Meta, `"source":"a.png"`) {
+		t.Fatalf("thumbnail of a.mp4 from the exported sidecar: %+v %v", m, err)
+	}
+
+	// a rescan without changes starts nothing new; the frame thumbnails of before are orphans
+	f.scanAndThumbs()
+	if again, err := f.db.ListJobs(f.ctx, db.JobFilter{Types: []string{TypePlaylist}, Limit: 10}); err != nil || len(again) != 2 {
+		t.Fatalf("export jobs after a rescan: %d %v", len(again), err)
+	}
+	res, err := f.media.ReconcileCache(f.ctx, nopLog{})
+	if err != nil || res.Unowned != 4 {
+		t.Fatalf("frame thumbnails of a.mp4 and sub/b.mkv must be orphaned: %+v %v", res, err)
+	}
+	if n := f.pending(); n != 0 {
+		t.Fatalf("pending after the cleanup = %d", n)
+	}
 }
+
+type nopLog struct{}
+
+func (nopLog) Logf(string, ...any)         {}
+func (nopLog) Warnf(string, ...any)        {}
+func (nopLog) Errorf(string, ...any)       {}
+func (nopLog) LogCommand(string, []string) {}
+func (nopLog) LogOutput(string)            {}
 
 func TestValidate(t *testing.T) {
 	ctx := context.Background()

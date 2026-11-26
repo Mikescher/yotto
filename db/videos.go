@@ -103,8 +103,8 @@ const videoListColumns = `v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.sc
 
 const videoListFrom = `videos v
 	LEFT JOIN video_probes pr ON pr.video_id = v.id
-	LEFT JOIN cache_entries ts ON ts.hash = v.file_hash AND ts.kind = 'thumb' AND ts.variant = 's' AND ts.path IS NOT NULL
-	LEFT JOIN cache_entries tm ON tm.hash = v.file_hash AND tm.kind = 'thumb' AND tm.variant = 'm' AND tm.path IS NOT NULL
+	LEFT JOIN cache_entries ts ON ts.hash = v.file_hash AND ts.kind = 'thumb' AND ts.variant = 's-' || v.thumb_sig AND ts.path IS NOT NULL
+	LEFT JOIN cache_entries tm ON tm.hash = v.file_hash AND tm.kind = 'thumb' AND tm.variant = 'm-' || v.thumb_sig AND tm.path IS NOT NULL
 	LEFT JOIN cache_entries pv ON pv.hash = v.file_hash AND pv.kind = 'preview' AND pv.variant = '' AND pv.path IS NOT NULL`
 
 // ListLibraryVideos returns the videos of a playlist that are present on disk.
@@ -157,6 +157,7 @@ type VideoFile struct {
 	Size            int64             `db:"size"`
 	MTime           time.Time         `db:"mtime"`
 	ThumbPath       *string           `db:"thumb_path"`
+	ThumbSig        *string           `db:"thumb_sig"`
 	ScanSig         string            `db:"scan_sig"`
 	FileHash        *string           `db:"file_hash"`
 	MissingSince    *time.Time        `db:"missing_since"`
@@ -167,7 +168,7 @@ type VideoFile struct {
 
 func (d *Database) GetVideoFile(ctx context.Context, id models.VideoID) (*VideoFile, error) {
 	r, err := sq.QuerySingleOpt[VideoFile](ctx, d.sq, `
-		SELECT v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.thumb_path, v.scan_sig, v.file_hash, v.missing_since, l.path AS root,
+		SELECT v.id, v.playlist_id, v.rel_path, v.size, v.mtime, v.thumb_path, v.thumb_sig, v.scan_sig, v.file_hash, v.missing_since, l.path AS root,
 		       p.enabled AS playlist_enabled, l.enabled AS library_enabled
 		FROM videos v
 		JOIN playlists p ON p.id = v.playlist_id

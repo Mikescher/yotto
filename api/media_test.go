@@ -46,7 +46,7 @@ func TestMediaCacheRoutes(t *testing.T) {
 	created := time.UnixMilli(1_790_000_000_000)
 
 	thumb := putCacheFile(t, app.DB, app.Conf.CacheDir, models.CacheEntry{
-		Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: models.ThumbSmall, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s", ".webp")),
+		Hash: *v.FileHash, Kind: models.CacheKindThumb, Variant: "s-" + *v.ThumbSig, Path: new(media.CachePath(models.CacheKindThumb, *v.FileHash, "s-"+*v.ThumbSig, ".webp")),
 		CreatedAt: created,
 	}, "RIFFxxxxWEBP")
 	meta := `{"frames":8,"cols":8,"rows":1,"w":320,"h":180,"step":2.5,"times":[0,2.5,5,7.5,10,12.5,15,17.5]}`

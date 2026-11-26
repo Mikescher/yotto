@@ -73,12 +73,12 @@ func TestCacheFiguresReconcileOrphans(t *testing.T) {
 	frameMeta := new(`{"source":"","w":0,"h":0}`)
 
 	// a: complete thumbnails and preview, a transcode made with other settings (unused)
-	f.cacheFile(a, models.CacheKindThumb, models.ThumbSmall, ".webp", 100, frameMeta, true)
-	f.cacheFile(a, models.CacheKindThumb, models.ThumbMedium, ".webp", 200, frameMeta, true)
+	f.cacheFile(a, models.CacheKindThumb, "s-f", ".webp", 100, frameMeta, true)
+	f.cacheFile(a, models.CacheKindThumb, "m-f", ".webp", 200, frameMeta, true)
 	f.cacheFile(a, models.CacheKindPreview, "", ".jpg", 300, nil, true)
 	oldTranscode := f.cacheFile(a, models.CacheKindTranscode, ProfileH264, ".mp4", 1000, new(`{"format":"mp4","sig":"old"}`), true)
 	// b: failed thumbnail, a preview whose file is gone, a legacy transcode with a wrong indexed size
-	f.cacheFile(b, models.CacheKindThumb, models.ThumbSmall, "", 0, frameMeta, false)
+	f.cacheFile(b, models.CacheKindThumb, "s-f", "", 0, frameMeta, false)
 	goneRel := f.cacheFile(b, models.CacheKindPreview, "", ".jpg", 300, nil, false)
 	legacy := f.cacheFile(b, models.CacheKindTranscode, models.TranscodeVariantLegacy, ".webm", 500, nil, true)
 	if err := f.db.SetCacheEntrySize(f.ctx, *b.FileHash, models.CacheKindTranscode, models.TranscodeVariantLegacy, 499); err != nil {

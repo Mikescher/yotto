@@ -40,6 +40,9 @@ type Video struct {
 	InfoTOMLPath *string `db:"info_toml_path"`
 	DescPath     *string `db:"desc_path"`
 	ThumbPath    *string `db:"thumb_path"`
+	// ThumbSig is the source of the generated thumbnail (ThumbSig of the sidecar, or ThumbSigFrame); nil until a
+	// scan recorded it.
+	ThumbSig     *string `db:"thumb_sig"`
 	Subtitles    *string `db:"subtitles"`
 	InfoHash     *string `db:"info_hash"`
 	SidecarError *string `db:"sidecar_error"`

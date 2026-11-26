@@ -61,7 +61,9 @@ var LegacyKinds = []LegacyKind{LegacyPreview, LegacyThumb, LegacyStream}
 const (
 	SkipNoDuration = "Dauer unbekannt"
 	SkipNoSidecar  = "Video hat kein Sidecar-Bild mehr"
-	SkipTaken      = "Datei schon einem anderen Video zugeordnet"
+	// SkipThumbSigUnknown: the sidecar was not scanned since the thumbnail source became part of the cache variant.
+	SkipThumbSigUnknown = "Sidecar-Bild noch nicht gescannt"
+	SkipTaken           = "Datei schon einem anderen Video zugeordnet"
 	// SkipFileChanged: size/mtime on disk differ from the last scan, so the file hash cannot be stored yet.
 	SkipFileChanged = "Datei seit dem letzten Scan geändert"
 )
@@ -786,6 +788,9 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string,
 	if v.ThumbPath == nil {
 		return outSkipped, SkipNoSidecar, nil
 	}
+	if v.ThumbSig == nil {
+		return outSkipped, SkipThumbSigUnknown, nil
+	}
 	data, err := m.readLegacy(f)
 	if err != nil {
 		return outFailed, "", err
@@ -808,8 +813,9 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string,
 	}
 	if m.opt.DryRun {
 		for _, name := range []string{models.ThumbSmall, models.ThumbMedium} {
-			rel := media.CachePath(models.CacheKindThumb, hash, name, ".webp")
-			m.remember(models.CacheEntry{Hash: hash, Kind: models.CacheKindThumb, Variant: name, Path: new(rel), Meta: new(string(meta)), CreatedAt: m.now})
+			variant := models.ThumbVariant(name, *v.ThumbSig)
+			rel := media.CachePath(models.CacheKindThumb, hash, variant, ".webp")
+			m.remember(models.CacheEntry{Hash: hash, Kind: models.CacheKindThumb, Variant: variant, Path: new(rel), Meta: new(string(meta)), CreatedAt: m.now})
 		}
 		return outMigrated, "", nil
 	}
@@ -838,7 +844,7 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string,
 		}
 	}()
 	for i, vr := range variants {
-		rels[i] = media.CachePath(models.CacheKindThumb, hash, vr.name, ".webp")
+		rels[i] = media.CachePath(models.CacheKindThumb, hash, models.ThumbVariant(vr.name, *v.ThumbSig), ".webp")
 		dir, err := m.shardDir(rels[i])
 		if err != nil {
 			return outFailed, "", err
@@ -862,7 +868,7 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string,
 		}
 		tmps[i] = ""
 		e := models.CacheEntry{
-			Hash: hash, Kind: models.CacheKindThumb, Variant: vr.name, Path: new(rels[i]), Size: fi.Size(),
+			Hash: hash, Kind: models.CacheKindThumb, Variant: models.ThumbVariant(vr.name, *v.ThumbSig), Path: new(rels[i]), Size: fi.Size(),
 			Meta: new(string(meta)), CreatedAt: m.now,
 		}
 		if err := m.d.UpsertCacheEntry(ctx, e); err != nil {
@@ -873,19 +879,13 @@ func (m *cacheMigrator) thumb(ctx context.Context, v *models.Video, hash string,
 	return outMigrated, "", nil
 }
 
-// thumbsPresent mirrors the server rule: s and m exist, and were made from a sidecar if the video has one now
-// (which sidecar does not matter: it serves every video with the same file).
+// thumbsPresent mirrors the server rule: s and m exist for the video's current thumbnail source.
 func (m *cacheMigrator) thumbsPresent(v *models.Video, hash string) bool {
+	if v.ThumbSig == nil {
+		return false
+	}
 	for _, name := range []string{models.ThumbSmall, models.ThumbMedium} {
-		e := m.entry(hash, models.CacheKindThumb, name)
-		if !usable(e) {
-			return false
-		}
-		if v.ThumbPath == nil {
-			continue
-		}
-		var tm models.ThumbMeta
-		if e.Meta == nil || json.Unmarshal([]byte(*e.Meta), &tm) != nil || tm.Source == "" {
+		if !usable(m.entry(hash, models.CacheKindThumb, models.ThumbVariant(name, *v.ThumbSig))) {
 			return false
 		}
 	}

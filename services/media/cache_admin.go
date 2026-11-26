@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -284,8 +285,8 @@ func (s *Service) EnqueueMissing(ctx context.Context, pid models.PlaylistID, o j
 }
 
 // orphanFile reports entries the cache page counts as orphaned and "Verwaiste löschen" removes: files no present
-// video has (only missing videos or none at all), and transcodes that neither the current profile nor the legacy
-// rule uses.
+// video has (only missing videos or none at all; thumbnails of another source than the video's current one), and
+// transcodes that neither the current profile nor the legacy rule uses.
 func orphanFile(r db.CacheFileRow, p TranscodeProfile) bool {
 	if r.Present == 0 {
 		return true
@@ -420,7 +421,7 @@ type ReconcileResult struct {
 	Missing     int
 	SizeFixed   int
 	IndexedSize int64
-	// Unowned counts entries (with or without file) whose hash no video row has any more, UnownedFreed their bytes.
+	// Unowned counts entries (with or without file) no video row has any more, UnownedFreed their bytes.
 	Unowned      int
 	UnownedFreed int64
 }
@@ -430,8 +431,8 @@ func (rr ReconcileResult) Summary() string {
 		rr.Files, rr.Unindexed, fmtBytes(rr.Freed), rr.Unowned, fmtBytes(rr.UnownedFreed), rr.Missing, rr.SizeFixed)
 }
 
-// runCacheReconcile first deletes entries whose hash no video row has any more (the file changed or the playlist is
-// gone; a missing video keeps its row and with it its cache), then compares the index with the files below thumb/,
+// runCacheReconcile first deletes entries no video row has any more (the file or the thumbnail source changed, or the
+// playlist is gone; a missing video keeps its row and with it its cache), then compares the index with the files below thumb/,
 // preview/ and transcode/: files without entry are deleted (unless they are younger than reconcileGrace and named
 // like the current layout), entries without file are removed so the next run generates them again, and wrong sizes
 // are corrected.
@@ -587,14 +588,17 @@ func (s *Service) dropIfGone(ctx context.Context, lg Log, row db.CacheFileRow, r
 	return nil
 }
 
-// oldLayoutName matches cache files named after video IDs (layout before the file hash); such a file is never indexed
-// again, so the reconcile deletes it without waiting for reconcileGrace.
+// rexOldThumbName matches thumbnails without source in the variant (<hash>-s.webp, <hash>-m.webp).
+var rexOldThumbName = regexp.MustCompile(`^[0-9a-f]{64}-[sm]\.webp$`)
+
+// oldLayoutName matches cache files of earlier layouts (named after video IDs, thumbnails without source); such a
+// file is never indexed again, so the reconcile deletes it without waiting for reconcileGrace.
 func oldLayoutName(name string) bool {
-	return strings.HasPrefix(name, "VID")
+	return strings.HasPrefix(name, "VID") || rexOldThumbName.MatchString(name)
 }
 
-// CleanupOldLayout queues one reconcile when the migration to hash-named cache files left the marker setting; it
-// removes the files of the old layout (cache_entries was emptied).
+// CleanupOldLayout queues one reconcile when a migration that dropped cache entries (hash-named files, thumbnail
+// source in the variant) left the marker setting; it removes the files of the old layout.
 func (s *Service) CleanupOldLayout(ctx context.Context) error {
 	_, ok, err := s.db.GetSetting(ctx, models.SettingCacheOldLayoutCleanup)
 	if err != nil || !ok {

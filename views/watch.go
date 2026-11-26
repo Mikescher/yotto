@@ -200,7 +200,7 @@ func (d WatchPageData) FileURL() string {
 
 // PosterURL is the medium thumbnail, else the sidecar image.
 func (d WatchPageData) PosterURL() string {
-	if e := d.cacheEntry(models.CacheKindThumb, models.ThumbMedium); e != nil && e.Path != nil {
+	if e := d.cacheEntry(models.CacheKindThumb, d.mediaSource().ThumbVariant(models.ThumbMedium)); e != nil && e.Path != nil {
 		return cacheThumbURL(d.Video.ID, models.ThumbMedium, e.CreatedAt)
 	}
 	if d.Video.ThumbPath == nil {
@@ -583,24 +583,30 @@ type CacheStatus struct {
 
 func (d WatchPageData) mediaSource() media.Source {
 	v := d.Video
-	return media.Source{ID: v.ID, Size: v.Size, MTime: v.MTime, ThumbPath: v.ThumbPath, Hash: v.CacheHash()}
+	src := media.Source{ID: v.ID, Size: v.Size, MTime: v.MTime, ThumbPath: v.ThumbPath, Hash: v.CacheHash()}
+	if v.ThumbSig != nil {
+		src.ThumbSig = *v.ThumbSig
+	}
+	return src
 }
 
 // noHashStatus is shown for every kind while the file hash is unknown: cache files are stored under it.
 var noHashStatus = CacheStatus{State: CacheStateNone, Text: "wartet auf die Prüfsumme der Datei"}
 
 func (d WatchPageData) ThumbStatus() CacheStatus {
-	s, m := d.cacheEntry(models.CacheKindThumb, models.ThumbSmall), d.cacheEntry(models.CacheKindThumb, models.ThumbMedium)
 	src := d.mediaSource()
+	s, m := d.cacheEntry(models.CacheKindThumb, src.ThumbVariant(models.ThumbSmall)), d.cacheEntry(models.CacheKindThumb, src.ThumbVariant(models.ThumbMedium))
 	switch {
 	case src.Hash == "":
 		return noHashStatus
+	case src.ThumbSig == "":
+		return CacheStatus{State: CacheStateNone, Text: "wartet auf den nächsten Scan des Sidecar-Bilds"}
 	case s == nil:
 		return CacheStatus{State: CacheStateNone, Text: "noch nicht erzeugt"}
-	case media.ThumbFailed(d.CacheEntries) && s.Error != nil:
+	case media.ThumbFailed(src, d.CacheEntries) && s.Error != nil:
 		return CacheStatus{State: CacheStateError, Text: *s.Error}
 	case media.ThumbStale(src, d.CacheEntries):
-		return CacheStatus{State: CacheStateStale, Text: "Sidecar-Bild hinzugekommen, wird neu erzeugt"}
+		return CacheStatus{State: CacheStateStale, Text: "unvollständig, wird neu erzeugt"}
 	}
 	text := "s " + FormatBytes(s.Size)
 	if m != nil && m.Path != nil {

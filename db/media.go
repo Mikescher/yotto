@@ -115,7 +115,7 @@ func (d *Database) ListMediaCoverage(ctx context.Context) ([]MediaCoverage, erro
 		       COALESCE(SUM(p.hash IS NOT NULL AND p.path IS NULL), 0) AS preview_errors,
 		       COALESCE(SUM(pr.source_size = v.size AND pr.source_mtime = v.mtime), 0) AS probes
 		FROM videos v
-		LEFT JOIN cache_entries t ON t.hash = v.file_hash AND t.kind = 'thumb' AND t.variant = 's'
+		LEFT JOIN cache_entries t ON t.hash = v.file_hash AND t.kind = 'thumb' AND t.variant = 's-' || v.thumb_sig
 		LEFT JOIN cache_entries p ON p.hash = v.file_hash AND p.kind = 'preview' AND p.variant = ''
 		LEFT JOIN video_probes pr ON pr.video_id = v.id
 		WHERE v.missing_since IS NULL

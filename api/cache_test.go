@@ -84,13 +84,13 @@ func TestAdminCacheLargeIndex(t *testing.T) {
 	stmts := []string{
 		`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < :n)
 		 INSERT INTO videos (id, playlist_id, rel_path, size, mtime, scan_sig, title, first_seen_at, updated_at, missing_since,
-		                     file_hash, file_hash_size, file_hash_mtime)
+		                     file_hash, file_hash_size, file_hash_mtime, thumb_sig)
 		 SELECT printf('VIDsyn%06d', i), :pid, printf('syn/%06d.mkv', i), 1000 + i, :now, 'x', printf('Video %d', i), :now, :now,
-		        CASE WHEN i % 50 = 0 THEN :now END, printf('%064x', i), 1000 + i, :now
+		        CASE WHEN i % 50 = 0 THEN :now END, printf('%064x', i), 1000 + i, :now, 'f'
 		 FROM s`,
 		`INSERT INTO cache_entries (hash, kind, variant, path, size, meta, error, created_at)
 		 SELECT file_hash, 'thumb', v.variant, 'thumb/' || substr(file_hash, 1, 2) || '/' || file_hash || '-' || v.variant || '.webp', 20000, :thumbmeta, NULL, :now
-		 FROM videos, (SELECT 's' AS variant UNION ALL SELECT 'm') v WHERE id LIKE 'VIDsyn%'`,
+		 FROM videos, (SELECT 's-f' AS variant UNION ALL SELECT 'm-f') v WHERE id LIKE 'VIDsyn%'`,
 		`INSERT INTO cache_entries (hash, kind, variant, path, size, meta, error, created_at)
 		 SELECT file_hash, 'preview', '', CASE WHEN rowid % 40 = 0 THEN NULL ELSE 'preview/' || substr(file_hash, 1, 2) || '/' || file_hash || '.jpg' END, 300000, NULL,
 		        CASE WHEN rowid % 40 = 0 THEN 'broken' END, :now

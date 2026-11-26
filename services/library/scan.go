@@ -241,6 +241,7 @@ func buildVideo(root string, c candidate, titleFromFilename bool) models.Video {
 		InfoTOMLPath: c.relOf(c.InfoTOML),
 		DescPath:     c.relOf(c.Desc),
 		ThumbPath:    c.relOf(c.Thumb),
+		ThumbSig:     new(c.thumbSig()),
 	}
 	abs := func(f *fileEntry) string {
 		return filepath.Join(root, filepath.FromSlash(path.Join(c.Dir, f.Name)))

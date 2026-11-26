@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"yotto"
+	"yotto/models"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -169,6 +170,14 @@ func (c candidate) relOf(f *fileEntry) *string {
 		return nil
 	}
 	return new(path.Join(c.Dir, f.Name))
+}
+
+// thumbSig is models.ThumbSig of the sidecar image, models.ThumbSigFrame without one.
+func (c candidate) thumbSig() string {
+	if c.Thumb == nil {
+		return models.ThumbSigFrame
+	}
+	return models.ThumbSig(strings.TrimPrefix(path.Ext(c.Thumb.Name), "."), c.Thumb.Size, c.Thumb.MTime)
 }
 
 func findCandidates(dirs []dirListing, filter *regexp.Regexp) []candidate {

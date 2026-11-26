@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -111,7 +112,10 @@ func (f *migrateFixture) addVideo(pid models.PlaylistID, dir string, rel string,
 	now := time.Now()
 	v := models.Video{
 		ID: models.NewVideoID(), PlaylistID: pid, RelPath: rel, Size: int64(len(content)), MTime: f.mtime, ScanSig: "x",
-		Title: rel, Duration: dur, ThumbPath: thumb, FirstSeenAt: now, UpdatedAt: now,
+		Title: rel, Duration: dur, ThumbPath: thumb, ThumbSig: new(models.ThumbSigFrame), FirstSeenAt: now, UpdatedAt: now,
+	}
+	if thumb != nil {
+		v.ThumbSig = new(models.ThumbSig(strings.TrimPrefix(path.Ext(*thumb), "."), 1000, f.mtime))
 	}
 	if missing {
 		v.MissingSince = new(now)
@@ -150,7 +154,12 @@ func (f *migrateFixture) entries(hash string) map[string]models.CacheEntry {
 	}
 	res := map[string]models.CacheEntry{}
 	for _, e := range entries {
-		res[string(e.Kind)+"/"+e.Variant] = e
+		v := e.Variant
+		if e.Kind == models.CacheKindThumb {
+			// keyed by size; the source part is checked separately
+			v, _, _ = strings.Cut(v, "-")
+		}
+		res[string(e.Kind)+"/"+v] = e
 	}
 	return res
 }
@@ -336,14 +345,14 @@ func TestMigrateCache(t *testing.T) {
 	for _, e := range byKey {
 		all = append(all, e)
 	}
-	src := media.Source{ID: a.ID, Size: a.Size, MTime: a.MTime, ThumbPath: a.ThumbPath, Hash: ah}
+	src := media.Source{ID: a.ID, Size: a.Size, MTime: a.MTime, ThumbPath: a.ThumbPath, ThumbSig: *a.ThumbSig, Hash: ah}
 	if media.PreviewStale(all) || media.ThumbStale(src, all) {
 		t.Errorf("migrated preview/thumb count as stale: %+v", all)
 	}
 	for key, want := range map[string]string{
 		"preview/": "preview/" + ah[:2] + "/" + ah + ".jpg",
-		"thumb/s":  "thumb/" + ah[:2] + "/" + ah + "-s.webp",
-		"thumb/m":  "thumb/" + ah[:2] + "/" + ah + "-m.webp",
+		"thumb/s":  "thumb/" + ah[:2] + "/" + ah + "-s-" + *a.ThumbSig + ".webp",
+		"thumb/m":  "thumb/" + ah[:2] + "/" + ah + "-m-" + *a.ThumbSig + ".webp",
 		"transcode/" + models.TranscodeVariantLegacy: "transcode/" + ah[:2] + "/" + ah + "-legacy.webm",
 	} {
 		e := byKey[key]

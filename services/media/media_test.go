@@ -102,12 +102,11 @@ func TestFillMissing(t *testing.T) {
 
 func TestStaleness(t *testing.T) {
 	mt := time.UnixMilli(1_700_000_000_000)
-	src := Source{ID: "VIDabc", Size: 100, MTime: mt, Hash: strings.Repeat("a", 64)}
-	thumbs := func(source string, failed bool) []models.CacheEntry {
-		meta := `{"source":"` + source + `"}`
+	src := Source{ID: "VIDabc", Size: 100, MTime: mt, Hash: strings.Repeat("a", 64), ThumbSig: models.ThumbSigFrame}
+	thumbs := func(sig string, failed bool) []models.CacheEntry {
 		var res []models.CacheEntry
 		for _, v := range []string{models.ThumbSmall, models.ThumbMedium} {
-			e := models.CacheEntry{Hash: src.Hash, Kind: models.CacheKindThumb, Variant: v, Meta: &meta}
+			e := models.CacheEntry{Hash: src.Hash, Kind: models.CacheKindThumb, Variant: models.ThumbVariant(v, sig)}
 			if failed {
 				e.Error = new("boom")
 			} else {
@@ -121,25 +120,35 @@ func TestStaleness(t *testing.T) {
 	if !ThumbStale(src, nil) {
 		t.Error("no entries must be stale")
 	}
-	if ThumbStale(src, thumbs("", false)) {
+	if ThumbStale(src, thumbs("f", false)) {
 		t.Error("frame thumbnail must not be stale")
 	}
-	if !ThumbStale(src, thumbs("", false)[:1]) {
+	if !ThumbStale(src, thumbs("f", false)[:1]) {
 		t.Error("a missing variant must be stale")
 	}
+	sig := models.ThumbSig("jpg", 1234, mt)
+	if sig != "jpg-ya-loyw3v28" {
+		t.Errorf("ThumbSig = %s", sig)
+	}
 	withSidecar := src
-	withSidecar.ThumbPath = new("x.jpg")
-	if !ThumbStale(withSidecar, thumbs("", false)) {
-		t.Error("a new sidecar must invalidate a frame thumbnail")
+	withSidecar.ThumbPath, withSidecar.ThumbSig = new("x.jpg"), sig
+	if !ThumbStale(withSidecar, thumbs("f", false)) {
+		t.Error("a new sidecar must not use the frame thumbnail")
 	}
-	if ThumbStale(withSidecar, thumbs("x.jpg", false)) || ThumbStale(withSidecar, thumbs("other name.jpg", false)) {
-		t.Error("a thumbnail from any sidecar serves every video with the file")
+	if ThumbStale(withSidecar, append(thumbs("f", false), thumbs(sig, false)...)) {
+		t.Error("thumbnail of the current sidecar must not be stale")
 	}
-	if ThumbStale(src, thumbs("x.jpg", false)) {
-		t.Error("a video without sidecar uses the sidecar thumbnail of a copy")
+	if !ThumbStale(withSidecar, thumbs(models.ThumbSig("jpg", 1234, mt.Add(time.Second)), false)) ||
+		!ThumbStale(withSidecar, thumbs(models.ThumbSig("png", 1234, mt), false)) {
+		t.Error("a replaced sidecar must not use the old thumbnail")
 	}
-	if ThumbStale(src, thumbs("", true)) || !ThumbFailed(thumbs("", true)) {
-		t.Error("a stored failure is neither stale nor retried by default")
+	if ThumbStale(src, thumbs("f", true)) || !ThumbFailed(src, thumbs("f", true)) || ThumbFailed(withSidecar, thumbs("f", true)) {
+		t.Error("a stored failure is neither stale nor retried by default, and belongs to its source")
+	}
+	unscanned := withSidecar
+	unscanned.ThumbSig = ""
+	if (&videoState{src: unscanned}).needThumb(Want{Thumb: true, Force: true}) {
+		t.Error("no thumbnail before the scan recorded the sidecar signature")
 	}
 
 	pv := []models.CacheEntry{{Hash: src.Hash, Kind: models.CacheKindPreview, Path: new("p.jpg")}}
@@ -374,11 +383,14 @@ func TestPlaylistJob(t *testing.T) {
 		t.Fatalf("preview path %s", *pe.Path)
 	}
 
-	ta := f.entry(a, models.CacheKindThumb, models.ThumbSmall)
+	if *a.ThumbSig != models.ThumbSigFrame || *b.ThumbSig == models.ThumbSigFrame || !strings.HasPrefix(*b.ThumbSig, "jpg-") {
+		t.Fatalf("thumb sigs %s / %s", *a.ThumbSig, *b.ThumbSig)
+	}
+	ta := f.entry(a, models.CacheKindThumb, "s-f")
 	if ta.Path == nil || thumbMetaSource(ta.Meta) != "" || ta.Size == 0 {
 		t.Fatalf("thumb of a: %+v", ta)
 	}
-	tb := f.entry(b, models.CacheKindThumb, models.ThumbMedium)
+	tb := f.entry(b, models.CacheKindThumb, "m-"+*b.ThumbSig)
 	if tb.Path == nil || thumbMetaSource(tb.Meta) != "b.jpg" {
 		t.Fatalf("thumb of b must come from the sidecar: %+v", tb)
 	}
@@ -386,7 +398,7 @@ func TestPlaylistJob(t *testing.T) {
 	for _, k := range []models.CacheKind{models.CacheKindThumb, models.CacheKindPreview} {
 		variant := ""
 		if k == models.CacheKindThumb {
-			variant = models.ThumbSmall
+			variant = "s-f"
 		}
 		if e := f.entry(c, k, variant); e.Path != nil || e.Error == nil {
 			t.Fatalf("failure of c must be stored as %s entry: %+v", k, e)
@@ -438,8 +450,8 @@ func TestPlaylistJob(t *testing.T) {
 	want := []string{
 		filepath.Join("preview", a.CacheHash()[:2], a.CacheHash()+".jpg"),
 		filepath.Join("preview", b.CacheHash()[:2], b.CacheHash()+".jpg"),
-		filepath.Join("thumb", a.CacheHash()[:2], a.CacheHash()+"-s.webp"),
-		filepath.Join("thumb", b.CacheHash()[:2], b.CacheHash()+"-m.webp"),
+		filepath.Join("thumb", a.CacheHash()[:2], a.CacheHash()+"-s-f.webp"),
+		filepath.Join("thumb", b.CacheHash()[:2], b.CacheHash()+"-m-"+*b.ThumbSig+".webp"),
 	}
 	for _, w := range want {
 		if !contains(files, w) {

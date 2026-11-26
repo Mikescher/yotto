@@ -31,7 +31,21 @@ func (p VideoProbe) Fresh(size int64, mtime time.Time) bool {
 const (
 	ThumbSmall  = "s"
 	ThumbMedium = "m"
+	// ThumbSigFrame is the thumbnail source of a video without sidecar image: a frame of the video.
+	ThumbSigFrame = "f"
 )
+
+// ThumbSig names the sidecar image a thumbnail is made from: extension, size and mtime (unix ms), the numbers in
+// base 36, e.g. "jpg-2ix1-mfz5k3q8". A replaced, added or removed sidecar changes it like it changes the scan signature.
+func ThumbSig(ext string, size int64, mtime time.Time) string {
+	return ext + "-" + strconv.FormatInt(size, 36) + "-" + strconv.FormatInt(mtime.UnixMilli(), 36)
+}
+
+// ThumbVariant is the cache variant of a thumbnail size (ThumbSmall/ThumbMedium) made from the source sig (ThumbSig
+// or ThumbSigFrame), e.g. "s-f" or "m-jpg-2ix1-mfz5k3q8".
+func ThumbVariant(size string, sig string) string {
+	return size + "-" + sig
+}
 
 // CacheEntry indexes one generated file below the cache dir; the cache page reads only this table. Entries belong to
 // the content of a video file (Hash = videos.file_hash), so videos with the same file share them, and a changed file
