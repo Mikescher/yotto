@@ -88,3 +88,9 @@ Paketplan:
 - Behoben: echter Race in services/jobs (Cancel vor In-Memory-Registrierung → TestCancel-Flake), **git lief bei kaputter Arbeitskopie im übergeordneten yotto-Repo** (jetzt GIT_CEILING_DIRECTORIES + Reparatur/Neuklon; yotto-Repo geprüft: unverändert), BOM/CRLF/fehlender EOL im Export (Migration 0008), Credentials in Remote-URL abgelehnt.
 - Nicht geändert: gemischte Zeilenenden, alte Datei bleibt bei Umbenennung im Repo. M3 fertig.
 
+### M4 – Verbindungen & Benachrichtigungen · 5873443
+- Migration 0009 (connections, status_states), 5 Verbindungstypen mit Testen/"verwendet von"/Secret-Schutz, Clients webdav/youtube/llm, `notify.send`-Job, SCN nur bei Zustandswechsel, Überfällig-Erkennung, Order-Push auf Git-Verbindung (Settings-Übernahme beim Start).
+- Akzeptanz ✓ (Tests gegen Fakes + Browser gegen lokalen WebDAV-Fake): falsches Passwort verständlich; genau 1 Fehler- + 1 Recovery-SCN, auch über Neustart.
+- **Abweichung:** eigenes `services/scnapi` statt `goext/scn` (feste URL in goext) → goext-Wunsch: Base-URL/Client konfigurierbar.
+- Offen: Überfällig nur per Test geprüft; SCN-Testklick sendet auch im Dry-Run.
+
