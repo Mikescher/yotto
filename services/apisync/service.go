@@ -55,7 +55,7 @@ func (s *Service) registerJobs(j *jobs.Service) {
 	j.RegisterPool(jobs.Pool{Name: PoolAPISync, Label: "API-Sync", DefaultParallelism: 1})
 	s.syncJob = jobs.Register(j, jobs.Definition[SyncParams]{
 		Type:  TypeSync,
-		Label: "Playlist per API abgleichen",
+		Label: "API-Sync",
 		Pool:  PoolAPISync,
 		Describe: func(ctx context.Context, p SyncParams) (jobs.Meta, error) {
 			pl, err := s.db.GetPlaylist(ctx, p.PlaylistID)

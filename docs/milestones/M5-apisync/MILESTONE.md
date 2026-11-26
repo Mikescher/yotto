@@ -1,6 +1,6 @@
 # M5 – Playlist-API-Sync (TVC)
 
-**Status:** offen · **Abhängigkeiten:** M4
+**Status:** in Arbeit · **Abhängigkeiten:** M4
 
 ## Ziel
 
@@ -11,23 +11,23 @@ in die Nextcloud geschrieben. Die UI zeigt gelöschte und ausstehende Videos, di
 ## Aufgaben
 
 ### Sync
-- [ ] Migration: `playlist_apisync`, `yt_items`, `yt_item_titles`
-- [ ] `services/youtube`: `playlistItems.list` (part=snippet, 50 pro Seite, paginiert), optional `videos.list` für Dauer
+- [x] Migration: `playlist_apisync`, `yt_items`, `yt_item_titles`
+- [x] `services/youtube`: `playlistItems.list` (part=snippet, 50 pro Seite, paginiert), optional `videos.list` für Dauer
       (für Dedup-Vorfilter in M7), Quota-Zähler pro Tag
-- [ ] Diff gegen DB: neu, entfernt (ID weg), unavailable (Titel → "Deleted video"/"Private video"), Titeländerung, Positionswechsel
-- [ ] SCN nur für "wirklich entfernt" (exakt die Regel aus dem Skript, keine Wiederholung bei bereits markierten)
-- [ ] Events: neues Video in Playlist, als gelöscht markiert, Titel geändert, TVC aktualisiert
-- [ ] Zeitplan je Playlist (Default täglich 23:30), Dry-Run beachten
+- [x] Diff gegen DB: neu, entfernt (ID weg), unavailable (Titel → "Deleted video"/"Private video"), Titeländerung, Positionswechsel
+- [x] SCN nur für "wirklich entfernt" (exakt die Regel aus dem Skript, keine Wiederholung bei bereits markierten)
+- [x] Events: neues Video in Playlist, als gelöscht markiert, Titel geändert, TVC aktualisiert
+- [x] Zeitplan je Playlist (Default täglich 23:30), Dry-Run beachten
 
 ### Reihenfolge aus YouTube
-- [ ] "Playlist-Reihenfolge" nutzt die API-Position; Videos ohne API-Eintrag (z. B. kuratierte `.info.toml`-Videos)
+- [x] "Playlist-Reihenfolge" nutzt die API-Position; Videos ohne API-Eintrag (z. B. kuratierte `.info.toml`-Videos)
       nach "zuerst gesehen"
-- [ ] Order-Export (M3) schreibt in dieser Reihenfolge; neue Einträge im bisherigen Zeilenformat
+- [x] Order-Export (M3) schreibt in dieser Reihenfolge; neue Einträge im bisherigen Zeilenformat
 
 ### TVC-Export
-- [ ] Writer erzeugt exakt das Python-`pretty_format` (siehe `docs/reference/scripts.md`); Golden-Test gegen echte Dateien
-- [ ] Nur bei Änderung: neue Datei `YYYY_MM_DD_HH_MM.json` per WebDAV in den konfigurierten Ordner
-- [ ] Vergleich gegen die letzte Datei im Ordner (wie bisher) **und** gegen DB-Stand
+- [x] Writer erzeugt exakt das Python-`pretty_format` (siehe `docs/reference/scripts.md`); Golden-Test gegen echte Dateien
+- [x] Nur bei Änderung: neue Datei `YYYY_MM_DD_HH_MM.json` per WebDAV in den konfigurierten Ordner
+- [x] Vergleich gegen die letzte Datei im Ordner (wie bisher) **und** gegen DB-Stand
 
 ### Historien-Import
 - [ ] `cmd/scripts/import-tvc <ordner> --playlist <id> --db …`: alle historischen JSONs chronologisch einspielen →

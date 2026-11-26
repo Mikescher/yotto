@@ -66,11 +66,12 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
 | `ytdlp_presets` | name, args (Text), description |
 | `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol) |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`) |
 | `download_tasks` | playlist, preset, output_template, target_connection, target_path, archive_path, last_success |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, info_hash, first_seen, missing_since |
-| `yt_items` | Playlist-Stand laut API: playlist, video_id, position, title, channel, duration, published_at, first_seen, last_seen, removed_at, unavailable_since |
-| `yt_item_titles` | Titelhistorie (video_id, title, seen_from, seen_to) |
+| `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
+| `yt_item_titles` | Titelhistorie je Playlist (playlist, video_id, title, seen_from, seen_to = letzte Sichtung, source) |
+| `api_quota` | YouTube-API-Einheiten je Verbindung und Tag (pazifische Zeit) |
 | `order_entries` | jede Zeile der Order-Datei: playlist, line, kind (entry/comment/error), extractor, entry_id, date, comment, raw (importierter Text; NULL = von yotto angehängt), added_at |
 | `cache_entries` | video, kind (thumb/preview/transcode), variant (PK zu dritt), path (relativ zu `/cache`), size, meta (JSON: Frames/Raster, Codecs), source_size/mtime, error, created, last_access (LRU) |
 | `video_probes` | ffprobe je Video: source_size/mtime, Dauer, Container, Video-/Audio-Codec, Auflösung, fps, Bitrate, Fehler |
@@ -121,7 +122,9 @@ services/
                              (jedes Playlist-Modul registriert eine Spalte per `RegisterModule`)
   ytdlp/                     Installation/Update, Ausführung, Fortschritt, Teil-Dateien aufräumen
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
-  youtube/                   Data-API-Client (playlistItems, videos), Diff, Lösch-Erkennung
+  youtube/                   Data-API-Client (playlistItems, videos)
+  apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich
+  tvc/                       TVC-Snapshot lesen/schreiben (Format von yt-playlist-dl)
   connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
                              Test je Typ, typisierter Zugriff (WebDAV(), SCNClient(), Git(), YouTube(), LLM()), Explain() für Fehlertexte
   httpx/                     gemeinsame HTTP-Bausteine: StatusError, Redaction, Backoff
@@ -301,7 +304,9 @@ die iOS nicht abspielt.
    einspielen → Titelhistorie ab 2015.
 9. Lösch-Erkennung genau wie bisher: ID weg **oder** Titelwechsel zu "Deleted video"/"Private video"; keine Doppel-SCN.
 10. **Reihenfolge**: Quelle ist die YouTube-Playlist-Position aus dem API-Sync; Videos ohne API-Daten nach "zuerst gesehen".
-    Die Order-Dateien werden nur noch exportiert, im bisherigen Format; der erste Export entspricht dem Import.
+    Gibt es Order-Einträge, bleiben sie die gespeicherte Reihenfolge, und der Sync überträgt nur Änderungen auf YouTube
+    (verschobene und neue Videos) als minimale Zeilenverschiebung; ohne Änderung auf YouTube bleibt die Datei byte-gleich
+    (der erste Export entspricht dem Import). Ohne Order-Einträge sortiert die Bibliothek direkt nach API-Position.
 11. Alter Viewer schreibt `.png` in Datenordner → in yotto nur explizit über das Thumbnail-Export-Modul.
 12. Fehlerhafte info.json darf nur das eine Video betreffen, nicht den ganzen Ordner.
 13. Speicherbedarf Temp: Downloads landen erst in `/app/tmp` → Plattenplatz in der Übersicht anzeigen, Temp nach jedem Task leeren.

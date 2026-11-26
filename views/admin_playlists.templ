@@ -332,7 +332,7 @@ templ orderModule(f PlaylistForm) {
 						<a href={ templ.URL(f.path("order.txt")) } target="_blank">Datei ansehen</a>
 						<button class="btn" type="submit" form="pl-order-push" disabled?={ !f.Order.Enabled || f.OrderRepo == "" } title="Datei schreiben, committen und pushen (nur bei Änderungen)">Jetzt committen</button>
 					</div>
-					<div class="hint">Neue Videos werden nach jedem Scan angehängt; Sortierung „Playlist-Reihenfolge“ in der Bibliothek. Commit nur bei Änderungen, im Dry-Run nur protokolliert.</div>
+					<div class="hint">Neue Videos werden nach jedem Scan angehängt, mit API-Sync an ihrer YouTube-Position; Sortierung „Playlist-Reihenfolge“ in der Bibliothek. Commit nur bei Änderungen, im Dry-Run nur protokolliert.</div>
 				}
 			</div>
 		</div>
