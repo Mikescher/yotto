@@ -18,6 +18,7 @@ import (
 	"yotto/services/events"
 	"yotto/services/jobs"
 	"yotto/services/ordersync"
+	"yotto/services/thumbexport"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -45,7 +46,7 @@ func New(d *db.Database, ev *events.Service) *Service {
 
 // Input is everything an admin edits on a playlist; Library is the library module (always stored, Enabled switches it).
 // Order is the order module, APISync the API-sync module with its schedule APISyncCron ("" = default), Download
-// the download module with its tasks; nil keeps the stored one.
+// the download module with its tasks, ThumbExport the thumbnail-export module; nil keeps the stored one.
 type Input struct {
 	Name              string
 	Group             string
@@ -56,6 +57,7 @@ type Input struct {
 	APISync           *models.PlaylistAPISync
 	APISyncCron       string
 	Download          *download.Input
+	ThumbExport       *models.PlaylistThumbExport
 }
 
 func validationErr(msg string) error {
@@ -148,6 +150,12 @@ func (s *Service) normalize(ctx context.Context, in *Input, self *models.Playlis
 		}
 	}
 
+	if te := in.ThumbExport; te != nil {
+		if err := thumbexport.Validate(ctx, s.db, te, s.ReservedDirs); err != nil {
+			return err
+		}
+	}
+
 	if o := in.Order; o != nil {
 		o.Filename = strings.TrimSpace(o.Filename)
 		if o.Enabled || o.Filename != "" {
@@ -228,6 +236,18 @@ func (s *Service) Create(ctx context.Context, in Input, actor *models.AccountID)
 			return nil, err
 		}
 		details["download"] = f
+	}
+	if in.ThumbExport != nil {
+		te := *in.ThumbExport
+		te.PlaylistID, te.UpdatedAt = p.ID, now
+		if err := s.db.SavePlaylistThumbExport(ctx, te); err != nil {
+			return nil, err
+		}
+		f, err := s.thumbexportFields(ctx, te)
+		if err != nil {
+			return nil, err
+		}
+		details["thumbexport"] = f
 	}
 	if err := s.events.Write(ctx, events.Entry{
 		Type:       models.EventPlaylistCreated,
@@ -327,6 +347,26 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 			diff("download."+k, oldFields[k], newFields[k])
 		}
 	}
+	if in.ThumbExport != nil {
+		old, err := s.db.GetPlaylistThumbExport(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if old == nil {
+			old = new(models.NewPlaylistThumbExport(id))
+		}
+		oldFields, err := s.thumbexportFields(ctx, *old)
+		if err != nil {
+			return nil, nil, err
+		}
+		newFields, err := s.thumbexportFields(ctx, *in.ThumbExport)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, k := range thumbexportFieldOrder {
+			diff("thumbexport."+k, oldFields[k], newFields[k])
+		}
+	}
 	if len(changes) == 0 {
 		return p, nil, nil
 	}
@@ -363,12 +403,20 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 			return nil, nil, err
 		}
 	}
+	if in.ThumbExport != nil {
+		te := *in.ThumbExport
+		te.PlaylistID, te.UpdatedAt = id, now
+		if err := s.db.SavePlaylistThumbExport(ctx, te); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	fields := make([]string, 0, len(changes))
 	order := append([]string{"name", "group", "youtube_playlist_id", "enabled", "library"}, prefixed("library.", libraryFieldOrder)...)
 	order = append(order, prefixed("order.", orderFieldOrder)...)
 	order = append(order, prefixed("apisync.", apisyncFieldOrder)...)
-	for _, k := range append(order, prefixed("download.", downloadFieldOrder)...) {
+	order = append(order, prefixed("download.", downloadFieldOrder)...)
+	for _, k := range append(order, prefixed("thumbexport.", thumbexportFieldOrder)...) {
 		if _, ok := changes[k]; ok {
 			fields = append(fields, k)
 		}
@@ -675,5 +723,31 @@ func (s *Service) LoadInput(ctx context.Context, id models.PlaylistID) (Input, e
 		return Input{}, err
 	}
 	in.Download = &dl
+	te, err := s.db.GetPlaylistThumbExport(ctx, id)
+	if err != nil {
+		return Input{}, err
+	}
+	if te == nil {
+		te = new(models.NewPlaylistThumbExport(id))
+	}
+	in.ThumbExport = te
 	return in, nil
+}
+
+var thumbexportFieldOrder = []string{"enabled", "target", "format", "mode"}
+
+func (s *Service) thumbexportFields(ctx context.Context, e models.PlaylistThumbExport) (map[string]any, error) {
+	target := e.TargetPath
+	if e.ConnectionID != nil {
+		c, err := s.db.GetConnection(ctx, *e.ConnectionID)
+		if err != nil {
+			return nil, err
+		}
+		name := string(*e.ConnectionID)
+		if c != nil {
+			name = c.Name
+		}
+		target = name + ":" + e.TargetPath
+	}
+	return map[string]any{"enabled": e.Enabled, "target": target, "format": e.Format, "mode": e.Mode}, nil
 }

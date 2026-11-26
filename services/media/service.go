@@ -57,6 +57,10 @@ type Service struct {
 	figures      figuresSnapshot
 	reconcileJob *jobs.Type[cacheMaintParams]
 	orphansJob   *jobs.Type[cacheMaintParams]
+
+	// AfterThumbs runs after a media job created thumbnails of the playlist (queues the thumbnail export); set it
+	// before the job queue starts.
+	AfterThumbs func(ctx context.Context, r *jobs.Run, pid models.PlaylistID) error
 }
 
 func New(d *db.Database, j *jobs.Service, conf Config) *Service {

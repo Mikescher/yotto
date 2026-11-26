@@ -149,6 +149,7 @@ var eventChips = map[models.EventType][2]string{
 	models.EventPresetDeleted:        {"Preset", "warn"},
 	models.EventDuplicateSkipped:     {"Duplikat", "warn"},
 	models.EventDuplicateOverridden:  {"Duplikat", "acc"},
+	models.EventThumbExported:        {"Thumb-Export", "acc"},
 }
 
 func eventChipLabel(t models.EventType) string {

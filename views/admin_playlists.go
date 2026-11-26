@@ -24,6 +24,7 @@ type PlaylistRow struct {
 	OrderEnabled    bool
 	APISyncEnabled  bool
 	DownloadEnabled bool
+	ThumbExpEnabled bool
 }
 
 // PlaylistForm is the detail form; ID is empty for a new playlist.
@@ -74,6 +75,12 @@ type PlaylistForm struct {
 	LLMConns        []models.Connection
 	// DedupCounts are the stored auto-dedup decisions (nil for a new playlist)
 	DedupCounts *db.DedupCounts
+
+	ThumbExport models.PlaylistThumbExport
+	// ThumbExportState is the stored module (nil = never configured)
+	ThumbExportState   *models.PlaylistThumbExport
+	ThumbExportPending int64
+	ThumbExportRunning bool
 }
 
 func (f PlaylistForm) IsNew() bool { return f.ID == "" }
@@ -140,16 +147,6 @@ func playModeOptions() []selectOption {
 		res = append(res, selectOption{string(v), v.Description()})
 	}
 	return res
-}
-
-type moduleStub struct {
-	Name      string
-	Desc      string
-	Milestone string
-}
-
-var laterModules = []moduleStub{
-	{"Thumbnail-Export", "Fehlende Thumbnails als Datei neben die Videos schreiben", "M7"},
 }
 
 // scanStatus returns the dot class ("" = spinner), the status text and an optional detail hidden on phones.

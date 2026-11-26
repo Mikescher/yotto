@@ -189,20 +189,20 @@ func checkLocation(ctx context.Context, d *db.Database, conn *models.ConnectionI
 // compared as written and with symlinks resolved.
 func checkLocalWrite(p string, libraryPaths []string, reserved []string) error {
 	for _, lib := range libraryPaths {
-		if lib != "" && pathWithin(p, lib) {
+		if lib != "" && PathWithin(p, lib) {
 			return validationErr("liegt im Bibliotheksordner " + filepath.Clean(lib) + "; yotto schreibt nie in Bibliotheken. Ein eigener Ordner (z. B. „…[Raw]“) oder WebDAV geht.")
 		}
 	}
 	for _, dir := range reserved {
-		if dir != "" && pathWithin(p, dir) {
+		if dir != "" && PathWithin(p, dir) {
 			return validationErr("liegt in yottos eigenem Ordner " + filepath.Clean(dir) + ".")
 		}
 	}
 	return nil
 }
 
-// pathWithin reports whether p is dir or below it, lexically or after resolving symlinks.
-func pathWithin(p string, dir string) bool {
+// PathWithin reports whether p is dir or below it, lexically or after resolving symlinks.
+func PathWithin(p string, dir string) bool {
 	below := func(p, dir string) bool {
 		return p == dir || dir == "/" || strings.HasPrefix(p, dir+string(filepath.Separator))
 	}

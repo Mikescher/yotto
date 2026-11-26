@@ -95,6 +95,12 @@ type playlistForm struct {
 	DLTaskTargetPath  []string `form:"dl_task_target_path"`
 	DLTaskArchiveConn []string `form:"dl_task_archive_conn"`
 	DLTaskArchivePath []string `form:"dl_task_archive_path"`
+
+	TEEnabled bool   `form:"te_enabled"`
+	TEConn    string `form:"te_conn"`
+	TEPath    string `form:"te_path"`
+	TEFormat  string `form:"te_format"`
+	TEMode    string `form:"te_mode"`
 }
 
 // downloadInput collects the task rows; rows of different lengths mean a broken form.
@@ -163,8 +169,10 @@ func (f playlistForm) input() playlists.Input {
 		Enabled: f.APIEnabled, ConnectionID: optConn(f.APIConnection), ReverseOrder: f.APIReverse, Notify: f.APINotify, DryRun: f.APIDryRun,
 		TVCEnabled: f.APITVCEnabled, TVCConnectionID: optConn(f.APITVCConnection), TVCFolder: f.APITVCFolder,
 	}
+	te := &models.PlaylistThumbExport{Enabled: f.TEEnabled, ConnectionID: optConn(f.TEConn), TargetPath: f.TEPath,
+		Format: models.ThumbExportFormat(f.TEFormat), Mode: models.ThumbExportMode(f.TEMode)}
 	in := playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order,
-		APISync: api, APISyncCron: f.APICron}
+		APISync: api, APISyncCron: f.APICron, ThumbExport: te}
 	if dl, ok := f.downloadInput(); ok {
 		in.Download = dl
 	}
@@ -233,8 +241,17 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 	if err != nil {
 		return ginext.Error(err)
 	}
+	tes, err := h.app.DB.ListPlaylistThumbExports(ctx)
+	if err != nil {
+		return ginext.Error(err)
+	}
 	for i := range d.Rows {
 		d.Rows[i].DownloadEnabled = d.Rows[i].HasDownload()
+		for _, te := range tes {
+			if te.PlaylistID == d.Rows[i].ID && te.Enabled {
+				d.Rows[i].ThumbExpEnabled = true
+			}
+		}
 		for _, o := range orders {
 			if o.PlaylistID == d.Rows[i].ID && o.Enabled {
 				d.Rows[i].OrderEnabled = true
@@ -319,6 +336,20 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 				return ginext.Error(err)
 			}
 			sel.DedupCounts = &dd
+
+			for _, te := range tes {
+				if te.PlaylistID == sel.ID {
+					sel.ThumbExportState = &te
+				}
+			}
+			pending, err := h.app.DB.CountThumbExportPending(ctx)
+			if err != nil {
+				return ginext.Error(err)
+			}
+			sel.ThumbExportPending = pending[sel.ID]
+			if sel.ThumbExportRunning, err = h.app.ThumbExp.Running(ctx, sel.ID); err != nil {
+				return ginext.Error(err)
+			}
 		}
 		if sel.LLMConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeLLM); err != nil {
 			return ginext.Error(err)
@@ -379,6 +410,10 @@ func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm
 	} else {
 		f.Download = download.Input{Config: models.NewPlaylistDownload(id), Cron: download.DefaultCron}
 	}
+	f.ThumbExport = models.NewPlaylistThumbExport(id)
+	if in.ThumbExport != nil {
+		f.ThumbExport = *in.ThumbExport
+	}
 	return f
 }
 
@@ -432,6 +467,7 @@ func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*v
 		return nil, err
 	}
 	f.Download = *in.Download
+	f.ThumbExport = *in.ThumbExport
 	return f, nil
 }
 
@@ -459,7 +495,8 @@ func (h Handler) AdminPlaylistNewPage(pctx ginext.PreContext) ginext.HTTPRespons
 
 	return h.renderPlaylists(ctx, http.StatusOK, &views.PlaylistForm{Enabled: true, Library: models.NewPlaylistLibrary(""),
 		APISync: models.NewPlaylistAPISync(""), APISyncCron: apisync.DefaultCron,
-		Download: download.Input{Config: models.NewPlaylistDownload(""), Cron: download.DefaultCron}}, "")
+		Download:    download.Input{Config: models.NewPlaylistDownload(""), Cron: download.DefaultCron},
+		ThumbExport: models.NewPlaylistThumbExport("")}, "")
 }
 
 func (h Handler) AdminPlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
@@ -540,7 +577,7 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 		return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "unchanged"))
 	}
 	if in.Library.Enabled && slices.ContainsFunc(changed, func(c string) bool {
-		return !strings.HasPrefix(c, "order.") && !strings.HasPrefix(c, "download.")
+		return !strings.HasPrefix(c, "order.") && !strings.HasPrefix(c, "download.") && !strings.HasPrefix(c, "thumbexport.")
 	}) {
 		if _, err := h.app.Library.EnqueueScan(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
 			return ginext.Error(err)
@@ -551,7 +588,33 @@ func (h Handler) AdminPlaylistUpdate(pctx ginext.PreContext) ginext.HTTPResponse
 			return ginext.Error(err)
 		}
 	}
+	if in.ThumbExport.Enabled && in.ThumbExport.Mode == models.ThumbExportAuto && slices.ContainsFunc(changed, func(c string) bool {
+		return strings.HasPrefix(c, "thumbexport.")
+	}) {
+		if _, err := h.app.ThumbExp.EnqueueRun(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)}); err != nil {
+			return ginext.Error(err)
+		}
+	}
 	return ginext.Redirect(http.StatusSeeOther, playlistsURL(u.ID, "saved"))
+}
+
+// AdminPlaylistThumbExportRun queues the export of the playlist's pending thumbnails and opens the job.
+func (h Handler) AdminPlaylistThumbExportRun(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u playlistURI
+	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	j, err := h.app.ThumbExp.EnqueueRun(ctx, u.ID, jobs.Options{AccountID: actorID(ctx)})
+	if err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return ginext.Redirect(http.StatusSeeOther, "/admin/jobs/"+string(j.ID)+"#detail")
 }
 
 type apisyncForm struct {

@@ -198,6 +198,7 @@ func (s *Service) runPlaylist(ctx context.Context, r *jobs.Run, p PlaylistParams
 		return ctx.Err()
 	}
 	r.SetResult(stats.Summary())
+	s.afterThumbs(ctx, r, p.PlaylistID, stats)
 	// transcodes come last and run in their own pool: they take minutes per video
 	if lib.PregenTranscodes {
 		if _, err := s.EnqueueTranscodes(ctx, p.PlaylistID, p.Retry, jobs.Options{Parent: r}); err != nil {
@@ -253,7 +254,17 @@ func (s *Service) runVideo(ctx context.Context, r *jobs.Run, p VideoParams) erro
 		return ctx.Err()
 	}
 	r.SetResult(stats.Summary())
+	s.afterThumbs(ctx, r, v.PlaylistID, stats)
 	return stats.err()
+}
+
+func (s *Service) afterThumbs(ctx context.Context, r *jobs.Run, pid models.PlaylistID, stats Stats) {
+	if s.AfterThumbs == nil || stats.Thumbs == 0 {
+		return
+	}
+	if err := s.AfterThumbs(ctx, r, pid); err != nil {
+		r.Warnf("Nach den Thumbnails: %s", ErrorText(err))
+	}
 }
 
 func onOff(b bool) string {

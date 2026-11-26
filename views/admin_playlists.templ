@@ -90,7 +90,10 @@ templ playlistTable(rows []PlaylistRow) {
 							if r.DownloadEnabled {
 								<span class="chip acc">Download</span>
 							}
-							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled && !r.DownloadEnabled {
+							if r.ThumbExpEnabled {
+								<span class="chip acc">Thumb-Export</span>
+							}
+							if (r.Library == nil || !r.Library.Enabled) && !r.OrderEnabled && !r.APISyncEnabled && !r.DownloadEnabled && !r.ThumbExpEnabled {
 								<span class="faint">–</span>
 							}
 						</td>
@@ -192,6 +195,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			<form id="pl-download" method="post" action={ templ.URL(f.path("download/run")) }>
 				@CSRFField()
 			</form>
+			<form id="pl-thumbexport" method="post" action={ templ.URL(f.path("thumbexport/run")) }>
+				@CSRFField()
+			</form>
 			<form id="pl-apisync-accept" method="post" action={ templ.URL(f.path("apisync/sync")) } data-ctrl="confirm" data-confirm="Der letzte Sync hat über die Hälfte der Playlist als entfernt gesehen. Wirklich übernehmen und für jedes Video eine Benachrichtigung senden?">
 				@CSRFField()
 				<input type="hidden" name="accept" value="1"/>
@@ -267,16 +273,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 			@orderModule(f)
 			@apisyncModule(f)
 			@downloadModule(f)
-			for i, m := range laterModules {
-				<div class="mod soon">
-					<div class="mh">
-						<input class="sw" type="checkbox" disabled id={ "f-mod-" + strconv.Itoa(i) }/>
-						<label for={ "f-mod-" + strconv.Itoa(i) }><b>{ m.Name }</b></label>
-						<span class="muted">{ m.Desc }</span>
-						<span class="chip">bald · { m.Milestone }</span>
-					</div>
-				</div>
-			}
+			@thumbexportModule(f)
 		</form>
 	</div>
 }
@@ -664,4 +661,72 @@ templ dedupSettings(f PlaylistForm) {
 			<a class="btn" href={ templ.URL(dedupPath(f.ID)) }>Entscheidungen ansehen</a>
 		</div>
 	}
+}
+
+templ thumbexportModule(f PlaylistForm) {
+	<div class="mod" id="thumbexport">
+		<div class="mh">
+			<input class="sw" type="checkbox" name="te_enabled" value="1" checked?={ f.ThumbExport.Enabled } aria-label="Thumbnail-Export aktiv" id="f-te"/>
+			<label for="f-te"><b>Thumbnail-Export</b></label>
+			<span class="muted">Erzeugte Thumbnails als Datei neben Videos ohne Thumbnail schreiben</span>
+			if !f.IsNew() {
+				<span class="mh-r">
+					@thumbexportStatusCell(f)
+				</span>
+			}
+		</div>
+		<div class="mb">
+			<div class="form">
+				<label for="f-te-path">Zielordner</label>
+				<div class="dl-loc">
+					@locationSelect("te_conn", "Ziel-Verbindung", f.WebDAVConns, f.ThumbExport.ConnectionID)
+					<input id="f-te-path" type="text" name="te_path" value={ f.ThumbExport.TargetPath } class="mono" placeholder="Videos/Youtube/Favorites" autocomplete="off" spellcheck="false"/>
+				</div>
+				<div class="hint">
+					Der Bibliotheksordner selbst bzw. sein Pendant in der Nextcloud; Unterordner wie in der Bibliothek. Datei <span class="mono">&lt;Videoname&gt;.png</span> bzw. <span class="mono">.jpg</span>, vorhandene Dateien werden nie überschrieben. Einzige Stelle, an der yotto in eine Bibliothek schreibt.
+				</div>
+				<label for="f-te-format">Format</label>
+				@enumSelect("f-te-format", "te_format", thumbexportFormatOptions(), string(f.ThumbExport.Format))
+				<label for="f-te-mode">Modus</label>
+				@enumSelect("f-te-mode", "te_mode", thumbexportModeOptions(), string(f.ThumbExport.Mode))
+				<div class="hint">Exportiert wird der Frame des yotto-Thumbnails in voller Auflösung (höchstens { maxWidthText() } px breit). Der nächste Scan erkennt die Datei als Thumbnail des Videos; im Dry-Run wird nur protokolliert.</div>
+				if !f.IsNew() {
+					<span class="lbl">Stand</span>
+					<div class="sw-row">
+						if f.ThumbExportPending > 0 {
+							<span class="chip warn num">{ FormatInt(f.ThumbExportPending) } ausstehend</span>
+						} else {
+							<span class="muted">keine ausstehenden Thumbnails</span>
+						}
+						<button class="btn" type="submit" form="pl-thumbexport" disabled?={ !canRunThumbExport(f) } title="Thumbnails aller ausstehenden Videos jetzt schreiben">
+							Jetzt exportieren
+							if f.ThumbExportPending > 0 {
+								<span class="num">({ FormatInt(f.ThumbExportPending) })</span>
+							}
+						</button>
+						if f.ThumbExportState == nil || !f.ThumbExportState.Enabled {
+							<span class="muted">Modul einschalten und speichern</span>
+						}
+					</div>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+templ thumbexportStatusCell(f PlaylistForm) {
+	{{ dot, text, detail := thumbexportStatus(f) }}
+	<span class="scan-st" title={ thumbexportTooltip(f) }>
+		if dot == "" {
+			<span class="spin"></span>
+		} else {
+			<span class={ "dot", dot }></span>
+		}
+		<span class="muted num">
+			{ text }
+			if detail != "" {
+				<span class="hide-m">· { detail }</span>
+			}
+		</span>
+	</span>
 }

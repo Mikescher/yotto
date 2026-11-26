@@ -53,6 +53,21 @@ const (
 	EventVideoDownloaded      EventType = "download.video"         // Heruntergeladen
 	EventDuplicateSkipped     EventType = "download.duplicate"     // Duplikat übersprungen
 	EventDuplicateOverridden  EventType = "download.override"      // Duplikat freigegeben
+	EventThumbExported        EventType = "media.thumb_exported"   // Thumbnail exportiert
+)
+
+type ThumbExportFormat string //@enum:type
+
+const (
+	ThumbExportPNG ThumbExportFormat = "png" // PNG
+	ThumbExportJPG ThumbExportFormat = "jpg" // JPEG
+)
+
+type ThumbExportMode string //@enum:type
+
+const (
+	ThumbExportManual ThumbExportMode = "manual" // manuell
+	ThumbExportAuto   ThumbExportMode = "auto"   // automatisch
 )
 
 type DedupScope string //@enum:type

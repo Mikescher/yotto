@@ -27,10 +27,10 @@ import (
 // maxArchiveBytes guards against reading something that is not an archive.
 const maxArchiveBytes = 64 << 20
 
-// partSuffix marks uploads in progress in the target folder; leftovers of an aborted run are removed on the next one.
-const partSuffix = ".yotto-part"
+// PartSuffix marks uploads in progress in the target folder; leftovers of an aborted run are removed on the next one.
+const PartSuffix = ".yotto-part"
 
-var rexPartial = regexp.MustCompile(`(?i)(\.(f\d+(-[a-z0-9]+)?|temp|part)\.[a-z0-9]+|\.part|\.ytdl|\.temp|\.part-frag\d+|` + regexp.QuoteMeta(partSuffix) + `)$`)
+var rexPartial = regexp.MustCompile(`(?i)(\.(f\d+(-[a-z0-9]+)?|temp|part)\.[a-z0-9]+|\.part|\.ytdl|\.temp|\.part-frag\d+|` + regexp.QuoteMeta(PartSuffix) + `)$`)
 
 // IsPartial reports whether a file name is an unfinished download of yt-dlp (x.part, x.ytdl, x.temp.mkv, format
 // streams x.f616.mp4 / x.f251-drc.webm before merging; the same rule as the library scanner) or an unfinished upload
@@ -140,7 +140,7 @@ func (s *Service) writeArchive(ctx context.Context, r *jobs.Run, t models.Downlo
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return exerr.Wrap(err, "Archive nicht schreibbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("file", t.ArchivePath).Build()
 		}
-		tmp := filepath.Join(dir, "."+filepath.Base(t.ArchivePath)+partSuffix)
+		tmp := filepath.Join(dir, "."+filepath.Base(t.ArchivePath)+PartSuffix)
 		if err := os.WriteFile(tmp, content, 0o644); err != nil {
 			_ = os.Remove(tmp)
 			return exerr.Wrap(err, "Archive nicht schreibbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("file", t.ArchivePath).Build()
@@ -161,15 +161,15 @@ func (s *Service) writeArchive(ctx context.Context, r *jobs.Run, t models.Downlo
 	return nil
 }
 
-// target is the folder a task's files are placed in; files there are never overwritten.
-type target interface {
-	// names lists the files in the folder (empty if it does not exist yet).
-	names(ctx context.Context) (map[string]bool, error)
-	// put places the local file under name; false (no error) if a file of that name appeared meanwhile.
-	put(ctx context.Context, name string, local string) (bool, error)
+// Target is a folder files are placed in; files there are never overwritten.
+type Target interface {
+	// Names lists the files in the folder (empty if it does not exist yet) and removes leftovers of aborted uploads.
+	Names(ctx context.Context) (map[string]bool, error)
+	// Put places the local file under name; false (no error) if a file of that name exists.
+	Put(ctx context.Context, name string, local string) (bool, error)
 }
 
-func (s *Service) openTarget(ctx context.Context, r *jobs.Run, t models.DownloadTask) (target, error) {
+func (s *Service) openTarget(ctx context.Context, r *jobs.Run, t models.DownloadTask) (Target, error) {
 	if t.TargetIsLocal() {
 		return &localTarget{dir: t.TargetPath}, nil
 	}
@@ -177,7 +177,13 @@ func (s *Service) openTarget(ctx context.Context, r *jobs.Run, t models.Download
 	if err != nil {
 		return nil, err
 	}
-	return &davTarget{c: c, dir: t.TargetPath, logf: r.Logf, warnf: r.Warnf}, nil
+	return NewDAVTarget(c, t.TargetPath, r.Logf, r.Warnf), nil
+}
+
+// NewDAVTarget places files in dir below the WebDAV connection's base folder: upload under a hidden part name, then
+// MOVE without overwrite.
+func NewDAVTarget(c *webdav.Client, dir string, logf, warnf func(string, ...any)) Target {
+	return &davTarget{c: c, dir: dir, logf: logf, warnf: warnf}
 }
 
 type candidate struct {
@@ -262,7 +268,7 @@ func (s *Service) store(ctx context.Context, r *jobs.Run, tr *TaskRun, outDir st
 	if err != nil {
 		return nil, len(discarded), err
 	}
-	existing, err := tgt.names(ctx)
+	existing, err := tgt.Names(ctx)
 	if err != nil {
 		return nil, len(discarded), err
 	}
@@ -279,7 +285,7 @@ func (s *Service) store(ctx context.Context, r *jobs.Run, tr *TaskRun, outDir st
 				v.Existed = true
 				continue
 			}
-			placed, err := tgt.put(ctx, f, filepath.Join(outDir, f))
+			placed, err := tgt.Put(ctx, f, filepath.Join(outDir, f))
 			if err != nil {
 				return stored, len(discarded), exerr.Wrap(err, "Ablage von "+f+" fehlgeschlagen").Build()
 			}
@@ -299,7 +305,7 @@ type localTarget struct {
 	dir string
 }
 
-func (t *localTarget) names(ctx context.Context) (map[string]bool, error) {
+func (t *localTarget) Names(ctx context.Context) (map[string]bool, error) {
 	res := map[string]bool{}
 	entries, err := os.ReadDir(t.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -309,7 +315,7 @@ func (t *localTarget) names(ctx context.Context) (map[string]bool, error) {
 		return nil, exerr.Wrap(err, "Zielordner nicht lesbar: "+err.Error()).WithType(yotto.ErrFilesystem).Str("dir", t.dir).Build()
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), partSuffix) {
+		if strings.HasSuffix(e.Name(), PartSuffix) {
 			if err := os.Remove(filepath.Join(t.dir, e.Name())); err == nil {
 				continue
 			}
@@ -319,9 +325,9 @@ func (t *localTarget) names(ctx context.Context) (map[string]bool, error) {
 	return res, nil
 }
 
-// put links the file into place (atomic, fails on an existing name); across file systems it copies to a hidden
+// Put links the file into place (atomic, fails on an existing name); across file systems it copies to a hidden
 // part file in the target folder first and links that.
-func (t *localTarget) put(ctx context.Context, name string, local string) (bool, error) {
+func (t *localTarget) Put(ctx context.Context, name string, local string) (bool, error) {
 	fsErr := func(err error) error {
 		return exerr.Wrap(err, err.Error()).WithType(yotto.ErrFilesystem).Str("dir", t.dir).Str("file", name).Build()
 	}
@@ -336,7 +342,7 @@ func (t *localTarget) put(ctx context.Context, name string, local string) (bool,
 	case errors.Is(err, fs.ErrExist):
 		return false, nil
 	}
-	tmp := filepath.Join(t.dir, "."+name+partSuffix)
+	tmp := filepath.Join(t.dir, "."+name+PartSuffix)
 	defer func() { _ = os.Remove(tmp) }()
 	if err := copyFile(ctx, local, tmp); err != nil {
 		return false, fsErr(err)
@@ -420,7 +426,7 @@ type davTarget struct {
 	warnf func(string, ...any)
 }
 
-func (t *davTarget) names(ctx context.Context) (map[string]bool, error) {
+func (t *davTarget) Names(ctx context.Context) (map[string]bool, error) {
 	res := map[string]bool{}
 	entries, err := t.c.List(ctx, t.dir)
 	if webdav.IsNotFound(err) {
@@ -433,7 +439,7 @@ func (t *davTarget) names(ctx context.Context) (map[string]bool, error) {
 		if e.IsDir {
 			continue
 		}
-		if strings.HasSuffix(e.Name, partSuffix) {
+		if strings.HasSuffix(e.Name, PartSuffix) {
 			if err := t.c.Delete(ctx, e.Path); err == nil {
 				t.logf("Rest eines abgebrochenen Uploads gelöscht: %s", e.Name)
 				continue
@@ -444,9 +450,9 @@ func (t *davTarget) names(ctx context.Context) (map[string]bool, error) {
 	return res, nil
 }
 
-// put uploads under a hidden part name and renames without overwrite, so the target never shows half a file.
-func (t *davTarget) put(ctx context.Context, name string, local string) (bool, error) {
-	tmp := path.Join(t.dir, "."+name+partSuffix)
+// Put uploads under a hidden part name and renames without overwrite, so the target never shows half a file.
+func (t *davTarget) Put(ctx context.Context, name string, local string) (bool, error) {
+	tmp := path.Join(t.dir, "."+name+PartSuffix)
 	dst := path.Join(t.dir, name)
 	cleanup := func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

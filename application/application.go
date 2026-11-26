@@ -25,6 +25,7 @@ import (
 	"yotto/services/overview"
 	"yotto/services/playlists"
 	"yotto/services/settings"
+	"yotto/services/thumbexport"
 	"yotto/services/ytdlp"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -49,6 +50,7 @@ type Application struct {
 	Ytdlp     *ytdlp.Service
 	Download  *download.Service
 	Dedup     *dedup.Service
+	ThumbExp  *thumbexport.Service
 	Overview  *overview.Service
 	MediaURLs *auth.MediaSigner
 
@@ -103,6 +105,9 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Ytdlp = ytdlp.New(database, ev, app.Jobs, app.Settings, ytdlp.Config{DataDir: conf.DataDir})
 	app.Download = download.New(database, ev, app.Jobs, app.Conns, app.Ytdlp, app.Notify, app.Library, download.Config{TmpDir: conf.TmpDir(), ReservedDirs: []string{conf.DataDir, conf.CacheDir}})
 	app.Dedup = dedup.New(database, ev, app.Jobs, app.Conns, app.Notify, app.Download)
+	app.ThumbExp = thumbexport.New(database, app.Jobs, app.Conns, app.Library, thumbexport.Config{TmpDir: conf.TmpDir(), CacheDir: conf.CacheDir,
+		ReservedDirs: []string{conf.DataDir, conf.CacheDir}})
+	app.Media.AfterThumbs = app.ThumbExp.AfterThumbs
 	app.Playlists.Schedules = app.Jobs
 	app.Playlists.ReservedDirs = []string{conf.DataDir, conf.CacheDir}
 	app.Overview = overview.New(database, app.Jobs, conf)
@@ -111,6 +116,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 	app.Overview.RegisterModule(app.Order.HealthModule())
 	app.Overview.RegisterModule(app.APISync.HealthModule())
 	app.Overview.RegisterModule(app.Download.HealthModule())
+	app.Overview.RegisterModule(app.ThumbExp.HealthModule())
 	app.Overview.RegisterProblemSource(app.Notify.Problems)
 	app.Overview.RegisterProblemSource(app.ytdlpProblems)
 	app.Overview.RegisterTool("yt-dlp", toolFunc(app.Ytdlp.Version))

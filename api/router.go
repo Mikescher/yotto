@@ -105,6 +105,7 @@ func (r *Router) init() {
 		admin.POST("/admin/playlists/:id/order/push").Handle(h.AdminPlaylistOrderPush)
 		admin.POST("/admin/playlists/:id/apisync/sync").Handle(h.AdminPlaylistAPISync)
 		admin.POST("/admin/playlists/:id/download/run").Handle(h.AdminPlaylistDownloadRun)
+		admin.POST("/admin/playlists/:id/thumbexport/run").Handle(h.AdminPlaylistThumbExportRun)
 		admin.GET("/admin/playlists/:id/dedup").Handle(h.AdminPlaylistDedupPage)
 		admin.POST("/admin/playlists/:id/dedup/:decision/override").Handle(h.AdminPlaylistDedupOverride)
 		admin.GET("/admin/playlists/:id/order.txt").Handle(h.AdminPlaylistOrderFile)
