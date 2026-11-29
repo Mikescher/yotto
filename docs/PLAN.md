@@ -361,6 +361,8 @@ Video; Tap-Flächen mindestens 44 px (`pointer: coarse`); im Player springt ein 
 8. **TVC-JSON byte-identisch** weiterschreiben; die ~800 historischen JSONs je Playlist per `cmd/scripts/import-tvc`
    einspielen → Titelhistorie ab 2015.
 9. Lösch-Erkennung genau wie bisher: ID weg **oder** Titelwechsel zu "Deleted video"/"Private video"; keine Doppel-SCN.
+   Einträge mit diesem Platzhalter werden per `videos.list` gegengeprüft: liefert YouTube das Video (nicht privat), gilt
+   sein echter Titel (playlistItems meldet zeitweise ganze Seiten öffentlicher Videos als "Deleted video").
 10. **Reihenfolge**: Quelle ist die YouTube-Playlist-Position aus dem API-Sync; Videos ohne API-Daten nach "zuerst gesehen".
     Gibt es Order-Einträge, bleiben sie die gespeicherte Reihenfolge, und der Sync überträgt nur Änderungen auf YouTube
     (verschobene und neue Videos) als minimale Zeilenverschiebung; ohne Änderung auf YouTube bleibt die Datei byte-gleich

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,6 +45,8 @@ type ytFake struct {
 	items []ytVideo
 	empty bool
 	calls int
+	// glitch maps ids that playlistItems lists with a deletion marker to their real title; videos.list returns them
+	glitch map[string]string
 }
 
 func newYTFake(t *testing.T) *ytFake {
@@ -87,8 +90,14 @@ func newYTFake(t *testing.T) *ytFake {
 		case "/videos":
 			items := []any{}
 			for id := range strings.SplitSeq(q.Get("id"), ",") {
+				title := "x"
+				if real, ok := f.glitch[id]; ok {
+					title = real
+				} else if f.marked(id) {
+					continue
+				}
 				items = append(items, map[string]any{"id": id, "contentDetails": map[string]any{"duration": "PT3M5S"},
-					"snippet": map[string]any{"title": "x", "publishedAt": "2020-01-02T03:04:05Z"}})
+					"snippet": map[string]any{"title": title, "publishedAt": "2020-01-02T03:04:05Z"}, "status": map[string]any{"privacyStatus": "public"}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		default:
@@ -97,6 +106,21 @@ func newYTFake(t *testing.T) *ytFake {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+func (f *ytFake) marked(id string) bool {
+	for _, v := range f.items {
+		if v.ID == id {
+			return IsDeletionMarker(v.Title)
+		}
+	}
+	return false
+}
+
+func (f *ytFake) setGlitch(g map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.glitch = maps.Clone(g)
 }
 
 func (f *ytFake) set(items []ytVideo) {
@@ -763,5 +787,79 @@ func TestFirstSyncWaitsForTVC(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("removal since the legacy file not notified: %q", h.scn.Titles(""))
+	}
+}
+
+// playlistItems at times lists still public videos as "Deleted video"; videos.list decides, nothing is reported.
+func TestMarkerForAvailableVideoIsIgnored(t *testing.T) {
+	h := newHarness(t)
+	_, items := legacyFile(t)
+	h.yt.set(items)
+	h.mustSucceed(h.sync())
+	puts := len(h.dav.putList())
+
+	var ids []string
+	cur := items
+	glitch := map[string]string{}
+	for _, v := range items[:5] {
+		if !IsDeletionMarker(v.Title) {
+			ids = append(ids, v.ID)
+			cur = setTitle(cur, v.ID, "Deleted video")
+			glitch[v.ID] = v.Title
+		}
+	}
+	h.yt.setGlitch(glitch)
+	h.yt.set(cur)
+	j := h.sync()
+	h.mustSucceed(j)
+	if got := h.scn.Titles(""); len(got) != 0 {
+		t.Fatalf("SCN %q", got)
+	}
+	if h.eventCount(models.EventYTRemoved) != 0 || h.eventCount(models.EventYTTitleChanged) != 0 {
+		t.Fatal("no removal or title change expected")
+	}
+	for _, id := range ids {
+		if it := h.item(id); it.UnavailableSince != nil || it.Title != titleOf(items, id) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	if j.Result == nil || !strings.Contains(*j.Result, "+0/−0, 0 Titel") {
+		t.Fatalf("result %v", j.Result)
+	}
+	if len(h.dav.putList()) != puts {
+		t.Fatalf("TVC must keep the real titles: %v", h.dav.putList())
+	}
+}
+
+// Entries stored as "Deleted video" by such a glitch get their title back on the next sync.
+func TestGlitchMarkerIsRepaired(t *testing.T) {
+	h := newHarness(t)
+	_, items := legacyFile(t)
+	h.yt.set(items)
+	h.mustSucceed(h.sync())
+
+	i := slices.IndexFunc(items, func(v ytVideo) bool { return !IsDeletionMarker(v.Title) })
+	id, title := items[i].ID, items[i].Title
+	h.yt.set(setTitle(items, id, "Deleted video"))
+	h.mustSucceed(h.sync())
+	if it := h.item(id); it.UnavailableSince == nil {
+		t.Fatalf("item %+v", it)
+	}
+
+	h.yt.setGlitch(map[string]string{id: title})
+	h.mustSucceed(h.sync())
+	if it := h.item(id); it.UnavailableSince != nil || it.Title != title {
+		t.Fatalf("item %+v", it)
+	}
+	evs, err := h.db.ListRecentEvents(h.ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range evs {
+		found = found || e.Type == models.EventYTTitleChanged && e.Text == "Available again on YouTube: '"+title+"'"
+	}
+	if !found {
+		t.Fatal("event missing")
 	}
 }

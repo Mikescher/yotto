@@ -116,6 +116,10 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		}
 	}
 
+	if err := s.checkMarkers(ctx, r, yt, items); err != nil {
+		return false, err
+	}
+
 	snap := Snapshot{At: start, Source: models.YTSourceAPI, Entries: make([]Entry, len(items))}
 	for i, it := range items {
 		e := Entry{VideoID: it.VideoID, Title: it.Title, ChannelID: it.ChannelID, ChannelTitle: it.ChannelTitle, PrivacyStatus: it.PrivacyStatus, PublishedAt: it.VideoPublishedAt}
@@ -186,6 +190,52 @@ func displayOrder(ids []string, reverse bool) []string {
 	res := slices.Clone(ids)
 	slices.Reverse(res)
 	return res
+}
+
+// checkMarkers asks videos.list about every entry playlistItems lists as "Deleted video" or "Private video". At times
+// playlistItems shows that placeholder for whole pages of videos that are still public; an entry videos.list returns
+// (and not as private) gets its real title back, so it is neither stored nor reported as removed.
+func (s *Service) checkMarkers(ctx context.Context, r *jobs.Run, yt *youtube.Client, items []youtube.PlaylistItem) error {
+	var ids []string
+	for _, it := range items {
+		if IsDeletionMarker(it.Title) {
+			ids = append(ids, it.VideoID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	vids, err := yt.Videos(ctx, ids)
+	if err != nil {
+		return exerr.Wrap(explain(models.ConnectionTypeYouTube, err), "Gelöscht/privat gemeldete Videos nicht gegengeprüft; der Stand wird nicht übernommen.").Build()
+	}
+	alive := make(map[string]youtube.Video, len(vids))
+	for _, v := range vids {
+		if v.PrivacyStatus != "private" && strings.TrimSpace(v.Title) != "" {
+			alive[v.ID] = v
+		}
+	}
+	n := 0
+	for i := range items {
+		it := &items[i]
+		v, ok := alive[it.VideoID]
+		if !ok || !IsDeletionMarker(it.Title) {
+			continue
+		}
+		r.Logf("[%s] laut playlistItems „%s“, laut videos.list verfügbar: „%s“", it.VideoID, it.Title, v.Title)
+		it.Title = v.Title
+		if it.ChannelID == "" && it.ChannelTitle == "" {
+			it.ChannelID, it.ChannelTitle = v.ChannelID, v.ChannelTitle
+		}
+		if v.PrivacyStatus != "" {
+			it.PrivacyStatus = v.PrivacyStatus
+		}
+		n++
+	}
+	if n > 0 {
+		r.Warnf("%d von %d als gelöscht/privat gemeldeten Videos sind verfügbar; ihr echter Titel wird übernommen", n, len(ids))
+	}
+	return nil
 }
 
 func (s *Service) fillDetails(ctx context.Context, r *jobs.Run, yt *youtube.Client, d *Diff, at time.Time) {
@@ -322,7 +372,11 @@ func (s *Service) writeEvents(ctx context.Context, r *jobs.Run, pl models.Playli
 		add(models.EventYTRemoved, text, c, map[string]any{"yt": c.VideoID, "title": c.Title, "reason": c.Reason, "notified": notified})
 	}
 	for _, c := range d.TitleChanged {
-		add(models.EventYTTitleChanged, "YouTube title changed: '"+c.OldTitle+"' → '"+c.Title+"'", c, c)
+		text := "YouTube title changed: '" + c.OldTitle + "' → '" + c.Title + "'"
+		if IsDeletionMarker(c.OldTitle) {
+			text = "Available again on YouTube: '" + c.Title + "'"
+		}
+		add(models.EventYTTitleChanged, text, c, c)
 	}
 	return nil
 }
