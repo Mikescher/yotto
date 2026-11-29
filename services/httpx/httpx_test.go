@@ -88,3 +88,20 @@ func TestBackoffHonoursRetryAfterBeyondMax(t *testing.T) {
 		t.Fatalf("retry-after beyond MaxRetryAfter: n=%d err=%v", n, err)
 	}
 }
+
+func TestShortenKeepsLimit(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"abc", 3, "abc"},
+		{"abcd", 3, "ab…"},
+		{"äöüß", 2, "ä…"},
+		{" ab ", 2, "ab"},
+	} {
+		if got := Shorten(tc.in, tc.n); got != tc.want || len([]rune(got)) > tc.n {
+			t.Errorf("Shorten(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+		}
+	}
+}

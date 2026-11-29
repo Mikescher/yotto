@@ -108,14 +108,17 @@ func RedactError(err error) error {
 	return err
 }
 
-// Shorten cuts s to n runes, appending "…".
+// Shorten cuts s to at most n runes, the last one being "…".
 func Shorten(s string, n int) string {
 	s = strings.TrimSpace(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s
 	}
-	return string(r[:n]) + "…"
+	if n < 1 {
+		return ""
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // Retryable reports whether a failed request may succeed when repeated: network errors and timeouts,
