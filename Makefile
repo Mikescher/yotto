@@ -92,3 +92,8 @@ run-docker-local: docker
 		--volume "$(CURDIR)/_run-data/docker/cache:/cache" \
 		--publish "127.0.0.1:8080:80" \
 		$(DOCKER_NAME):latest
+
+download-prod-db:
+	ssh mscom -t 'sudo docker stop yotto_dckr ; [ -f /home/janitor/yotto_cp.db ] && sudo rm -v /home/janitor/yotto_cp.db ; ls /var/docker/yotto/ ; sudo cp -v /var/docker/yotto/yotto.db /home/janitor/yotto_cp.db ; sudo chown 1000:1000 /home/janitor/yotto_cp.db ; sudo docker start yotto_dckr ; echo done'
+	scp mscom:/home/janitor/yotto_cp.db "./_copy-live/yotto_cp_$( date +%Y%m%d_%H%M%S ).db"
+	ssh mscom -t 'rm /home/janitor/yotto_cp.db'

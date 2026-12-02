@@ -22,3 +22,5 @@ webassets/dist/*
 !webassets/dist/.gitkeep
 
 node_modules
+
+_copy-live
