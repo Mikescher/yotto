@@ -152,6 +152,9 @@ a.hc:hover .ct { color: var(--fg); }
 .conn-tbl td:first-child a { color: inherit; }
 .pl-detail > .bd.conn-head { padding-bottom: 0; }
 .conn-head .note:last-child { margin-bottom: 0; }
+.yt-login p { margin: 0 0 8px; }
+.yt-login p:last-child { margin: 8px 0 0; }
+.yt-code { font-size: 22px; font-weight: 600; letter-spacing: .08em; user-select: all; }
 
 .form > .lbl.lbl-top { align-self: start; padding-top: 6px; }
 @media (max-width: 600px) { .form > .lbl.lbl-top { padding-top: 0; } }

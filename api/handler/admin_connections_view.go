@@ -59,6 +59,7 @@ func (h Handler) renderConnections(ctx context.Context, sel *views.ConnectionFor
 		d.Rows = append(d.Rows, views.ConnectionRow{Connection: c, Usages: usages[c.ID], Selected: sel != nil && sel.ID == c.ID})
 	}
 	if sel != nil && !sel.IsNew() {
+		h.withLogin(sel)
 		sel.Usages = usages[sel.ID]
 	}
 	return views.Render(ctx, views.AdminConnectionsPage(d))
@@ -86,6 +87,15 @@ func connectionForm(c models.Connection) *views.ConnectionForm {
 			f.KeyError = exerr.FromError(err).Message
 		}
 		f.Key = key
+	}
+	f.SignedIn = vals["refresh_token"] != ""
+	return f
+}
+
+// withLogin adds the login state of a YouTube account.
+func (h Handler) withLogin(f *views.ConnectionForm) *views.ConnectionForm {
+	if l, ok := h.app.Conns.YouTubeLogin(f.ID); ok {
+		f.Login = &l
 	}
 	return f
 }
@@ -203,7 +213,7 @@ func (h Handler) AdminConnectionUpdate(pctx ginext.PreContext) ginext.HTTPRespon
 	if err != nil {
 		if exerr.IsType(err, yotto.ErrValidation) {
 			f := failedForm(u.ID, stored.Spec, name, in, stored.SecretSet, err)
-			f.Key, f.KeyError = stored.Key, stored.KeyError
+			f.Key, f.KeyError, f.SignedIn = stored.Key, stored.KeyError, stored.SignedIn
 			return h.renderConnections(ctx, f, "")
 		}
 		return ginext.Error(err)
@@ -260,4 +270,44 @@ func (h Handler) AdminConnectionKey(pctx ginext.PreContext) ginext.HTTPResponse 
 		return ginext.Error(err)
 	}
 	return ginext.Redirect(http.StatusSeeOther, connectionsURL(u.ID, "key"))
+}
+
+// AdminConnectionLogin starts the login of a YouTube account.
+func (h Handler) AdminConnectionLogin(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u connectionURI
+	ctx, _, errResp := pctx.URI(&u).IgnoreWrongContentType().Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	if err := h.app.Conns.StartYouTubeLogin(ctx, u.ID, actorID(ctx)); err != nil {
+		c, gerr := h.app.Conns.Get(ctx, u.ID)
+		if gerr != nil {
+			return ginext.Error(gerr)
+		}
+		f := connectionForm(c)
+		f.Error = connections.Explain(models.ConnectionTypeYouTubeAccount, err)
+		return h.renderConnections(ctx, f, "")
+	}
+	return ginext.Redirect(http.StatusSeeOther, connectionsURL(u.ID, ""))
+}
+
+// AdminConnectionLoginState is the live fragment of a YouTube account's login.
+func (h Handler) AdminConnectionLoginState(pctx ginext.PreContext) ginext.HTTPResponse {
+	var u connectionURI
+	ctx, _, errResp := pctx.URI(&u).Start()
+	if errResp != nil {
+		return *errResp
+	}
+	defer ctx.Cancel()
+
+	c, err := h.app.Conns.Get(ctx, u.ID)
+	if err != nil {
+		if exerr.IsType(err, yotto.ErrEntityNotFound) {
+			return views.RenderStatus(ctx, http.StatusNotFound, views.NotFoundPage())
+		}
+		return ginext.Error(err)
+	}
+	return views.Render(ctx, views.YouTubeLoginBox(*h.withLogin(connectionForm(c))))
 }

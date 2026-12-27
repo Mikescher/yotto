@@ -30,6 +30,8 @@ type TypeSpec struct {
 	// Desc is the one-line German description in the type picker.
 	Desc   string
 	Fields []Field
+	// Internal are config keys yotto fills itself; they are secret and never part of the form.
+	Internal []string
 }
 
 func (t TypeSpec) Label() string {
@@ -67,6 +69,13 @@ type GitConfig struct {
 type YouTubeConfig struct {
 	APIKey  string `json:"api_key"`
 	BaseURL string `json:"base_url"`
+}
+
+// YouTubeAccountConfig is filled by StartYouTubeLogin.
+type YouTubeAccountConfig struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type LLMConfig struct {
@@ -121,6 +130,11 @@ var Types = []TypeSpec{
 			{Name: "api_key", Label: "API-Key", Secret: true, Required: true, Hint: "Google-Cloud-API-Key mit freigeschalteter YouTube Data API v3."},
 			{Name: "base_url", Label: "Basis-URL", Placeholder: "https://www.googleapis.com/youtube/v3", Hint: "Leer = Google.", Validate: validateHTTPURL},
 		},
+	},
+	{
+		Type:     models.ConnectionTypeYouTubeAccount,
+		Desc:     "Anmeldung wie eine TV-App: liest Watch Later und private Playlists für den API-Sync",
+		Internal: []string{"client_id", "client_secret", "refresh_token"},
 	},
 	{
 		Type: models.ConnectionTypeLLM,

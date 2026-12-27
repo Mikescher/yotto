@@ -64,6 +64,7 @@ type PlaylistForm struct {
 	APISyncing   bool
 	YTCounts     *db.YTCounts
 	YouTubeConns []models.Connection
+	AccountConns []models.Connection
 	WebDAVConns  []models.Connection
 	Quota        []db.APIQuota
 

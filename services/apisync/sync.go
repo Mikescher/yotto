@@ -79,10 +79,21 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		}
 	}()
 
-	r.Logf("YouTube-Playlist %s abrufen", ytID)
-	items, err := yt.PlaylistItems(ctx, ytID)
+	old, err := s.db.ListYTItems(ctx, pl.ID)
 	if err != nil {
-		return false, explain(models.ConnectionTypeYouTube, err)
+		return false, err
+	}
+	var items []youtube.PlaylistItem
+	if cfg.AccountConnectionID != nil {
+		items, err = s.accountItems(ctx, r, yt, *cfg.AccountConnectionID, ytID, old)
+	} else {
+		r.Logf("YouTube-Playlist %s abrufen", ytID)
+		if items, err = yt.PlaylistItems(ctx, ytID); err != nil {
+			err = explain(models.ConnectionTypeYouTube, err)
+		}
+	}
+	if err != nil {
+		return false, err
 	}
 	r.Logf("%d Einträge gelesen (%d Quota-Einheiten)", len(items), yt.QuotaUsed())
 
@@ -94,10 +105,6 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		}
 	}
 
-	old, err := s.db.ListYTItems(ctx, pl.ID)
-	if err != nil {
-		return false, err
-	}
 	if len(items) == 0 {
 		if len(old) == 0 {
 			return false, jobs.Skip("Die Playlist ist leer")
@@ -129,8 +136,8 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		snap.Entries[i] = e
 	}
 	d := computeDiff(pl.ID, old, snap)
-	if cfg.NotifyVerified {
-		if err := s.verifyRemoved(ctx, r, yt, &d); err != nil {
+	if cfg.VerifiesRemovals() {
+		if err := s.verifyRemoved(ctx, r, yt, cfg, &d); err != nil {
 			return false, err
 		}
 	}
@@ -184,6 +191,60 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 	}
 	r.SetResult(result)
 	return d.Changed() || d.Initial, nil
+}
+
+// accountItems reads the playlist through a YouTube account. The list only has ids and possibly translated titles, so
+// the metadata comes from videos.list; a video it does not know (e.g. an own private one) keeps its stored title.
+func (s *Service) accountItems(ctx context.Context, r *jobs.Run, yt *youtube.Client, conn models.ConnectionID, ytID string, old []models.YTItem) ([]youtube.PlaylistItem, error) {
+	r.Logf("YouTube-Playlist %s über das YouTube-Konto abrufen", ytID)
+	acc, err := s.conns.YouTubeAccount(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	list, err := acc.Playlist(ctx, ytID)
+	if err != nil {
+		return nil, explain(models.ConnectionTypeYouTubeAccount, err)
+	}
+	ids := make([]string, len(list))
+	for i, it := range list {
+		ids[i] = it.VideoID
+	}
+	vids, err := yt.Videos(ctx, ids)
+	if err != nil {
+		return nil, explain(models.ConnectionTypeYouTube, err)
+	}
+	byID := make(map[string]youtube.Video, len(vids))
+	for _, v := range vids {
+		byID[v.ID] = v
+	}
+	stored := make(map[string]models.YTItem, len(old))
+	for _, it := range old {
+		stored[it.VideoID] = it
+	}
+	res := make([]youtube.PlaylistItem, len(list))
+	unknown := 0
+	for i, it := range list {
+		p := youtube.PlaylistItem{VideoID: it.VideoID, Position: i, Title: it.Title}
+		if v, ok := byID[it.VideoID]; ok {
+			p.ChannelID, p.ChannelTitle, p.PrivacyStatus = v.ChannelID, v.ChannelTitle, v.PrivacyStatus
+			if strings.TrimSpace(v.Title) != "" {
+				p.Title = v.Title
+			}
+			if !v.PublishedAt.IsZero() {
+				p.VideoPublishedAt = &v.PublishedAt
+			}
+		} else {
+			unknown++
+			if o, ok := stored[it.VideoID]; ok {
+				p.Title, p.ChannelID, p.ChannelTitle = o.Title, o.ChannelID, o.ChannelTitle
+			}
+		}
+		res[i] = p
+	}
+	if unknown > 0 {
+		r.Logf("%d Videos der Liste kennt videos.list nicht", unknown)
+	}
+	return res, nil
 }
 
 // displayOrder is the playlist order of ids listed by API position.
@@ -244,7 +305,7 @@ func (s *Service) checkMarkers(ctx context.Context, r *jobs.Run, yt *youtube.Cli
 
 // verifyRemoved asks videos.list about every video that left the playlist and marks those YouTube still has: someone
 // took them off the list, they were not deleted.
-func (s *Service) verifyRemoved(ctx context.Context, r *jobs.Run, yt *youtube.Client, d *Diff) error {
+func (s *Service) verifyRemoved(ctx context.Context, r *jobs.Run, yt *youtube.Client, cfg models.PlaylistAPISync, d *Diff) error {
 	var ids []string
 	for _, c := range d.Removed {
 		if c.Reason == reasonRemoved {
@@ -261,6 +322,14 @@ func (s *Service) verifyRemoved(ctx context.Context, r *jobs.Run, yt *youtube.Cl
 	alive := make(map[string]bool, len(vids))
 	for _, v := range vids {
 		alive[v.ID] = v.PrivacyStatus != "private"
+	}
+	if cfg.AccountConnectionID != nil {
+		for _, it := range d.items {
+			// never known to videos.list, e.g. an own private video: its absence says nothing
+			if it.RemovedAt != nil && it.PrivacyStatus == "" {
+				alive[it.VideoID] = true
+			}
+		}
 	}
 	n := 0
 	for i := range d.Removed {
@@ -365,7 +434,7 @@ func (s *Service) notifyRemoved(ctx context.Context, r *jobs.Run, pl models.Play
 	for i := range d.Removed {
 		c := &d.Removed[i]
 		// an entry that was already "Deleted video" has been reported when it became one
-		if cfg.NotifyVerified && (c.Available || (c.Reason == reasonRemoved && IsDeletionMarker(c.Title))) {
+		if cfg.VerifiesRemovals() && (c.Available || (c.Reason == reasonRemoved && IsDeletionMarker(c.Title))) {
 			continue
 		}
 		n := notify.Notification{

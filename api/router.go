@@ -133,6 +133,8 @@ func (r *Router) init() {
 		admin.POST("/admin/connections/:id").Handle(h.AdminConnectionUpdate)
 		admin.POST("/admin/connections/:id/delete").Handle(h.AdminConnectionDelete)
 		admin.POST("/admin/connections/:id/key").Handle(h.AdminConnectionKey)
+		admin.GET("/admin/connections/:id/login").Handle(h.AdminConnectionLoginState)
+		admin.POST("/admin/connections/:id/login").Handle(h.AdminConnectionLogin)
 		admin.GET("/admin/ytdlp").Handle(h.AdminYtdlpPage)
 		admin.POST("/admin/ytdlp/update").Handle(h.AdminYtdlpUpdate)
 		admin.POST("/admin/ytdlp/settings").Handle(h.AdminYtdlpSettings)

@@ -6,6 +6,7 @@ import (
 
 	"yotto/models"
 	"yotto/services/overview"
+	"yotto/services/yttv"
 )
 
 // HealthModule is the "API-Sync" column of the overview.
@@ -30,6 +31,8 @@ func configProblem(pl models.Playlist, a models.PlaylistAPISync) string {
 		return "keine YouTube-Playlist"
 	case a.ConnectionID == nil:
 		return "keine YouTube-Verbindung"
+	case a.AccountConnectionID == nil && *pl.YoutubePlaylistID == yttv.WatchLater:
+		return "kein YouTube-Konto"
 	case a.TVCEnabled && (a.TVCConnectionID == nil || a.TVCFolder == ""):
 		return "TVC-Ziel fehlt"
 	}

@@ -28,14 +28,14 @@ func (d *Database) ListPlaylistAPISyncs(ctx context.Context) ([]models.PlaylistA
 // SavePlaylistAPISyncConfig inserts or updates the configuration; the sync state is kept.
 func (d *Database) SavePlaylistAPISyncConfig(ctx context.Context, a models.PlaylistAPISync) error {
 	_, err := d.exec(ctx, `
-		INSERT INTO playlist_apisync (playlist_id, enabled, connection_id, reverse_order, notify, notify_verified, dry_run, tvc_enabled, tvc_connection_id, tvc_folder, updated_at)
-		VALUES (:pid, :en, :cid, :rev, :nt, :nv, :dry, :tvc, :tcid, :tf, :t)
+		INSERT INTO playlist_apisync (playlist_id, enabled, connection_id, account_connection_id, reverse_order, notify, notify_verified, dry_run, tvc_enabled, tvc_connection_id, tvc_folder, updated_at)
+		VALUES (:pid, :en, :cid, :acid, :rev, :nt, :nv, :dry, :tvc, :tcid, :tf, :t)
 		ON CONFLICT (playlist_id) DO UPDATE SET
-			enabled = excluded.enabled, connection_id = excluded.connection_id, reverse_order = excluded.reverse_order,
+			enabled = excluded.enabled, connection_id = excluded.connection_id, account_connection_id = excluded.account_connection_id, reverse_order = excluded.reverse_order,
 			notify = excluded.notify, notify_verified = excluded.notify_verified, dry_run = excluded.dry_run, tvc_enabled = excluded.tvc_enabled,
 			tvc_connection_id = excluded.tvc_connection_id, tvc_folder = excluded.tvc_folder, updated_at = excluded.updated_at`,
 		sq.PP{
-			"pid": a.PlaylistID, "en": boolInt(a.Enabled), "cid": a.ConnectionID, "rev": boolInt(a.ReverseOrder),
+			"pid": a.PlaylistID, "en": boolInt(a.Enabled), "cid": a.ConnectionID, "acid": a.AccountConnectionID, "rev": boolInt(a.ReverseOrder),
 			"nt": boolInt(a.Notify), "nv": boolInt(a.NotifyVerified), "dry": boolInt(a.DryRun), "tvc": boolInt(a.TVCEnabled), "tcid": a.TVCConnectionID,
 			"tf": a.TVCFolder, "t": a.UpdatedAt.UnixMilli(),
 		})

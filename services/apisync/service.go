@@ -18,6 +18,7 @@ import (
 	"yotto/services/jobs"
 	"yotto/services/notify"
 	"yotto/services/ordersync"
+	"yotto/services/yttv"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
 )
@@ -130,12 +131,19 @@ func Validate(ctx context.Context, d *db.Database, a *models.PlaylistAPISync, yt
 	if a.ConnectionID != nil && *a.ConnectionID == "" {
 		a.ConnectionID = nil
 	}
+	if a.AccountConnectionID != nil && *a.AccountConnectionID == "" {
+		a.AccountConnectionID = nil
+	}
 	if a.TVCConnectionID != nil && *a.TVCConnectionID == "" {
 		a.TVCConnectionID = nil
 	}
 	if err := check(a.ConnectionID, models.ConnectionTypeYouTube, "YouTube-Verbindung", a.Enabled); err != nil {
 		return err
 	}
+	if err := check(a.AccountConnectionID, models.ConnectionTypeYouTubeAccount, "YouTube-Konto", a.Enabled && ytID == yttv.WatchLater); err != nil {
+		return err
+	}
+	a.NotifyVerified = a.VerifiesRemovals()
 	if err := check(a.TVCConnectionID, models.ConnectionTypeWebDAV, "WebDAV-Verbindung für TVC", a.Enabled && a.TVCEnabled); err != nil {
 		return err
 	}
@@ -171,6 +179,9 @@ func (s *Service) usages(ctx context.Context) ([]connections.Usage, error) {
 		href := "/admin/playlists/" + string(a.PlaylistID) + "#apisync"
 		if a.ConnectionID != nil {
 			res = append(res, connections.Usage{ConnectionID: *a.ConnectionID, Label: "API-Sync " + pl.FullName(), Href: href})
+		}
+		if a.AccountConnectionID != nil {
+			res = append(res, connections.Usage{ConnectionID: *a.AccountConnectionID, Label: "API-Sync " + pl.FullName(), Href: href})
 		}
 		if a.TVCConnectionID != nil && a.TVCEnabled {
 			res = append(res, connections.Usage{ConnectionID: *a.TVCConnectionID, Label: "TVC-Export " + pl.FullName(), Href: href})

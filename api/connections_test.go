@@ -33,7 +33,7 @@ func TestConnectionPages(t *testing.T) {
 		t.Fatal("empty state missing")
 	}
 	csrf := rexCSRF.FindStringSubmatch(page)[1]
-	for _, typ := range []string{"webdav", "scn", "git", "youtube", "llm"} {
+	for _, typ := range []string{"webdav", "scn", "git", "youtube", "youtube_account", "llm"} {
 		body := c.get("/admin/connections/new?type=" + typ).Body.String()
 		if !strings.Contains(body, `name="type" value="`+typ+`"`) || !strings.Contains(body, `id="cf-name"`) {
 			t.Errorf("new form %s incomplete", typ)

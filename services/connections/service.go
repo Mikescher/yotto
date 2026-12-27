@@ -1,4 +1,4 @@
-// Package connections manages the external services (WebDAV, SCN, Git, YouTube Data API, LLM) configured once and
+// Package connections manages the external services (WebDAV, SCN, Git, YouTube, LLM) configured once and
 // referenced by modules: CRUD with secret handling, usage tracking, connection tests and typed access for the clients.
 package connections
 
@@ -16,6 +16,7 @@ import (
 	"yotto/db"
 	"yotto/models"
 	"yotto/services/events"
+	"yotto/services/live"
 
 	"git.blackforestbytes.com/BlackForestBytes/goext/cmdext"
 	"git.blackforestbytes.com/BlackForestBytes/goext/exerr"
@@ -28,6 +29,10 @@ type Config struct {
 	HTTPClient *http.Client
 	// SCNSender delivers SCN messages; nil = goext/scn. Tests pass a fake.
 	SCNSender SCNSender
+	// Live announces finished YouTube logins; may be nil.
+	Live *live.Broker
+	// Stopping ends logins still waiting for the user; nil = never.
+	Stopping context.Context
 }
 
 // Usage is one place that references a connection ("verwendet von").
@@ -44,14 +49,18 @@ type Service struct {
 	events *events.Service
 	conf   Config
 
+	// TVBaseURL replaces youtube.com for YouTube accounts (tests).
+	TVBaseURL string
+
 	scnSender SCNSender
 
 	mu     sync.Mutex
 	usages []UsageFunc
+	logins map[models.ConnectionID]*ytLogin
 }
 
 func New(d *db.Database, ev *events.Service, conf Config) *Service {
-	s := &Service{db: d, events: ev, conf: conf, scnSender: conf.SCNSender}
+	s := &Service{db: d, events: ev, conf: conf, scnSender: conf.SCNSender, logins: map[models.ConnectionID]*ytLogin{}}
 	if s.scnSender == nil {
 		s.scnSender = sendGoextSCN
 	}
@@ -184,6 +193,7 @@ func normalize(spec TypeSpec, stored map[string]string, input map[string]string)
 			res[f.Name] = v
 		}
 	}
+	keepStored(spec, stored, res)
 	return res, changed, nil
 }
 
@@ -336,6 +346,12 @@ func (s *Service) Delete(ctx context.Context, id models.ConnectionID, actor *mod
 	if err := s.db.DeleteConnection(wctx, id); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	if l := s.logins[id]; l != nil {
+		l.cancel()
+		delete(s.logins, id)
+	}
+	s.mu.Unlock()
 	return s.events.Write(wctx, events.Entry{
 		Type:      models.EventConnectionDeleted,
 		Text:      "Connection deleted: " + c.Name + " (" + c.Type.Description() + ")",

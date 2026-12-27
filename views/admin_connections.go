@@ -33,6 +33,10 @@ type ConnectionForm struct {
 	LastTestResult string
 	LastTestAt     *time.Time
 
+	// SignedIn and Login are the state of a YouTube account; Login is nil unless a login is waiting or has failed.
+	SignedIn bool
+	Login    *connections.YouTubeLogin
+
 	Error string
 }
 
@@ -60,6 +64,19 @@ func (f ConnectionForm) path(sub string) string {
 
 func (f ConnectionForm) isGit() bool {
 	return f.Spec.Type == models.ConnectionTypeGit
+}
+
+func (f ConnectionForm) isYouTubeAccount() bool {
+	return f.Spec.Type == models.ConnectionTypeYouTubeAccount
+}
+
+// showTest: a YouTube account shows its test result in the live login box instead of the head.
+func (f ConnectionForm) showTest() bool {
+	return f.LastTestOK != nil && !f.isYouTubeAccount()
+}
+
+func (f ConnectionForm) loginProps() liveRegionProps {
+	return liveRegionProps{URL: f.path("login"), Kinds: []string{connections.LiveYouTubeLogin}}
 }
 
 func connFieldID(fl connections.Field) string {

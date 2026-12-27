@@ -137,6 +137,7 @@ var eventChips = map[models.EventType][2]string{
 	models.EventConnectionUpdated:    {"Verbindung", ""},
 	models.EventConnectionDeleted:    {"Verbindung", "warn"},
 	models.EventConnectionKey:        {"Verbindung", ""},
+	models.EventConnectionLogin:      {"Verbindung", ""},
 	models.EventStatusFailed:         {"Status", "bad"},
 	models.EventStatusRecovered:      {"Wieder ok", "ok"},
 	models.EventYTAdded:              {"YouTube", "ok"},

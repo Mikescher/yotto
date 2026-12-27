@@ -509,11 +509,11 @@ func orderFields(o models.PlaylistOrder) map[string]any {
 	return map[string]any{"enabled": o.Enabled, "filename": o.Filename}
 }
 
-var apisyncFieldOrder = []string{"enabled", "connection", "cron", "reverse_order", "notify", "notify_verified", "dry_run", "tvc_enabled", "tvc_connection", "tvc_folder"}
+var apisyncFieldOrder = []string{"enabled", "connection", "account", "cron", "reverse_order", "notify", "notify_verified", "dry_run", "tvc_enabled", "tvc_connection", "tvc_folder"}
 
 func apisyncFields(a models.PlaylistAPISync, cron string) map[string]any {
 	return map[string]any{
-		"enabled": a.Enabled, "connection": derefConn(a.ConnectionID), "cron": cron, "reverse_order": a.ReverseOrder,
+		"enabled": a.Enabled, "connection": derefConn(a.ConnectionID), "account": derefConn(a.AccountConnectionID), "cron": cron, "reverse_order": a.ReverseOrder,
 		"notify": a.Notify, "notify_verified": a.NotifyVerified, "dry_run": a.DryRun, "tvc_enabled": a.TVCEnabled, "tvc_connection": derefConn(a.TVCConnectionID),
 		"tvc_folder": a.TVCFolder,
 	}

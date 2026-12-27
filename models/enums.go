@@ -40,6 +40,7 @@ const (
 	EventConnectionUpdated    EventType = "connection.updated"     // Verbindung geändert
 	EventConnectionDeleted    EventType = "connection.deleted"     // Verbindung gelöscht
 	EventConnectionKey        EventType = "connection.key"         // SSH-Key erzeugt
+	EventConnectionLogin      EventType = "connection.login"       // YouTube-Konto angemeldet
 	EventStatusFailed         EventType = "status.failed"          // Status: Fehler
 	EventStatusRecovered      EventType = "status.recovered"       // Wieder in Ordnung
 	EventYTAdded              EventType = "yt.added"               // Neu in YouTube-Playlist
@@ -172,11 +173,12 @@ const (
 type ConnectionType string //@enum:type
 
 const (
-	ConnectionTypeWebDAV  ConnectionType = "webdav"  // WebDAV
-	ConnectionTypeSCN     ConnectionType = "scn"     // SCN
-	ConnectionTypeGit     ConnectionType = "git"     // Git
-	ConnectionTypeYouTube ConnectionType = "youtube" // YouTube Data API
-	ConnectionTypeLLM     ConnectionType = "llm"     // LLM (OpenAI)
+	ConnectionTypeWebDAV         ConnectionType = "webdav"          // WebDAV
+	ConnectionTypeSCN            ConnectionType = "scn"             // SCN
+	ConnectionTypeGit            ConnectionType = "git"             // Git
+	ConnectionTypeYouTube        ConnectionType = "youtube"         // YouTube Data API
+	ConnectionTypeYouTubeAccount ConnectionType = "youtube_account" // YouTube-Konto
+	ConnectionTypeLLM            ConnectionType = "llm"             // LLM (OpenAI)
 )
 
 type StatusKind string //@enum:type

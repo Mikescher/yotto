@@ -123,6 +123,20 @@ func (s *Service) runTest(ctx context.Context, c models.Connection) (string, err
 		}
 		return "API-Key gültig (1 Quota-Einheit verbraucht).", nil
 
+	case models.ConnectionTypeYouTubeAccount:
+		cfg, err := Decode[YouTubeAccountConfig](c, c.Type)
+		if err != nil {
+			return "", err
+		}
+		acc, err := s.youtubeAccount(cfg, c)
+		if err != nil {
+			return "", err
+		}
+		if err := acc.Check(ctx); err != nil {
+			return "", err
+		}
+		return "Angemeldet, Watch Later ist lesbar.", nil
+
 	case models.ConnectionTypeLLM:
 		cfg, err := Decode[LLMConfig](c, c.Type)
 		if err != nil {
@@ -235,6 +249,19 @@ func explainStatus(t models.ConnectionType, se *httpx.StatusError) string {
 		}
 		if se.Status == 400 && strings.Contains(strings.ToLower(se.Message), "api key") {
 			return "API-Key ungültig."
+		}
+	case models.ConnectionTypeYouTubeAccount:
+		switch {
+		case se.Reason == "invalid_grant", se.Status == 401:
+			return "Anmeldung abgelaufen oder widerrufen: in der Verbindung neu anmelden."
+		case se.Reason == "access_denied":
+			return "Die Anmeldung wurde abgelehnt."
+		case se.Reason == "expired_token":
+			return "Der Code ist abgelaufen."
+		case se.Reason == "invalid_client":
+			return "YouTube akzeptiert die Kennung der TV-App nicht mehr: in der Verbindung neu anmelden."
+		case se.Status == 404:
+			return "Playlist nicht gefunden oder für dieses Konto nicht zugänglich."
 		}
 	case models.ConnectionTypeLLM:
 		switch {

@@ -94,7 +94,7 @@ func New(ctx context.Context, conf yotto.Config) (*Application, error) {
 		LogDir: conf.JobLogDir(),
 		DryRun: app.DryRun,
 	})
-	app.Conns = connections.New(database, ev, connections.Config{DataDir: conf.DataDir})
+	app.Conns = connections.New(database, ev, connections.Config{DataDir: conf.DataDir, Live: lb, Stopping: stopping})
 	app.Notify = notify.New(database, ev, app.Jobs, app.Conns, notify.Config{})
 	app.Library = library.New(database, ev, app.Jobs)
 	app.Media = media.New(database, app.Jobs, media.Config{CacheDir: conf.CacheDir, TmpDir: conf.TmpDir(), Live: app.Live})

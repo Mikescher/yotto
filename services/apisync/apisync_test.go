@@ -30,6 +30,7 @@ import (
 	"yotto/services/notify"
 	"yotto/services/ordersync"
 	"yotto/services/tvc"
+	"yotto/services/yttv/yttvfake"
 )
 
 const ytPlaylist = "PLtest"
@@ -261,6 +262,7 @@ type harness struct {
 	svc   *Service
 	order *ordersync.Service
 	yt    *ytFake
+	conns *connections.Service
 	dav   *davFake
 	scn   *scntest.Fake
 	pid   models.PlaylistID
@@ -281,6 +283,7 @@ func newHarness(t *testing.T) *harness {
 	ev := events.New(d, nil)
 	h.jobs = jobs.New(d, ev, live.New(), jobs.Config{LogDir: t.TempDir()})
 	conns := connections.New(d, ev, connections.Config{DataDir: t.TempDir(), SCNSender: h.scn.Send})
+	h.conns = conns
 	nt := notify.New(d, ev, h.jobs, conns, notify.Config{SendRetry: httpx.Backoff{Attempts: 1, Initial: time.Millisecond}})
 	h.order = ordersync.New(d, ev, h.jobs, conns, t.TempDir())
 	h.svc = New(d, ev, h.jobs, conns, nt, h.order)
@@ -926,5 +929,94 @@ func TestVerifiedRemovals(t *testing.T) {
 	}
 	if it := h.item("v1"); it.RemovedAt != nil || it.RemovedAvailable {
 		t.Fatalf("re-added: %+v", it)
+	}
+}
+
+// Watch Later is read through the account: deleted videos just disappear from that list.
+func TestWatchLater(t *testing.T) {
+	h := newHarness(t)
+	tv := yttvfake.New(t)
+	h.conns.TVBaseURL = tv.URL
+	acc, err := h.conns.Create(h.ctx, models.ConnectionTypeYouTubeAccount, "Ich", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := h.db.GetPlaylist(h.ctx, h.pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl.YoutubePlaylistID = new("WL")
+	if err := h.db.UpdatePlaylist(h.ctx, *pl); err != nil {
+		t.Fatal(err)
+	}
+	h.cfg.TVCEnabled = false
+	if err := Validate(h.ctx, h.db, &h.cfg, "WL"); err == nil || !strings.Contains(err.Error(), "YouTube-Konto") {
+		t.Fatalf("Watch Later without an account: %v", err)
+	}
+	h.cfg.AccountConnectionID = &acc.ID
+	if err := Validate(h.ctx, h.db, &h.cfg, "WL"); err != nil || !h.cfg.NotifyVerified {
+		t.Fatalf("validate: %v, verified %v", err, h.cfg.NotifyVerified)
+	}
+	h.saveCfg()
+	if j := h.sync(); j.State != models.JobStateFailed || j.Error == nil || !strings.Contains(*j.Error, "nicht angemeldet") {
+		t.Fatalf("sync without login: %s %v", j.State, j.Error)
+	}
+
+	if err := h.conns.StartYouTubeLogin(h.ctx, acc.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	list := []yttvfake.Video{}
+	for i := range 20 {
+		list = append(list, yttvfake.Video{ID: fmt.Sprintf("w%02d", i), Title: fmt.Sprintf("Translated %d", i)})
+	}
+	tv.SetPlaylist("WL", list)
+	h.yt.mu.Lock()
+	h.yt.glitch = map[string]string{"w03": "Gelöschtes Video", "w05": "Von mir entfernt"}
+	h.yt.deleted = map[string]bool{"w07": true}
+	h.yt.mu.Unlock()
+	tv.Confirm()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, busy := h.conns.YouTubeLogin(acc.ID); !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("login did not finish")
+		}
+	}
+
+	h.mustSucceed(h.sync())
+	if it := h.item("w03"); it.Title != "Gelöschtes Video" || it.Position != 3 {
+		t.Fatalf("title must come from videos.list: %+v", it)
+	}
+	if it := h.item("w07"); it.Title != "Translated 7" {
+		t.Fatalf("video unknown to videos.list: %+v", it)
+	}
+
+	// w03 is deleted, w05 taken off by hand, w07 (own private video) as well
+	h.yt.mu.Lock()
+	delete(h.yt.glitch, "w03")
+	h.yt.deleted["w03"] = true
+	h.yt.mu.Unlock()
+	tv.SetPlaylist("WL", slices.DeleteFunc(slices.Clone(list), func(v yttvfake.Video) bool { return v.ID == "w03" || v.ID == "w05" || v.ID == "w07" }))
+	h.mustSucceed(h.sync())
+	h.mustSucceed(h.sync())
+	if got := h.scn.Titles("Removed video"); len(got) != 1 || !strings.Contains(got[0], "'Gelöschtes Video'") {
+		t.Fatalf("notifications %q", got)
+	}
+	if !h.item("w03").Gone() || h.item("w05").Gone() || h.item("w07").Gone() {
+		t.Fatal("wrong state of the removed videos")
+	}
+
+	// a page that fails in the middle must not look like removals
+	tv.FailPage(2)
+	if j := h.sync(); j.State != models.JobStateFailed {
+		t.Fatalf("partial list: %s", j.State)
+	}
+	if h.item("w19").RemovedAt != nil {
+		t.Fatal("partial list was stored")
+	}
+	tv.FailTokens("invalid_grant")
+	if j := h.sync(); j.Error == nil || !strings.Contains(*j.Error, "neu anmelden") {
+		t.Fatalf("revoked login: %v", j.Error)
 	}
 }

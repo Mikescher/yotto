@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"yotto/models"
+
+	"github.com/jmoiron/sqlx"
 )
 
 func openTestDB(t *testing.T) (*Database, string) {
@@ -243,5 +245,57 @@ func TestFailedMigrationRollsBack(t *testing.T) {
 	applied, err := d.applyMigration(ctx, migration{Version: before, Name: "already.sql", SQL: "CREATE TABLE settings (a INTEGER);"})
 	if err != nil || applied {
 		t.Fatalf("an applied version must be skipped: %v %v", applied, err)
+	}
+}
+
+// Rebuilding the connections table must keep the references of the modules and leave foreign keys enforced.
+func TestConnectionsRebuildKeepsReferences(t *testing.T) {
+	ctx := context.Background()
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	xdb, err := sqlx.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "old.db")+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = xdb.Close() }()
+	xdb.SetMaxOpenConns(1)
+	d := &Database{xdb: xdb}
+	for _, m := range migs[:20] {
+		if _, err := d.applyMigration(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xdb.MustExec(`INSERT INTO connections (id, type, name, config, created_at, updated_at) VALUES ('C1', 'youtube', 'YT', '{"api_key":"k"}', 1, 2), ('C2', 'webdav', 'Cloud', '{}', 1, 2);
+		INSERT INTO playlists (id, name, sort, created_at, updated_at) VALUES ('P1', 'A', 1, 1, 1);
+		INSERT INTO playlist_apisync (playlist_id, connection_id, tvc_connection_id, updated_at) VALUES ('P1', 'C1', 'C2', 1);
+		INSERT INTO playlist_thumbexport (playlist_id, connection_id, updated_at) VALUES ('P1', 'C2', 1);`)
+	for _, m := range migs[20:] {
+		if _, err := d.applyMigration(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err := xdb.Get(&n, `SELECT COUNT(*) FROM playlist_apisync a JOIN connections c ON c.id = a.connection_id JOIN connections w ON w.id = a.tvc_connection_id
+		JOIN playlist_thumbexport t ON t.connection_id = w.id WHERE c.config = '{"api_key":"k"}'`); err != nil || n != 1 {
+		t.Fatalf("references after the rebuild: %d %v", n, err)
+	}
+	if _, err := xdb.Exec("DELETE FROM connections WHERE id = 'C2'"); err == nil {
+		t.Fatal("foreign keys are not enforced after the migration")
+	}
+	if _, err := xdb.Exec("INSERT INTO connections (id, type, name, created_at, updated_at) VALUES ('C3', 'youtube_account', 'Ich', 1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+
+	bad := migration{Version: len(migs) + 1, Name: "bad.sql", SQL: foreignKeysOff + "DELETE FROM playlists;"}
+	if _, err := d.applyMigration(ctx, bad); err == nil {
+		t.Fatal("a migration that leaves dangling references was applied")
+	}
+	if err := xdb.Get(&n, "SELECT COUNT(*) FROM playlists"); err != nil || n != 1 {
+		t.Fatalf("failed migration not rolled back: %d %v", n, err)
+	}
+	if err := xdb.Get(&n, "PRAGMA foreign_keys"); err != nil || n != 1 {
+		t.Fatalf("foreign_keys = %d %v", n, err)
 	}
 }

@@ -8,8 +8,11 @@ type PlaylistAPISync struct {
 	PlaylistID   PlaylistID    `db:"playlist_id"`
 	Enabled      bool          `db:"enabled"`
 	ConnectionID *ConnectionID `db:"connection_id"`
-	ReverseOrder bool          `db:"reverse_order"`
-	Notify       bool          `db:"notify"`
+	// AccountConnectionID: the playlist is read through this YouTube account instead of the Data API, which has no
+	// Watch Later; ConnectionID is still needed for videos.list.
+	AccountConnectionID *ConnectionID `db:"account_connection_id"`
+	ReverseOrder        bool          `db:"reverse_order"`
+	Notify              bool          `db:"notify"`
 	// NotifyVerified: a video that left the playlist is only reported when it is gone on YouTube as well.
 	NotifyVerified  bool          `db:"notify_verified"`
 	DryRun          bool          `db:"dry_run"`
@@ -27,6 +30,12 @@ type PlaylistAPISync struct {
 
 func NewPlaylistAPISync(id PlaylistID) PlaylistAPISync {
 	return PlaylistAPISync{PlaylistID: id, Notify: true, UpdatedAt: time.Now()}
+}
+
+// VerifiesRemovals: the sync checks videos that left the playlist. An account's list leaves deleted videos out, so
+// there the check is the only way to tell them from videos taken off by hand.
+func (a PlaylistAPISync) VerifiesRemovals() bool {
+	return a.NotifyVerified || a.AccountConnectionID != nil
 }
 
 func APISyncScheduleKey(id PlaylistID) string {

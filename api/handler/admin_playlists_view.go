@@ -68,6 +68,7 @@ type playlistForm struct {
 
 	APIEnabled        bool   `form:"api_enabled"`
 	APIConnection     string `form:"api_connection"`
+	APIAccount        string `form:"api_account"`
 	APICron           string `form:"api_cron"`
 	APIReverse        bool   `form:"api_reverse"`
 	APINotify         bool   `form:"api_notify"`
@@ -168,7 +169,7 @@ func (f playlistForm) input() playlists.Input {
 	lib.PregenTranscodes = f.LibPregenTranscodes
 	order := &models.PlaylistOrder{Enabled: f.OrderEnabled, Filename: f.OrderFilename}
 	api := &models.PlaylistAPISync{
-		Enabled: f.APIEnabled, ConnectionID: optConn(f.APIConnection), ReverseOrder: f.APIReverse, Notify: f.APINotify, NotifyVerified: f.APINotifyVerified, DryRun: f.APIDryRun,
+		Enabled: f.APIEnabled, ConnectionID: optConn(f.APIConnection), AccountConnectionID: optConn(f.APIAccount), ReverseOrder: f.APIReverse, Notify: f.APINotify, NotifyVerified: f.APINotifyVerified, DryRun: f.APIDryRun,
 		TVCEnabled: f.APITVCEnabled, TVCConnectionID: optConn(f.APITVCConnection), TVCFolder: f.APITVCFolder,
 	}
 	te := &models.PlaylistThumbExport{Enabled: f.TEEnabled, ConnectionID: optConn(f.TEConn), TargetPath: f.TEPath,
@@ -361,6 +362,9 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 		}
 		sel.YtdlpInstalled = h.app.Ytdlp.Installed()
 		if sel.YouTubeConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeYouTube); err != nil {
+			return ginext.Error(err)
+		}
+		if sel.AccountConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeYouTubeAccount); err != nil {
 			return ginext.Error(err)
 		}
 		if sel.WebDAVConns, err = h.app.Conns.ListByType(ctx, models.ConnectionTypeWebDAV); err != nil {

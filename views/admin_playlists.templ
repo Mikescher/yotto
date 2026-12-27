@@ -218,7 +218,7 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 					</datalist>
 					<label for="f-yt">YouTube-Playlist</label>
 					<input id="f-yt" name="youtube_playlist" type="text" value={ f.YoutubePlaylistID } placeholder="Playlist-ID oder Link" autocomplete="off"/>
-					<div class="hint">Für API-Sync und Downloads; Links mit <span class="mono">list=</span> werden auf die ID gekürzt.</div>
+					<div class="hint">Für API-Sync und Downloads; Links mit <span class="mono">list=</span> werden auf die ID gekürzt. Watch Later: <span class="mono">WL</span></div>
 					<label for="f-enabled">Aktiv</label>
 					<div><input id="f-enabled" class="sw" type="checkbox" name="enabled" value="1" checked?={ f.Enabled }/></div>
 					<label for="f-unlisted">Unlisted</label>
@@ -394,6 +394,14 @@ templ apisyncModule(f PlaylistForm) {
 						}
 					</div>
 				}
+				<label for="f-api-account">YouTube-Konto</label>
+				@connSelect("f-api-account", "api_account", f.AccountConns, f.APISync.AccountConnectionID)
+				<div class="hint">
+					Nur für Watch Later (Playlist <span class="mono">WL</span>) und private Playlists: yotto liest die Liste dann über das angemeldete Konto. Gelöschte Videos fehlen dort einfach, deshalb ist das Gegenprüfen immer an.
+					if len(f.AccountConns) == 0 {
+						Noch kein Konto: <a href="/admin/connections/new?type=youtube_account#detail">anlegen</a>
+					}
+				</div>
 				<label for="f-api-cron">Zeitplan</label>
 				<input id="f-api-cron" name="api_cron" type="text" value={ f.APISyncCron } placeholder="30 23 * * *" class="mono narrow" autocomplete="off" spellcheck="false"/>
 				<div class="hint">Cron (5 Felder) oder <span class="mono">{ "@daily" }</span>; Standard täglich 23:30.</div>

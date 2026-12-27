@@ -28,7 +28,7 @@ templ AdminConnectionsPage(d AdminConnectionsData) {
 			<div class="box">
 				<div class="empty">
 					<b>Noch keine Verbindungen</b>
-					<p>WebDAV, SCN, Git, YouTube Data API und LLM werden hier einmal eingerichtet und in Playlists und Einstellungen ausgewählt.</p>
+					<p>WebDAV, SCN, Git, YouTube und LLM werden hier einmal eingerichtet und in Playlists und Einstellungen ausgewählt.</p>
 				</div>
 			</div>
 		} else {
@@ -101,14 +101,14 @@ templ connectionDetail(f ConnectionForm, flash string) {
 				<button class="btn pri" type="submit" form="conn-form">Speichern</button>
 			</div>
 		</header>
-		if f.Error != "" || flash != "" || f.LastTestOK != nil || f.IsNew() {
+		if f.Error != "" || flash != "" || f.showTest() || f.IsNew() {
 			<div class="bd conn-head">
 				if f.Error != "" {
 					<div class="note bad" role="alert">{ f.Error }</div>
 				} else if flash != "" {
 					<div class="note" role="status">{ flash }</div>
 				}
-				if f.LastTestOK != nil {
+				if f.showTest() {
 					<div class={ "note", templ.KV("bad", !*f.LastTestOK), templ.KV("good", *f.LastTestOK) } role="status" id="conn-test">
 						<b>
 							if *f.LastTestOK {
@@ -150,6 +150,20 @@ templ connectionDetail(f ConnectionForm, flash string) {
 				</form>
 			}
 		}
+		if f.isYouTubeAccount() {
+			if f.IsNew() {
+				<div class="bd">
+					<div class="note">Erst mit einem Namen speichern, danach hier anmelden.</div>
+				</div>
+			} else {
+				<form id="conn-login" method="post" action={ templ.URL(f.path("login")) }>
+					@CSRFField()
+				</form>
+				<div class="bd" data-ctrl="live-region" data-props={ templ.JSONString(f.loginProps()) }>
+					@YouTubeLoginBox(f)
+				</div>
+			}
+		}
 		<form id="conn-form" method="post" action={ templ.URL(f.action()) } autocomplete="off">
 			@CSRFField()
 			if f.IsNew() {
@@ -188,6 +202,49 @@ templ connectionDetail(f ConnectionForm, flash string) {
 				</div>
 			</div>
 		</form>
+	</div>
+}
+
+// YouTubeLoginBox is the live part of a YouTube account (GET …/login).
+templ YouTubeLoginBox(f ConnectionForm) {
+	<div class="yt-login" data-live>
+		if l := f.Login; l != nil && l.Error == "" {
+			<p>
+				Öffne <a href={ templ.URL(l.URL) } target="_blank" rel="noreferrer noopener">{ l.URL }</a> und gib diesen Code ein:
+			</p>
+			<p class="yt-code mono">{ l.UserCode }</p>
+			<p class="muted">
+				<span class="spin"></span>
+				Wartet auf die Bestätigung, gültig bis { l.ExpiresAt.Local().Format("15:04") } Uhr. Google zeigt die Anfrage als YouTube-TV-App an.
+			</p>
+		} else {
+			if l != nil {
+				<div class="note bad" role="alert">Anmeldung fehlgeschlagen: { l.Error }</div>
+			}
+			<p>
+				if f.SignedIn {
+					<span class="chip ok">angemeldet</span>
+				} else {
+					<span class="chip warn">nicht angemeldet</span>
+				}
+				if f.LastTestOK != nil {
+					<span class={ templ.KV("err-text", !*f.LastTestOK), templ.KV("muted", *f.LastTestOK) }>{ f.LastTestResult }</span>
+					if f.LastTestAt != nil {
+						<span class="faint">· { FormatTime(*f.LastTestAt) }</span>
+					}
+				}
+			</p>
+			<button class="btn" type="submit" form="conn-login">
+				if f.SignedIn {
+					Neu anmelden
+				} else {
+					Anmelden
+				}
+			</button>
+			<p class="faint">
+				Inoffizielle Schnittstelle der TV-App. Die Anmeldung gibt weitreichenden Zugriff auf das YouTube-Konto und liegt in der Datenbank von yotto; yotto liest damit nur Playlists. Entziehen: <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer noopener">myaccount.google.com/connections</a>.
+			</p>
+		}
 	</div>
 }
 

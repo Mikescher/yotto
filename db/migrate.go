@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	"yotto"
 
@@ -19,6 +20,10 @@ import (
 var migrationFS embed.FS
 
 var rexMigrationName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
+
+// foreignKeysOff as the first line of a migration runs it with foreign keys off (needed to rebuild a referenced
+// table); violations it leaves behind fail the migration.
+const foreignKeysOff = "-- foreign_keys: off\n"
 
 type migration struct {
 	Version int
@@ -92,7 +97,22 @@ func (d *Database) migrate(ctx context.Context) error {
 // applyMigration re-checks user_version inside the (immediate, i.e. write-locked) transaction, so a second
 // process starting at the same time (e.g. reset-password next to serve) skips what the first one applied.
 func (d *Database) applyMigration(ctx context.Context, m migration) (bool, error) {
-	tx, err := d.xdb.BeginTxx(ctx, nil)
+	conn, err := d.xdb.Connx(ctx)
+	if err != nil {
+		return false, exerr.Wrap(err, "failed to get migration connection").WithType(yotto.ErrMigration).Str("name", m.Name).Build()
+	}
+	defer func() { _ = conn.Close() }()
+
+	noFK := strings.HasPrefix(m.SQL, foreignKeysOff)
+	if noFK {
+		// a no-op inside a transaction, so it has to happen before BEGIN
+		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+			return false, exerr.Wrap(err, "failed to switch foreign keys off").WithType(yotto.ErrMigration).Str("name", m.Name).Build()
+		}
+		defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON") }()
+	}
+
+	tx, err := conn.BeginTxx(ctx, nil)
 	if err != nil {
 		return false, exerr.Wrap(err, "failed to begin migration transaction").WithType(yotto.ErrMigration).Str("name", m.Name).Build()
 	}
@@ -111,6 +131,16 @@ func (d *Database) applyMigration(ctx context.Context, m migration) (bool, error
 
 	if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
 		return false, exerr.Wrap(err, "failed to apply migration").WithType(yotto.ErrMigration).Str("name", m.Name).Build()
+	}
+
+	if noFK {
+		var broken int
+		if err := tx.GetContext(ctx, &broken, "SELECT COUNT(*) FROM pragma_foreign_key_check"); err != nil {
+			return false, exerr.Wrap(err, "failed to check foreign keys").WithType(yotto.ErrMigration).Str("name", m.Name).Build()
+		}
+		if broken > 0 {
+			return false, exerr.New(yotto.ErrMigration, "migration breaks foreign keys").Str("name", m.Name).Int("rows", broken).Build()
+		}
 	}
 
 	// user_version lives in the db header and is rolled back together with the transaction
