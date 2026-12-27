@@ -11,8 +11,10 @@ type Playlist struct {
 	Sort              int64      `db:"sort"`
 	YoutubePlaylistID *string    `db:"youtube_playlist_id"`
 	Enabled           bool       `db:"enabled"`
-	CreatedAt         time.Time  `db:"created_at"`
-	UpdatedAt         time.Time  `db:"updated_at"`
+	// Unlisted playlists are left out of the playlist menu, the search and the start page; their URL works.
+	Unlisted  bool      `db:"unlisted"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // FullName is "Group/Name", the form used by the legacy runconf and in logs.

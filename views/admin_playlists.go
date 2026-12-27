@@ -34,8 +34,12 @@ type PlaylistForm struct {
 	Group             string
 	YoutubePlaylistID string
 	Enabled           bool
+	Unlisted          bool
 	Library           models.PlaylistLibrary
 	Error             string
+
+	// Browsable: the stored playlist has a page at /p/<id>
+	Browsable bool
 
 	// "ok", "missing" or "notdir"; empty when not checked
 	PathState     string

@@ -48,6 +48,7 @@ type playlistForm struct {
 	Group           string `form:"group"`
 	YoutubePlaylist string `form:"youtube_playlist"`
 	Enabled         bool   `form:"enabled"`
+	Unlisted        bool   `form:"unlisted"`
 
 	LibEnabled           bool   `form:"lib_enabled"`
 	LibPath              string `form:"lib_path"`
@@ -171,7 +172,7 @@ func (f playlistForm) input() playlists.Input {
 	}
 	te := &models.PlaylistThumbExport{Enabled: f.TEEnabled, ConnectionID: optConn(f.TEConn), TargetPath: f.TEPath,
 		Format: models.ThumbExportFormat(f.TEFormat), Mode: models.ThumbExportMode(f.TEMode)}
-	in := playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Library: lib, Order: order,
+	in := playlists.Input{Name: f.Name, Group: f.Group, YoutubePlaylistID: f.YoutubePlaylist, Enabled: f.Enabled, Unlisted: f.Unlisted, Library: lib, Order: order,
 		APISync: api, APISyncCron: f.APICron, ThumbExport: te}
 	if dl, ok := f.downloadInput(); ok {
 		in.Download = dl
@@ -221,6 +222,7 @@ func (h Handler) renderPlaylists(ctx context.Context, status int, sel *views.Pla
 		row := views.PlaylistRow{PlaylistOverview: o, ScanState: states[o.ID]}
 		if sel != nil && sel.ID == o.ID {
 			row.Selected = true
+			sel.Browsable = o.Browsable()
 			sel.VideoCount, sel.MissingCount, sel.TotalSize = o.VideoCount, o.MissingCount, o.TotalSize
 		}
 		d.Rows = append(d.Rows, row)
@@ -395,6 +397,7 @@ func formFromInput(id models.PlaylistID, in playlists.Input) *views.PlaylistForm
 		Group:             in.Group,
 		YoutubePlaylistID: in.YoutubePlaylistID,
 		Enabled:           in.Enabled,
+		Unlisted:          in.Unlisted,
 		Library:           in.Library,
 	}
 	if in.Order != nil {
@@ -428,7 +431,7 @@ func (h Handler) loadPlaylistForm(ctx context.Context, id models.PlaylistID) (*v
 	if err != nil {
 		return nil, err
 	}
-	f := &views.PlaylistForm{ID: p.ID, Name: p.Name, Group: p.Group, Enabled: p.Enabled}
+	f := &views.PlaylistForm{ID: p.ID, Name: p.Name, Group: p.Group, Enabled: p.Enabled, Unlisted: p.Unlisted}
 	if p.YoutubePlaylistID != nil {
 		f.YoutubePlaylistID = *p.YoutubePlaylistID
 	}

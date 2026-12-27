@@ -76,6 +76,9 @@ templ playlistTable(rows []PlaylistRow) {
 							if !r.Enabled {
 								<span class="chip">deaktiviert</span>
 							}
+							if r.Unlisted {
+								<span class="chip" title="Nicht in Playlist-Menü und Suche">unlisted</span>
+							}
 						</td>
 						<td class="hide-m pl-mods">
 							@moduleChip("Bibliothek", r.Library != nil && r.Library.Enabled)
@@ -152,6 +155,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 				<span class="chip mono hide-m">{ string(f.ID) }</span>
 			}
 			<div class="act">
+				if f.Browsable {
+					<a class="btn" href={ templ.URL(playlistURL(f.ID)) } title="Playlist in der Bibliothek öffnen">Zur Playlist</a>
+				}
 				if !f.IsNew() {
 					<button class="btn" type="submit" form="pl-scan" title="Bibliotheksordner jetzt scannen" disabled?={ !f.Library.Enabled }>
 						@iconRefresh()
@@ -215,6 +221,9 @@ templ playlistDetail(f PlaylistForm, groups []string, flash string) {
 					<div class="hint">Für API-Sync und Downloads; Links mit <span class="mono">list=</span> werden auf die ID gekürzt.</div>
 					<label for="f-enabled">Aktiv</label>
 					<div><input id="f-enabled" class="sw" type="checkbox" name="enabled" value="1" checked?={ f.Enabled }/></div>
+					<label for="f-unlisted">Unlisted</label>
+					<div><input id="f-unlisted" class="sw" type="checkbox" name="unlisted" value="1" checked?={ f.Unlisted }/></div>
+					<div class="hint">Nicht in Playlist-Menü, Suche und Startseite; über die URL weiterhin erreichbar. Kein Zugriffsschutz.</div>
 				</div>
 			</div>
 			<div class="mod">

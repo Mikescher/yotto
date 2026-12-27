@@ -44,6 +44,17 @@ func (h Handler) visiblePlaylists(ctx context.Context) ([]models.PlaylistOvervie
 	return res, nil
 }
 
+// listedPlaylists drops the unlisted playlists, except current (the one whose page is open).
+func listedPlaylists(pls []models.PlaylistOverview, current models.PlaylistID) []models.PlaylistOverview {
+	res := make([]models.PlaylistOverview, 0, len(pls))
+	for _, p := range pls {
+		if !p.Unlisted || p.ID == current {
+			res = append(res, p)
+		}
+	}
+	return res
+}
+
 // canBrowse is the one visibility rule for pages, fragments, JSON and media of a playlist.
 func canBrowse(acc *models.Account, pid models.PlaylistID, playlistEnabled bool, libraryEnabled bool) bool {
 	return acc != nil && playlistEnabled && libraryEnabled && acc.CanSee(pid)
@@ -78,6 +89,7 @@ func (h Handler) LibraryIndex(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
+	pls = listedPlaylists(pls, "")
 	if len(pls) == 0 {
 		return views.Render(ctx, views.LibraryEmptyPage())
 	}
@@ -161,7 +173,7 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		return ginext.Error(err)
 	}
 	d := views.LibraryPageData{
-		Picker:    views.BuildPicker(pls, states, cur.ID),
+		Picker:    views.BuildPicker(listedPlaylists(pls, cur.ID), states, cur.ID),
 		Key:       string(cur.ID),
 		Base:      "/p/" + string(cur.ID),
 		Defaults:  def,
@@ -175,7 +187,11 @@ func (h Handler) PlaylistPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		YTGone:    lv.Gone,
 		YTPending: lv.Pending,
 	}
-	return views.Render(ctx, views.LibraryPage(d)).
+	resp := views.Render(ctx, views.LibraryPage(d))
+	if cur.Unlisted {
+		return resp
+	}
+	return resp.
 		WithCookie(lastPlaylistCookie, string(cur.ID), 365*24*3600, "/", "", h.app.Conf.CookieSecure, true)
 }
 
@@ -190,6 +206,7 @@ func (h Handler) SearchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 	if err != nil {
 		return ginext.Error(err)
 	}
+	pls = listedPlaylists(pls, "")
 
 	q := strings.TrimSpace(g.Query("q"))
 	ids := make([]models.PlaylistID, 0, len(pls))

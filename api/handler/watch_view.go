@@ -107,7 +107,7 @@ func (h Handler) WatchPage(pctx ginext.PreContext) ginext.HTTPResponse {
 		IsAdmin:      isAdmin,
 		Video:        *v,
 		Playlist:     *pl,
-		Picker:       views.BuildPicker(pls, states, pl.ID),
+		Picker:       views.BuildPicker(listedPlaylists(pls, pl.ID), states, pl.ID),
 		DefaultMode:  library.ListPlayMode(pl.Library.DefaultPlayMode),
 		Tab:          views.ValidWatchTab(g.Query("tab")),
 		StartAt:      parseStartAt(g.Query("t")),

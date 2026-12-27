@@ -52,6 +52,7 @@ type Input struct {
 	Group             string
 	YoutubePlaylistID string
 	Enabled           bool
+	Unlisted          bool
 	Library           models.PlaylistLibrary
 	Order             *models.PlaylistOrder
 	APISync           *models.PlaylistAPISync
@@ -201,6 +202,7 @@ func (s *Service) Create(ctx context.Context, in Input, actor *models.AccountID)
 		Sort:              sort,
 		YoutubePlaylistID: optStr(in.YoutubePlaylistID),
 		Enabled:           in.Enabled,
+		Unlisted:          in.Unlisted,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
@@ -288,6 +290,7 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 	diff("group", p.Group, in.Group)
 	diff("youtube_playlist_id", derefStr(p.YoutubePlaylistID), in.YoutubePlaylistID)
 	diff("enabled", p.Enabled, in.Enabled)
+	diff("unlisted", p.Unlisted, in.Unlisted)
 
 	newLibFields := libraryFields(in.Library)
 	if oldLib == nil {
@@ -376,6 +379,7 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 	p.Group = in.Group
 	p.YoutubePlaylistID = optStr(in.YoutubePlaylistID)
 	p.Enabled = in.Enabled
+	p.Unlisted = in.Unlisted
 	p.UpdatedAt = now
 	if err := s.db.UpdatePlaylist(ctx, *p); err != nil {
 		return nil, nil, err
@@ -412,7 +416,7 @@ func (s *Service) Update(ctx context.Context, id models.PlaylistID, in Input, ac
 	}
 
 	fields := make([]string, 0, len(changes))
-	order := append([]string{"name", "group", "youtube_playlist_id", "enabled", "library"}, prefixed("library.", libraryFieldOrder)...)
+	order := append([]string{"name", "group", "youtube_playlist_id", "enabled", "unlisted", "library"}, prefixed("library.", libraryFieldOrder)...)
 	order = append(order, prefixed("order.", orderFieldOrder)...)
 	order = append(order, prefixed("apisync.", apisyncFieldOrder)...)
 	order = append(order, prefixed("download.", downloadFieldOrder)...)
@@ -690,7 +694,7 @@ func (s *Service) LoadInput(ctx context.Context, id models.PlaylistID) (Input, e
 	if p == nil {
 		return Input{}, exerr.New(yotto.ErrEntityNotFound, "playlist not found").Str("id", string(id)).Build()
 	}
-	in := Input{Name: p.Name, Group: p.Group, YoutubePlaylistID: derefStr(p.YoutubePlaylistID), Enabled: p.Enabled}
+	in := Input{Name: p.Name, Group: p.Group, YoutubePlaylistID: derefStr(p.YoutubePlaylistID), Enabled: p.Enabled, Unlisted: p.Unlisted}
 	lib, err := s.db.GetPlaylistLibrary(ctx, id)
 	if err != nil {
 		return Input{}, err
