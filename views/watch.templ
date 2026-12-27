@@ -38,7 +38,7 @@ templ WatchPage(d WatchPageData) {
 								<span class="num">{ strconv.FormatInt(*ev.Height, 10) }p</span>
 							}
 							<span class="faint" data-player-mode-label>{ d.DefaultMode.Description() }</span>
-							if it := d.History.Item; it != nil && (it.RemovedAt != nil || it.UnavailableSince != nil) {
+							if it := d.History.Item; it != nil && it.Gone() {
 								<a class="chip bad" href="?tab=history#tabs" data-tab="history">auf YT gelöscht</a>
 							}
 						</div>
@@ -403,7 +403,9 @@ templ watchHistory(d WatchPageData) {
 			<dl class="kv">
 				<dt>Status</dt>
 				<dd>
-					if it.RemovedAt != nil {
+					if it.RemovedAt != nil && !it.Gone() {
+						<span class="chip">entfernt</span> am { histDate(*it.RemovedAt) } aus der Playlist genommen, auf YouTube noch verfügbar
+					} else if it.RemovedAt != nil {
 						<span class="chip bad">gelöscht</span> am { histDate(*it.RemovedAt) } aus der Playlist verschwunden
 					} else if it.UnavailableSince != nil {
 						<span class="chip bad">gelöscht</span> seit { histDate(*it.UnavailableSince) } „{ it.Title }“

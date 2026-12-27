@@ -13,6 +13,8 @@ import (
 // Titles YouTube shows for entries whose video is gone; a change *to* one of them counts as a real removal.
 var deletionMarkers = map[string]bool{"Deleted video": true, "Private video": true}
 
+const reasonRemoved = "removed"
+
 func IsDeletionMarker(title string) bool {
 	return deletionMarkers[title]
 }
@@ -39,12 +41,16 @@ type Change struct {
 	VideoID  string `json:"yt"`
 	Title    string `json:"title"`
 	OldTitle string `json:"old_title,omitempty"`
-	// Reason of a removal: "removed" (id gone) or the marker title
+	// Reason of a removal: reasonRemoved (id gone) or the marker title
 	Reason string `json:"reason,omitempty"`
 	// Readded: the video had been removed before
 	Readded bool `json:"readded,omitempty"`
 	// LastSeen of the previous state; identifies a removal for the notification id
 	LastSeen time.Time `json:"-"`
+	// Available: the video left the playlist but YouTube still has it (only set by verifyRemoved)
+	Available bool `json:"available,omitempty"`
+	// Notified: a notification was queued for this removal
+	Notified bool `json:"-"`
 }
 
 // Diff is the result of comparing a snapshot with the stored state.
@@ -136,6 +142,7 @@ func computeDiff(pid models.PlaylistID, old []models.YTItem, s Snapshot) Diff {
 		}
 		row.LastSeen = at
 		row.RemovedAt = nil
+		row.RemovedAvailable = false
 		if IsDeletionMarker(e.Title) {
 			if row.UnavailableSince == nil || !present {
 				row.UnavailableSince = &at
@@ -165,8 +172,9 @@ func computeDiff(pid models.PlaylistID, old []models.YTItem, s Snapshot) Diff {
 		if _, ok := occs[it.VideoID]; ok {
 			continue
 		}
-		d.Removed = append(d.Removed, Change{VideoID: it.VideoID, Title: it.Title, Reason: "removed", LastSeen: it.LastSeen})
+		d.Removed = append(d.Removed, Change{VideoID: it.VideoID, Title: it.Title, Reason: reasonRemoved, LastSeen: it.LastSeen})
 		it.RemovedAt = &at
+		it.RemovedAvailable = false
 		d.items = append(d.items, it)
 	}
 

@@ -5,11 +5,13 @@ import "time"
 // PlaylistAPISync is the API-sync module of a playlist: YouTube Data API sync, deletion notifications and the
 // TVC export. Its schedule lives in schedules under APISyncScheduleKey.
 type PlaylistAPISync struct {
-	PlaylistID      PlaylistID    `db:"playlist_id"`
-	Enabled         bool          `db:"enabled"`
-	ConnectionID    *ConnectionID `db:"connection_id"`
-	ReverseOrder    bool          `db:"reverse_order"`
-	Notify          bool          `db:"notify"`
+	PlaylistID   PlaylistID    `db:"playlist_id"`
+	Enabled      bool          `db:"enabled"`
+	ConnectionID *ConnectionID `db:"connection_id"`
+	ReverseOrder bool          `db:"reverse_order"`
+	Notify       bool          `db:"notify"`
+	// NotifyVerified: a video that left the playlist is only reported when it is gone on YouTube as well.
+	NotifyVerified  bool          `db:"notify_verified"`
 	DryRun          bool          `db:"dry_run"`
 	TVCEnabled      bool          `db:"tvc_enabled"`
 	TVCConnectionID *ConnectionID `db:"tvc_connection_id"`
@@ -43,20 +45,28 @@ type YTItem struct {
 	Position    int        `db:"position"`
 	PositionRev int        `db:"position_rev"`
 	// ExtraPositions is a JSON array of further positions of a video listed more than once.
-	ExtraPositions   *string    `db:"extra_positions"`
-	Title            string     `db:"title"`
-	ChannelID        string     `db:"channel_id"`
-	ChannelTitle     string     `db:"channel_title"`
-	PrivacyStatus    string     `db:"privacy_status"`
-	DurationMS       *int64     `db:"duration_ms"`
-	PublishedAt      *time.Time `db:"published_at"`
-	AddedAt          *time.Time `db:"added_at"`
-	DetailsAt        *time.Time `db:"details_at"`
-	Source           string     `db:"source"`
-	FirstSeen        time.Time  `db:"first_seen"`
-	LastSeen         time.Time  `db:"last_seen"`
-	RemovedAt        *time.Time `db:"removed_at"`
+	ExtraPositions *string    `db:"extra_positions"`
+	Title          string     `db:"title"`
+	ChannelID      string     `db:"channel_id"`
+	ChannelTitle   string     `db:"channel_title"`
+	PrivacyStatus  string     `db:"privacy_status"`
+	DurationMS     *int64     `db:"duration_ms"`
+	PublishedAt    *time.Time `db:"published_at"`
+	AddedAt        *time.Time `db:"added_at"`
+	DetailsAt      *time.Time `db:"details_at"`
+	Source         string     `db:"source"`
+	FirstSeen      time.Time  `db:"first_seen"`
+	LastSeen       time.Time  `db:"last_seen"`
+	RemovedAt      *time.Time `db:"removed_at"`
+	// RemovedAvailable: the video was still available on YouTube when it left the playlist.
+	RemovedAvailable bool       `db:"removed_available"`
 	UnavailableSince *time.Time `db:"unavailable_since"`
+}
+
+// Gone: the entry is "Deleted video"/"Private video" or left the playlist, unless the video is known to have been
+// available then (someone took it off the list).
+func (it YTItem) Gone() bool {
+	return it.UnavailableSince != nil || (it.RemovedAt != nil && !it.RemovedAvailable)
 }
 
 // YTItemTitle is one title a playlist entry had from SeenFrom to SeenTo (its last sighting).

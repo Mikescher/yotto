@@ -53,8 +53,9 @@ func AnnotateLibrary(vids []models.VideoListItem, items []models.YTItem, archive
 	return res
 }
 
-// APIOnlyLibrary lists every entry the YouTube playlist ever had, as placeholders. Entries now titled "Deleted video"
-// or "Private video" show the last real title of their title history.
+// APIOnlyLibrary lists every entry the YouTube playlist ever had, as placeholders, except videos taken off the
+// playlist while YouTube still had them. Entries now titled "Deleted video" or "Private video" show the last real
+// title of their title history.
 func APIOnlyLibrary(items []models.YTItem, titles []models.YTItemTitle) LibraryView {
 	real := map[string]string{}
 	for _, t := range titles {
@@ -64,6 +65,9 @@ func APIOnlyLibrary(items []models.YTItem, titles []models.YTItemTitle) LibraryV
 	}
 	res := LibraryView{Videos: make([]models.VideoListItem, 0, len(items))}
 	for i := range items {
+		if items[i].RemovedAt != nil && !items[i].Gone() {
+			continue
+		}
 		p := Placeholder(&items[i])
 		if t, ok := real[p.YT.VideoID]; ok && IsDeletionMarker(p.Title) {
 			p.Title = t

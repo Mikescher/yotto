@@ -101,9 +101,9 @@ type VideoListItem struct {
 	Pending bool `db:"-"`
 }
 
-// GoneOnYT: the YouTube entry was removed from the playlist or is "Deleted video"/"Private video".
+// GoneOnYT: the video has a YouTube entry and that entry is gone (YTItem.Gone).
 func (v VideoListItem) GoneOnYT() bool {
-	return v.YT != nil && (v.YT.RemovedAt != nil || v.YT.UnavailableSince != nil)
+	return v.YT != nil && v.YT.Gone()
 }
 
 // YouTubeURL is the watch page of the video on YouTube, "" for videos from other sites.

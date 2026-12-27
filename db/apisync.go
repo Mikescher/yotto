@@ -28,15 +28,15 @@ func (d *Database) ListPlaylistAPISyncs(ctx context.Context) ([]models.PlaylistA
 // SavePlaylistAPISyncConfig inserts or updates the configuration; the sync state is kept.
 func (d *Database) SavePlaylistAPISyncConfig(ctx context.Context, a models.PlaylistAPISync) error {
 	_, err := d.exec(ctx, `
-		INSERT INTO playlist_apisync (playlist_id, enabled, connection_id, reverse_order, notify, dry_run, tvc_enabled, tvc_connection_id, tvc_folder, updated_at)
-		VALUES (:pid, :en, :cid, :rev, :nt, :dry, :tvc, :tcid, :tf, :t)
+		INSERT INTO playlist_apisync (playlist_id, enabled, connection_id, reverse_order, notify, notify_verified, dry_run, tvc_enabled, tvc_connection_id, tvc_folder, updated_at)
+		VALUES (:pid, :en, :cid, :rev, :nt, :nv, :dry, :tvc, :tcid, :tf, :t)
 		ON CONFLICT (playlist_id) DO UPDATE SET
 			enabled = excluded.enabled, connection_id = excluded.connection_id, reverse_order = excluded.reverse_order,
-			notify = excluded.notify, dry_run = excluded.dry_run, tvc_enabled = excluded.tvc_enabled,
+			notify = excluded.notify, notify_verified = excluded.notify_verified, dry_run = excluded.dry_run, tvc_enabled = excluded.tvc_enabled,
 			tvc_connection_id = excluded.tvc_connection_id, tvc_folder = excluded.tvc_folder, updated_at = excluded.updated_at`,
 		sq.PP{
 			"pid": a.PlaylistID, "en": boolInt(a.Enabled), "cid": a.ConnectionID, "rev": boolInt(a.ReverseOrder),
-			"nt": boolInt(a.Notify), "dry": boolInt(a.DryRun), "tvc": boolInt(a.TVCEnabled), "tcid": a.TVCConnectionID,
+			"nt": boolInt(a.Notify), "nv": boolInt(a.NotifyVerified), "dry": boolInt(a.DryRun), "tvc": boolInt(a.TVCEnabled), "tcid": a.TVCConnectionID,
 			"tf": a.TVCFolder, "t": a.UpdatedAt.UnixMilli(),
 		})
 	return err
@@ -119,20 +119,20 @@ func (d *Database) SaveYTItems(ctx context.Context, pid models.PlaylistID, items
 			if _, err := q.Exec(ctx, `
 				INSERT INTO yt_items (playlist_id, video_id, position, position_rev, extra_positions, title, channel_id, channel_title,
 				                      privacy_status, duration_ms, published_at, added_at, details_at, source, first_seen, last_seen,
-				                      removed_at, unavailable_since)
-				VALUES (:pid, :vid, :pos, :rev, :xp, :title, :cid, :ct, :ps, :dur, :pub, :add, :det, :src, :fs, :ls, :rm, :un)
+				                      removed_at, removed_available, unavailable_since)
+				VALUES (:pid, :vid, :pos, :rev, :xp, :title, :cid, :ct, :ps, :dur, :pub, :add, :det, :src, :fs, :ls, :rm, :ra, :un)
 				ON CONFLICT (playlist_id, video_id) DO UPDATE SET
 					position = excluded.position, position_rev = excluded.position_rev, extra_positions = excluded.extra_positions,
 					title = excluded.title, channel_id = excluded.channel_id, channel_title = excluded.channel_title,
 					privacy_status = excluded.privacy_status, duration_ms = excluded.duration_ms, published_at = excluded.published_at,
 					added_at = excluded.added_at, details_at = excluded.details_at, last_seen = excluded.last_seen,
-					removed_at = excluded.removed_at, unavailable_since = excluded.unavailable_since`,
+					removed_at = excluded.removed_at, removed_available = excluded.removed_available, unavailable_since = excluded.unavailable_since`,
 				sq.PP{
 					"pid": pid, "vid": it.VideoID, "pos": it.Position, "rev": it.PositionRev, "xp": it.ExtraPositions, "title": it.Title,
 					"cid": it.ChannelID, "ct": it.ChannelTitle, "ps": it.PrivacyStatus, "dur": it.DurationMS,
 					"pub": unixMilliPtr(it.PublishedAt), "add": unixMilliPtr(it.AddedAt), "det": unixMilliPtr(it.DetailsAt),
 					"src": it.Source, "fs": it.FirstSeen.UnixMilli(), "ls": it.LastSeen.UnixMilli(),
-					"rm": unixMilliPtr(it.RemovedAt), "un": unixMilliPtr(it.UnavailableSince),
+					"rm": unixMilliPtr(it.RemovedAt), "ra": boolInt(it.RemovedAvailable), "un": unixMilliPtr(it.UnavailableSince),
 				}); err != nil {
 				return dbErr(err, "failed to save yt item")
 			}
@@ -273,21 +273,21 @@ func (d *Database) ReplaceYTHistory(ctx context.Context, pid models.PlaylistID, 
 			if _, err := q.Exec(ctx, `
 				INSERT INTO yt_items (playlist_id, video_id, position, position_rev, extra_positions, title, channel_id, channel_title,
 				                      privacy_status, duration_ms, published_at, added_at, details_at, source, first_seen, last_seen,
-				                      removed_at, unavailable_since)
-				VALUES (:pid, :vid, :pos, :rev, :xp, :title, :cid, :ct, :ps, :dur, :pub, :add, :det, :src, :fs, :ls, :rm, :un)
+				                      removed_at, removed_available, unavailable_since)
+				VALUES (:pid, :vid, :pos, :rev, :xp, :title, :cid, :ct, :ps, :dur, :pub, :add, :det, :src, :fs, :ls, :rm, :ra, :un)
 				ON CONFLICT (playlist_id, video_id) DO UPDATE SET
 					position = excluded.position, position_rev = excluded.position_rev, extra_positions = excluded.extra_positions,
 					title = excluded.title, channel_id = excluded.channel_id, channel_title = excluded.channel_title,
 					privacy_status = excluded.privacy_status, duration_ms = excluded.duration_ms, published_at = excluded.published_at,
 					added_at = excluded.added_at, details_at = excluded.details_at, source = excluded.source,
 					first_seen = excluded.first_seen, last_seen = excluded.last_seen,
-					removed_at = excluded.removed_at, unavailable_since = excluded.unavailable_since`,
+					removed_at = excluded.removed_at, removed_available = excluded.removed_available, unavailable_since = excluded.unavailable_since`,
 				sq.PP{
 					"pid": pid, "vid": it.VideoID, "pos": it.Position, "rev": it.PositionRev, "xp": it.ExtraPositions, "title": it.Title,
 					"cid": it.ChannelID, "ct": it.ChannelTitle, "ps": it.PrivacyStatus, "dur": it.DurationMS,
 					"pub": unixMilliPtr(it.PublishedAt), "add": unixMilliPtr(it.AddedAt), "det": unixMilliPtr(it.DetailsAt),
 					"src": it.Source, "fs": it.FirstSeen.UnixMilli(), "ls": it.LastSeen.UnixMilli(),
-					"rm": unixMilliPtr(it.RemovedAt), "un": unixMilliPtr(it.UnavailableSince),
+					"rm": unixMilliPtr(it.RemovedAt), "ra": boolInt(it.RemovedAvailable), "un": unixMilliPtr(it.UnavailableSince),
 				}); err != nil {
 				return dbErr(err, "failed to save yt item")
 			}

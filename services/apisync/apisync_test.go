@@ -47,6 +47,10 @@ type ytFake struct {
 	calls int
 	// glitch maps ids that playlistItems lists with a deletion marker to their real title; videos.list returns them
 	glitch map[string]string
+	// deleted ids are unknown to videos.list
+	deleted map[string]bool
+	// videosDown answers videos.list with 403
+	videosDown bool
 }
 
 func newYTFake(t *testing.T) *ytFake {
@@ -88,12 +92,16 @@ func newYTFake(t *testing.T) *ytFake {
 			}
 			_ = json.NewEncoder(w).Encode(res)
 		case "/videos":
+			if f.videosDown {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			items := []any{}
 			for id := range strings.SplitSeq(q.Get("id"), ",") {
 				title := "x"
 				if real, ok := f.glitch[id]; ok {
 					title = real
-				} else if f.marked(id) {
+				} else if f.marked(id) || f.deleted[id] {
 					continue
 				}
 				items = append(items, map[string]any{"id": id, "contentDetails": map[string]any{"duration": "PT3M5S"},
@@ -861,5 +869,62 @@ func TestGlitchMarkerIsRepaired(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("event missing")
+	}
+}
+
+// With NotifyVerified a video that left the playlist is reported only if YouTube no longer has it.
+func TestVerifiedRemovals(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.NotifyVerified, h.cfg.TVCEnabled = true, false
+	h.saveCfg()
+	list := []ytVideo{{"v0", "Bleibt"}, {"v1", "Von Hand entfernt"}, {"v2", "Gelöscht"}, {"v3", "Wird privat"}}
+	h.yt.set(list)
+	h.mustSucceed(h.sync())
+
+	h.yt.mu.Lock()
+	h.yt.deleted = map[string]bool{"v2": true}
+	h.yt.videosDown = true
+	h.yt.mu.Unlock()
+	h.yt.set([]ytVideo{list[0], {"v3", "Private video"}})
+	if j := h.sync(); j.State != models.JobStateFailed {
+		t.Fatalf("sync without a working check: %s", j.State)
+	}
+	if h.item("v2").RemovedAt != nil || len(h.scn.Titles("Removed video")) != 0 {
+		t.Fatal("unchecked removals were stored or reported")
+	}
+
+	h.yt.mu.Lock()
+	h.yt.videosDown = false
+	h.yt.mu.Unlock()
+	h.mustSucceed(h.sync())
+	got := h.scn.Titles("Removed video")
+	slices.Sort(got)
+	want := []string{"Removed video in 'yt_music': 'Gelöscht'", "Removed video in 'yt_music': 'Wird privat'"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("SCN %q, want %q", got, want)
+	}
+	if it := h.item("v1"); it.RemovedAt == nil || !it.RemovedAvailable || it.Gone() {
+		t.Fatalf("taken off by hand: %+v", it)
+	}
+	if it := h.item("v2"); it.RemovedAt == nil || it.RemovedAvailable || !it.Gone() {
+		t.Fatalf("deleted: %+v", it)
+	}
+
+	items, err := h.db.ListYTItems(h.ctx, h.pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lv := APIOnlyLibrary(items, nil); len(lv.Videos) != 3 || lv.Gone != 2 {
+		t.Fatalf("library lists %d videos, %d gone", len(lv.Videos), lv.Gone)
+	}
+
+	// clearing the private entry away is no news, and v1 coming back resets its state
+	h.yt.set([]ytVideo{list[0], list[1]})
+	h.mustSucceed(h.sync())
+	if n := len(h.scn.Titles("Removed video")); n != 2 {
+		t.Fatalf("%d notifications after cleaning up", n)
+	}
+	if it := h.item("v1"); it.RemovedAt != nil || it.RemovedAvailable {
+		t.Fatalf("re-added: %+v", it)
 	}
 }

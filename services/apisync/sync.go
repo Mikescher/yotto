@@ -129,17 +129,21 @@ func (s *Service) sync(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg
 		snap.Entries[i] = e
 	}
 	d := computeDiff(pl.ID, old, snap)
+	if cfg.NotifyVerified {
+		if err := s.verifyRemoved(ctx, r, yt, &d); err != nil {
+			return false, err
+		}
+	}
 	s.fillDetails(ctx, r, yt, &d, start)
 	s.logDiff(r, d)
 
-	notified, err := s.notifyRemoved(ctx, r, pl, cfg, d, dry)
-	if err != nil {
+	if err := s.notifyRemoved(ctx, r, pl, cfg, d, dry); err != nil {
 		return false, err
 	}
 	if err := s.db.SaveYTItems(ctx, pl.ID, d.items, d.titles, start, models.YTSourceAPI); err != nil {
 		return false, err
 	}
-	if err := s.writeEvents(ctx, r, pl, d, notified); err != nil {
+	if err := s.writeEvents(ctx, r, pl, d); err != nil {
 		return false, err
 	}
 
@@ -238,6 +242,43 @@ func (s *Service) checkMarkers(ctx context.Context, r *jobs.Run, yt *youtube.Cli
 	return nil
 }
 
+// verifyRemoved asks videos.list about every video that left the playlist and marks those YouTube still has: someone
+// took them off the list, they were not deleted.
+func (s *Service) verifyRemoved(ctx context.Context, r *jobs.Run, yt *youtube.Client, d *Diff) error {
+	var ids []string
+	for _, c := range d.Removed {
+		if c.Reason == reasonRemoved {
+			ids = append(ids, c.VideoID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	vids, err := yt.Videos(ctx, ids)
+	if err != nil {
+		return exerr.Wrap(explain(models.ConnectionTypeYouTube, err), "Verschwundene Videos nicht gegengeprüft; der Stand wird nicht übernommen.").Build()
+	}
+	alive := make(map[string]bool, len(vids))
+	for _, v := range vids {
+		alive[v.ID] = v.PrivacyStatus != "private"
+	}
+	n := 0
+	for i := range d.Removed {
+		c := &d.Removed[i]
+		if c.Reason == reasonRemoved && alive[c.VideoID] {
+			c.Available = true
+			n++
+		}
+	}
+	for i := range d.items {
+		if d.items[i].RemovedAt != nil {
+			d.items[i].RemovedAvailable = alive[d.items[i].VideoID]
+		}
+	}
+	r.Logf("%d aus der Playlist verschwundene Videos geprüft, davon %d auf YouTube noch verfügbar", len(ids), n)
+	return nil
+}
+
 func (s *Service) fillDetails(ctx context.Context, r *jobs.Run, yt *youtube.Client, d *Diff, at time.Time) {
 	var ids []string
 	for _, it := range d.items {
@@ -288,7 +329,11 @@ func (s *Service) logDiff(r *jobs.Run, d Diff) {
 		r.Logf("+ [%s] %s", c.VideoID, c.Title)
 	}
 	for _, c := range d.Removed {
-		r.Logf("− [%s] %s (%s)", c.VideoID, c.Title, c.Reason)
+		reason := c.Reason
+		if c.Available {
+			reason += ", auf YouTube noch verfügbar"
+		}
+		r.Logf("− [%s] %s (%s)", c.VideoID, c.Title, reason)
 	}
 	for _, c := range d.TitleChanged {
 		r.Logf("~ [%s] %s → %s", c.VideoID, c.OldTitle, c.Title)
@@ -302,21 +347,27 @@ func (s *Service) logDiff(r *jobs.Run, d Diff) {
 }
 
 // notifyRemoved queues one SCN per real removal before the state is stored: a failed store repeats the sync, and the
-// notification id (playlist, video, last sighting) makes the repeated message a duplicate SCN drops.
-func (s *Service) notifyRemoved(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, d Diff, dry bool) (bool, error) {
+// notification id (playlist, video, last sighting) makes the repeated message a duplicate SCN drops. It sets Notified
+// on the removals it reported.
+func (s *Service) notifyRemoved(ctx context.Context, r *jobs.Run, pl models.Playlist, cfg models.PlaylistAPISync, d Diff, dry bool) error {
 	if len(d.Removed) == 0 {
-		return false, nil
+		return nil
 	}
 	if !cfg.Notify {
 		r.Logf("Keine Benachrichtigung: im Modul ausgeschaltet")
-		return false, nil
+		return nil
 	}
 	name := internalName(pl, cfg)
 	ytID := ""
 	if pl.YoutubePlaylistID != nil {
 		ytID = *pl.YoutubePlaylistID
 	}
-	for _, c := range d.Removed {
+	for i := range d.Removed {
+		c := &d.Removed[i]
+		// an entry that was already "Deleted video" has been reported when it became one
+		if cfg.NotifyVerified && (c.Available || (c.Reason == reasonRemoved && IsDeletionMarker(c.Title))) {
+			continue
+		}
 		n := notify.Notification{
 			Channel:    notify.ChannelTVC,
 			Title:      "Removed video in '" + name + "': '" + c.Title + "'",
@@ -330,13 +381,14 @@ func (s *Service) notifyRemoved(ctx context.Context, r *jobs.Run, pl models.Play
 		}
 		r.Logf("Benachrichtigung: %s", n.Title)
 		if _, err := s.notify.Send(ctx, n, jobs.Options{Parent: r}); err != nil {
-			return false, err
+			return err
 		}
+		c.Notified = true
 	}
-	return !dry, nil
+	return nil
 }
 
-func (s *Service) writeEvents(ctx context.Context, r *jobs.Run, pl models.Playlist, d Diff, notified bool) error {
+func (s *Service) writeEvents(ctx context.Context, r *jobs.Run, pl models.Playlist, d Diff) error {
 	pid := new(string(pl.ID))
 	if d.Initial {
 		return s.events.Write(ctx, events.Entry{
@@ -366,10 +418,13 @@ func (s *Service) writeEvents(ctx context.Context, r *jobs.Run, pl models.Playli
 	}
 	for _, c := range d.Removed {
 		text := "Removed on YouTube: '" + c.Title + "'"
-		if c.Reason != "removed" {
+		switch {
+		case c.Available:
+			text = "Taken off the YouTube playlist (video still available): '" + c.Title + "'"
+		case c.Reason != reasonRemoved:
 			text = "Unavailable on YouTube (" + c.Reason + "): '" + c.Title + "'"
 		}
-		add(models.EventYTRemoved, text, c, map[string]any{"yt": c.VideoID, "title": c.Title, "reason": c.Reason, "notified": notified})
+		add(models.EventYTRemoved, text, c, map[string]any{"yt": c.VideoID, "title": c.Title, "reason": c.Reason, "available": c.Available, "notified": c.Notified})
 	}
 	for _, c := range d.TitleChanged {
 		text := "YouTube title changed: '" + c.OldTitle + "' → '" + c.Title + "'"

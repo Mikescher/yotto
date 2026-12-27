@@ -402,6 +402,9 @@ templ apisyncModule(f PlaylistForm) {
 				<div class="hint">„Playlist-Reihenfolge“ folgt der YouTube-Position (Älteste zuerst). Gibt es Order-Einträge, übernimmt der Sync nur Änderungen auf YouTube in die Datei.</div>
 				<label for="f-api-notify">Benachrichtigung</label>
 				<div><label><input id="f-api-notify" class="sw" type="checkbox" name="api_notify" value="1" checked?={ f.APISync.Notify }/> SCN bei gelöschten Videos (Kanal YT-TVC)</label></div>
+				<label for="f-api-verify">Gegenprüfen</label>
+				<div><label><input id="f-api-verify" class="sw" type="checkbox" name="api_notify_verified" value="1" checked?={ f.APISync.NotifyVerified }/> Nur melden, wenn das Video auf YouTube wirklich weg ist</label></div>
+				<div class="hint">Verschwindet ein Video aus der Playlist, fragt yotto YouTube nach dem Video selbst. Von Hand entfernte Videos lösen dann keine Benachrichtigung aus und gelten nicht als gelöscht.</div>
 				<label for="f-api-tvc">TVC-Export</label>
 				<div><label><input id="f-api-tvc" class="sw" type="checkbox" name="api_tvc_enabled" value="1" checked?={ f.APISync.TVCEnabled }/> Bei Änderung neue JSON-Datei schreiben</label></div>
 				<label for="f-api-tvc-conn">WebDAV-Verbindung</label>
