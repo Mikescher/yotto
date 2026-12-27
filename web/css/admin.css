@@ -154,6 +154,7 @@ a.hc:hover .ct { color: var(--fg); }
 .conn-head .note:last-child { margin-bottom: 0; }
 .yt-login p { margin: 0 0 8px; }
 .yt-login p:last-child { margin: 8px 0 0; }
+.yt-login .spin { display: inline-block; margin-right: 4px; }
 .yt-code { font-size: 22px; font-weight: 600; letter-spacing: .08em; user-select: all; }
 
 .form > .lbl.lbl-top { align-self: start; padding-top: 6px; }

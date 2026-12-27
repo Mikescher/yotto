@@ -62,15 +62,15 @@ mehrere Tasks pro Playlist. Quelle ist immer eine YouTube-Playlist (generische U
 | `accounts` | name, password (**Klartext**, gewollt), role (admin/viewer), all_playlists, created/last_login |
 | `account_playlists` | Einschränkung pro Viewer ohne `all_playlists` (account, playlist; beide kaskadieren). Die Playlists von "Bibliothek ohne Login" stehen in `settings` (`access.anonymous`, `access.anonymous_playlists` = `*` oder IDs) |
 | `sessions` | token_hash (SHA-256 des Cookies), account, expires, last_seen, user_agent, ip |
-| `connections` | type, name, config (JSON, inkl. Secrets), last_test_ok/result/at |
+| `connections` | type (webdav/scn/git/youtube/youtube_account/llm), name, config (JSON, inkl. Secrets), last_test_ok/result/at |
 | `status_states` | letzter Zustand je überwachtem Subjekt (Job-Key, überfälliger Zeitplan, Modul-Aufgabe): failing, Fehler, seit → SCN nur beim Wechsel |
 | `ytdlp_presets` | name, args (Text in yt-dlp-Konfig-Syntax), description; Standard-Presets einmalig beim Start angelegt. Globale Optionen (Argumente, Rate-Limit, Sleep, Proxy als Secret) als `settings` `ytdlp.*`, Cookie-Datei unter `<data>/ytdlp/cookies.txt` |
-| `playlists` | name, group, sort, youtube_playlist_id, enabled |
-| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, reverse_order, notify, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`; `playlist_thumbexport`: enabled, Verbindung (NULL = lokal), Zielpfad, Format png/jpg, Modus manual/auto + last_run/last_success/last_error) |
+| `playlists` | name, group, sort, youtube_playlist_id, enabled, unlisted (nicht in Auswahl/Suche, per URL erreichbar) |
+| `playlist_library` / `playlist_download` / `playlist_apisync` / `playlist_order` / `playlist_thumbexport` | Modulkonfiguration 1:1 (`playlist_order`: enabled, filename + Sync-Stand changed_at/synced_at/last_commit/last_error + Dateiform src_bom/src_eol/src_final_eol; `playlist_apisync`: enabled, YouTube-Verbindung, YouTube-Konto (nur Watch Later/private Playlists), reverse_order, notify, notify_verified, dry_run, TVC an/Verbindung/Ordner + Sync-Stand; Zeitplan als `schedules`-Zeile `apisync:<playlist>`; `playlist_download`: enabled, notify, dry_run, dedup_enabled/scope/threshold/connection/dry_run; Zeitplan `download:<playlist>`; `playlist_thumbexport`: enabled, Verbindung (NULL = lokal), Zielpfad, Format png/jpg, Modus manual/auto + last_run/last_success/last_error) |
 | `thumbexport_items` | je Video das zuletzt exportierte (oder schon vorhandene) Thumbnail: Ziel (`<Verbindung>\|<Pfad>`), Pfad, Ergebnis exported/exists, Quelle size/mtime |
 | `download_tasks` | playlist, name (eindeutig je Playlist), enabled, sort, preset, output_template (nur Dateiname mit `%(ext)s`), target_connection + target_path, archive_connection + archive_path (Verbindung NULL = lokaler Pfad im Container, nie in einem Bibliotheksordner oder in yottos Daten-/Cache-Ordner, auch nicht über Symlinks; kein Archive wird von zwei Tasks geteilt), last_run/last_success/last_error |
 | `videos` | lokal gefundene Datei: playlist, rel_path, size, mtime, youtube_id/extractor, title, upload_date, duration, uploader, width/height, views, likes, codecs, sidecar-Pfade, thumb_sig (Quelle des Thumbnails), info_hash, first_seen, missing_since, file_hash (SHA-256 der Datei) + Größe/mtime, zu denen sie berechnet wurde |
-| `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, unavailable_since |
+| `yt_items` | Playlist-Stand laut API: playlist, video_id, position (+ position_rev, extra_positions bei doppelt gelisteten Videos), title (API-Titel inkl. "Deleted video"), channel, privacy, duration, published_at, added_at, details_at, source (api/import), first_seen, last_seen, removed_at, removed_available (beim Verschwinden auf YouTube noch da, also nicht gelöscht), unavailable_since |
 | `yt_item_titles` | Titelhistorie je Playlist (playlist, video_id, title, seen_from, seen_to = letzte Sichtung, source) |
 | `api_quota` | YouTube-API-Einheiten je Verbindung und Tag (pazifische Zeit) |
 | `order_entries` | jede Zeile der Order-Datei: playlist, line, kind (entry/comment/error), extractor, entry_id, date, comment, raw (importierter Text; NULL = von yotto angehängt), added_at |
@@ -132,11 +132,13 @@ services/
                              Fortschritt, Teil-Dateien aufräumen, Ablage)
   dedup/                     Kandidaten-Vorfilter + LLM-Bewertung
   youtube/                   Data-API-Client (playlistItems, videos)
+  yttv/                      InnerTube-Client der TV-App: Code-Login und Playlists eines Kontos inkl. Watch Later (inoffiziell)
   apisync/                   Job `apisync.playlist`: Diff gegen yt_items, Lösch-SCN, Events, Quota, TVC-Export, Order-Abgleich;
                              eine fehlerfreie API-Antwort gilt, Fehler übernehmen nichts
   tvc/                       TVC-Snapshot lesen/schreiben (Format von yt-playlist-dl)
   connections/               Verbindungen: Typen + Formularfelder, CRUD (Secrets nie zurück), "verwendet von" (RegisterUsage),
-                             Test je Typ, typisierter Zugriff (WebDAV(), SendSCN() über goext/scn, Git(), YouTube(), LLM()), Explain() für Fehlertexte
+                             Test je Typ, typisierter Zugriff (WebDAV(), SendSCN() über goext/scn, Git(), YouTube(), YouTubeAccount(), LLM()), Explain() für Fehlertexte;
+                             Code-Login des YouTube-Kontos im Hintergrund (`ytlogin.go`)
   httpx/                     gemeinsame HTTP-Bausteine: StatusError, Redaction, Backoff
   webdav/                    PROPFIND/GET/PUT/MKCOL/DELETE/MOVE, Retry, Dry-Run
   llm/                       OpenAI-kompatible Chat Completions mit JSON-Schema-Antwort
@@ -363,6 +365,9 @@ Video; Tap-Flächen mindestens 44 px (`pointer: coarse`); im Player springt ein 
 9. Lösch-Erkennung genau wie bisher: ID weg **oder** Titelwechsel zu "Deleted video"/"Private video"; keine Doppel-SCN.
    Einträge mit diesem Platzhalter werden per `videos.list` gegengeprüft: liefert YouTube das Video (nicht privat), gilt
    sein echter Titel (playlistItems meldet zeitweise ganze Seiten öffentlicher Videos als "Deleted video").
+   Mit „Gegenprüfen“ (`notify_verified`) gilt das auch für verschwundene IDs: kennt `videos.list` das Video noch, wurde
+   es von Hand entfernt → keine SCN, nicht „auf YT gelöscht“. Über ein YouTube-Konto gelesene Playlists prüfen immer,
+   weil die TV-Schnittstelle gelöschte und private Videos einfach auslässt.
 10. **Reihenfolge**: Quelle ist die YouTube-Playlist-Position aus dem API-Sync; Videos ohne API-Daten nach "zuerst gesehen".
     Gibt es Order-Einträge, bleiben sie die gespeicherte Reihenfolge, und der Sync überträgt nur Änderungen auf YouTube
     (verschobene und neue Videos) als minimale Zeilenverschiebung; ohne Änderung auf YouTube bleibt die Datei byte-gleich

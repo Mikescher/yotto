@@ -20,6 +20,10 @@ in die Nextcloud geschrieben. Die UI zeigt gelöschte und ausstehende Videos, di
 - [x] Zeitplan je Playlist (Default täglich 23:30), Dry-Run beachten
 - [x] Fehlerfreie API-Antwort gilt; API-/Paginierungsfehler, Antwort ohne `items` und leere Liste bei bekanntem Stand → Abbruch ohne Speichern/SCN
 
+- [x] Option „Gegenprüfen“: verschwundene Videos per `videos.list` prüfen, von Hand entfernte nicht melden
+- [x] Watch Later und private Playlists über die Verbindung „YouTube-Konto“ (`services/yttv`, Code-Login);
+      `videos.list` läuft weiter über den API-Key
+
 ### Reihenfolge aus YouTube
 - [x] "Playlist-Reihenfolge" nutzt die API-Position; Videos ohne API-Eintrag (z. B. kuratierte `.info.toml`-Videos)
       nach "zuerst gesehen"
